@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  version-parity:
+    name: Version parity & hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Verify TypeScript and User-Agent versions agree
+        run: |
+          NPM_VERSION=$(node -p "require('./packages/mcp-payments/package.json').version")
+          TS_UA=$(node -e "
+            const m = /lane-mcp-payments\/([^'\"]+)/.exec(require('fs').readFileSync('packages/mcp-payments/src/definitions.ts', 'utf8'));
+            if (!m) process.exit(1);
+            console.log(m[1]);
+          ")
+          echo "package.json=$NPM_VERSION  definitions.ts=$TS_UA"
+          if [ "$NPM_VERSION" != "$TS_UA" ]; then
+            echo "::error::Version mismatch across packages/mcp-payments/package.json ($NPM_VERSION) and packages/mcp-payments/src/definitions.ts ($TS_UA)."
+            exit 1
+          fi
+
+      - name: Verify staged public hygiene gate
+        run: |
+          node -e "
+            import('./packages/mcp-payments/.github/scripts/sync-from-monorepo.mjs').then(({verifyStagedTreeHygiene}) => {
+              const res = verifyStagedTreeHygiene('.');
+              if (!res.ok) {
+                console.error(res.findings.join('\n'));
+                process.exit(1);
+              }
+              console.log('Hygiene gate passed (' + res.fileCount + ' files).');
+            });
+          "
+
+  typescript:
+    name: TypeScript (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build & verify @getonlane/mcp-payments-proto
+        run: |
+          pnpm --filter @getonlane/mcp-payments-proto run build:dist
+          pnpm --filter @getonlane/mcp-payments-proto run typecheck
+          pnpm --filter @getonlane/mcp-payments-proto run test
+          test -f packages/mcp-payments-proto/dist/index.js && test -f packages/mcp-payments-proto/dist/index.d.ts
+
+      - name: Build, typecheck & test @getonlane/mcp-payments
+        run: |
+          pnpm --filter @getonlane/mcp-payments run typecheck
+          pnpm --filter @getonlane/mcp-payments run build:dist
+          test -f packages/mcp-payments/dist/index.js && test -f packages/mcp-payments/dist/index.d.ts
+          pnpm --filter @getonlane/mcp-payments run test
+
+      - name: Pack & verify published tarballs
+        run: |
+          PROTO_VERSION=$(node -p "require('./packages/mcp-payments-proto/package.json').version")
+          SDK_VERSION=$(node -p "require('./packages/mcp-payments/package.json').version")
+          rm -rf /tmp/ci-npm /tmp/consumer && mkdir -p /tmp/ci-npm /tmp/consumer
+          pnpm --dir packages/mcp-payments-proto pack --pack-destination /tmp/ci-npm
+          pnpm --dir packages/mcp-payments pack --pack-destination /tmp/ci-npm
+          PROTO_TARBALL="/tmp/ci-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz"
+          SDK_TARBALL="/tmp/ci-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz"
+          test -f "$PROTO_TARBALL" && test -f "$SDK_TARBALL"
+          if tar -xOf "$SDK_TARBALL" package/package.json | grep -q 'workspace:'; then
+            echo "::error::Packed @getonlane/mcp-payments tarball still contains a workspace: protocol specifier."
+            exit 1
+          fi
+          cd /tmp/consumer
+          npm init -y > /dev/null
+          npm install "$PROTO_TARBALL" "$SDK_TARBALL"
+          npx --no-install mcp-payments-conformance --smoke

@@ -1,0 +1,98 @@
+{
+  "name": "@getonlane/mcp-payments-proto",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Protobuf definitions and generated Protobuf-ES v2 serialization schemas and Connect service descriptors for the open MCP Payments protocol.",
+  "license": "MIT",
+  "author": "Lane Technologies Inc",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lane-Technologies-Inc/mcp-payments.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lane-Technologies-Inc/mcp-payments/issues"
+  },
+  "homepage": "https://github.com/Lane-Technologies-Inc/mcp-payments#readme",
+  "keywords": [
+    "mcp",
+    "ap2",
+    "payments",
+    "protobuf",
+    "connectrpc",
+    "grpc",
+    "schema"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./common/v1": {
+      "types": "./dist/gen/mcp_payments/common/v1/common_pb.d.ts",
+      "default": "./dist/gen/mcp_payments/common/v1/common_pb.js"
+    },
+    "./processor/v1": {
+      "types": "./dist/processor-v1.d.ts",
+      "default": "./dist/processor-v1.js"
+    },
+    "./registry/v1": {
+      "types": "./dist/gen/mcp_payments/registry/v1/registry_pb.d.ts",
+      "default": "./dist/gen/mcp_payments/registry/v1/registry_pb.js"
+    },
+    "./webhook/v1": {
+      "types": "./dist/gen/mcp_payments/webhook/v1/webhook_pb.d.ts",
+      "default": "./dist/gen/mcp_payments/webhook/v1/webhook_pb.js"
+    },
+    "./opentelemetry/common/v1": {
+      "types": "./dist/gen/opentelemetry/proto/common/v1/common_pb.d.ts",
+      "default": "./dist/gen/opentelemetry/proto/common/v1/common_pb.js"
+    },
+    "./opentelemetry/logs/v1": {
+      "types": "./dist/gen/opentelemetry/proto/logs/v1/logs_pb.d.ts",
+      "default": "./dist/gen/opentelemetry/proto/logs/v1/logs_pb.js"
+    },
+    "./opentelemetry/resource/v1": {
+      "types": "./dist/gen/opentelemetry/proto/resource/v1/resource_pb.d.ts",
+      "default": "./dist/gen/opentelemetry/proto/resource/v1/resource_pb.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node --run build:dist",
+    "build:dist": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "proto:lint": "buf lint",
+    "proto:generate": "buf generate",
+    "proto:check": "node .github/scripts/proto-check.mjs",
+    "proto:breaking": "node .github/scripts/proto-breaking.mjs",
+    "prepack": "node --run build:dist",
+    "prepublishOnly": "node --run build:dist"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "proto",
+    "buf.yaml",
+    "README.md",
+    "LICENSE"
+  ]
+}

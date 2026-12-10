@@ -1,0 +1,283 @@
+syntax = "proto3";
+
+package mcp_payments.webhook.v1;
+
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+
+enum DisputeSource {
+  DISPUTE_SOURCE_UNSPECIFIED = 0;
+  DISPUTE_SOURCE_ESCROW_REVERSAL = 1;
+  DISPUTE_SOURCE_WALLET_DISPUTE = 2;
+  DISPUTE_SOURCE_CARD_NETWORK = 3;
+}
+
+// Who cancelled a mandate or a subscription.
+enum CancellationSource {
+  CANCELLATION_SOURCE_UNSPECIFIED = 0;
+  CANCELLATION_SOURCE_BUYER = 1;
+  CANCELLATION_SOURCE_MERCHANT = 2;
+  CANCELLATION_SOURCE_PROCESSOR = 3;
+}
+
+// The processor asks the merchant to contest or accept a dispute by `respond_by`.
+// Contest with the evidence that hashes to `committed_proof_hash` through
+// `SubmitDisputeEvidence`, or concede through `AcceptDispute`.
+message DisputeEvidenceRequestedEvent {
+  string dispute_id = 1;
+  string checkout_id = 2;
+  // The order id that the merchant gave at the close or the receipt.
+  optional string order_id = 3;
+  string payment_id = 4;
+  string payment_mandate_id = 5;
+  // The `sha256:` hash of the signed cart mandate.
+  string cart_hash = 6;
+  // The proof hash that the checkout committed at its close or receipt, when
+  // it committed one.
+  optional string committed_proof_hash = 7;
+  DisputeSource source = 8;
+  // The reason code, for example `product_not_received`.
+  string reason = 9;
+  int64 amount_cents = 10;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  string currency = 11;
+  // The last instant at which the processor takes an answer.
+  google.protobuf.Timestamp respond_by = 12;
+  // The URL of `SubmitDisputeEvidence` for this dispute.
+  string submit_evidence_url = 13;
+}
+
+// A charge went over the limit of a hold and the processor recorded nothing. The buyer
+// approves a larger limit at `approval_url`; then the merchant retries the
+// charge.
+message HoldReauthorizationRequestedEvent {
+  string checkout_id = 1;
+  // The checkout id of the approval of the larger limit.
+  string reauth_checkout_id = 2;
+  string approval_url = 3;
+  // What the hold accrued before the refused charge, in integer cents.
+  int64 accrued_cents = 4;
+  int64 hold_limit_cents = 5;
+  // What the hold would accrue with the refused charge, in integer cents.
+  int64 requested_cents = 6;
+  // The limit that the processor asks the buyer to approve, in integer cents.
+  int64 suggested_hold_limit_cents = 7;
+}
+
+// The buyer signed the payment mandate, and the processor authorized the
+// checkout.
+message MandateApprovedEvent {
+  string checkout_id = 1;
+  // The merchant cart id that the checkout froze.
+  string cart_id = 2;
+  string payment_mandate_id = 3;
+  string payment_id = 4;
+  // The `sha256:` hash of the signed cart mandate.
+  string cart_hash = 5;
+  // The budget that the buyer approved, in integer cents. A charge over it
+  // needs a new approval.
+  int64 maximum_total_cents = 6;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  string currency = 7;
+  optional string customer_id = 8;
+  // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
+  optional string buyer_id = 9;
+  google.protobuf.Timestamp approved_at = 10;
+}
+
+// The buyer declined the checkout at the approval step.
+message MandateDeclinedEvent {
+  string checkout_id = 1;
+  string cart_id = 2;
+  string cart_hash = 3;
+  google.protobuf.Timestamp declined_at = 4;
+}
+
+// The approval window passed with no approval, or the approved payment mandate
+// reached its `exp`.
+message MandateExpiredEvent {
+  string checkout_id = 1;
+  string cart_id = 2;
+  string cart_hash = 3;
+  // Present when the buyer had approved.
+  optional string payment_mandate_id = 4;
+  google.protobuf.Timestamp expired_at = 5;
+}
+
+// The buyer, the merchant or the processor cancelled the mandate, after or before the
+// close. The processor bills no further charge or period on the checkout.
+message MandateCancelledEvent {
+  string checkout_id = 1;
+  string cart_id = 2;
+  string cart_hash = 3;
+  // Absent when the cancel came before the approval.
+  optional string payment_mandate_id = 4;
+  optional string payment_id = 5;
+  CancellationSource cancelled_by = 6;
+  optional string reason = 7;
+  google.protobuf.Timestamp cancelled_at = 8;
+}
+
+// The buyer signed a replacement payment mandate with a larger budget. The
+// merchant retries the refused charge with the same idempotency key.
+message MandateReauthorizedEvent {
+  string checkout_id = 1;
+  string cart_id = 2;
+  string cart_hash = 3;
+  // The replacement mandate, now the live payment mandate of the checkout.
+  string payment_mandate_id = 4;
+  // The mandate that the replacement supersedes.
+  string supersedes_payment_mandate_id = 5;
+  // The budget of the replacement, in integer cents.
+  int64 maximum_total_cents = 6;
+  string currency = 7;
+  google.protobuf.Timestamp reauthorized_at = 8;
+}
+
+// A period of a recurring line passed the budget or the `exp` of the payment
+// mandate. The processor billed nothing and paused the subscription.
+message SubscriptionPausedEvent {
+  string checkout_id = 1;
+  string product_id = 2;
+  // The mandate that refused the period.
+  string payment_mandate_id = 3;
+  // The end of the last period that the processor billed.
+  google.protobuf.Timestamp paid_through = 4;
+  google.protobuf.Timestamp paused_at = 5;
+}
+
+// A replacement payment mandate resumed a paused subscription. Its due period
+// bills at the next run of the processor clock.
+message SubscriptionResumedEvent {
+  string checkout_id = 1;
+  string product_id = 2;
+  // The replacement mandate that bills the subscription from now on.
+  string payment_mandate_id = 3;
+  google.protobuf.Timestamp paid_through = 4;
+  google.protobuf.Timestamp resumed_at = 5;
+}
+
+// The subscription of one recurring line stopped. The processor bills no
+// later period.
+message SubscriptionCancelledEvent {
+  string checkout_id = 1;
+  string product_id = 2;
+  string payment_mandate_id = 3;
+  CancellationSource cancelled_by = 4;
+  optional string reason = 5;
+  // The end of the last period that the processor billed. The buyer paid for
+  // the service until then.
+  google.protobuf.Timestamp paid_through = 6;
+  google.protobuf.Timestamp cancelled_at = 7;
+}
+
+// The payment telemetry event types that the processor derives from the rpcs of a
+// merchant.
+enum TelemetryEventType {
+  TELEMETRY_EVENT_TYPE_UNSPECIFIED = 0;
+  // `RequirePayment` answered the handoff to the buyer.
+  TELEMETRY_EVENT_TYPE_PAYMENT_HANDOFF = 1;
+  // `RequirePayment` refused with an AP2 refusal code.
+  TELEMETRY_EVENT_TYPE_PAYMENT_REFUSED = 2;
+  // `RequirePayment` answered an authorized checkout.
+  TELEMETRY_EVENT_TYPE_PAYMENT_AUTHORIZED = 3;
+  // `EmitCharge` or one item of `EmitCharges` recorded a new charge.
+  TELEMETRY_EVENT_TYPE_PAYMENT_CHARGED = 4;
+  // A charge went over the budget, and the buyer must approve a larger one.
+  TELEMETRY_EVENT_TYPE_PAYMENT_REAUTHORIZATION_REQUIRED = 5;
+  // `CancelCheckout` cancelled the checkout.
+  TELEMETRY_EVENT_TYPE_PAYMENT_CANCELLED = 6;
+  // `CloseCheckout` closed the checkout for the first time.
+  TELEMETRY_EVENT_TYPE_PAYMENT_CONFIRMED = 7;
+  // A close or a receipt update committed the delivery proof.
+  TELEMETRY_EVENT_TYPE_PAYMENT_DELIVERED = 8;
+}
+
+// One product line of the cart of a telemetry event.
+message TelemetryLine {
+  string product_id = 1;
+  int32 quantity = 2;
+  // The amount of the whole line in integer cents, for a fixed price only.
+  optional int64 amount_cents = 3;
+}
+
+// One payment event that the processor derived from one rpc of the merchant. It holds
+// no buyer personal data, no card data, no tool arguments and no mandate
+// claims.
+message TelemetryEvent {
+  TelemetryEventType type = 1;
+  // The rpc that produced the event, for example `RequirePayment`.
+  string operation = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+  // The MCP resource URL of the merchant server that the payment is for.
+  string resource = 4;
+  // The name of the paid tool.
+  optional string tool = 5;
+  optional string checkout_id = 6;
+  optional string order_id = 7;
+  optional string payment_id = 8;
+  optional string payment_mandate_id = 9;
+  // The `sha256:` hash of the signed cart mandate.
+  optional string cart_hash = 10;
+  // The lines of the cart, on a handoff and an authorization.
+  repeated TelemetryLine lines = 11;
+  // The product of a charge.
+  optional string product_id = 12;
+  // The amount of a charge, or the amount that needs a new approval, in
+  // integer cents.
+  optional int64 amount_cents = 13;
+  // The budget of the cart, in integer cents.
+  optional int64 maximum_total_cents = 14;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  optional string currency = 15;
+  // The AP2 refusal code of a refused payment.
+  optional mcp_payments.common.v1.RefusalCode refusal_code = 16;
+  // How long the rpc took, in milliseconds.
+  uint32 duration_ms = 17;
+  // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
+  optional string buyer_id = 18;
+  // The customer id that the merchant sent.
+  optional string customer_id = 19;
+}
+
+// A batch of the payment telemetry of one merchant org in one environment.
+// A batch holds 1 to 500 events. The processor can deliver one batch more than once
+// and out of order; `batch_id` identifies it.
+message TelemetryEventsEvent {
+  string batch_id = 1;
+  // The `occurred_at` of the first event of the batch.
+  google.protobuf.Timestamp window_start = 2;
+  // The `occurred_at` of the last event of the batch.
+  google.protobuf.Timestamp window_end = 3;
+  repeated TelemetryEvent events = 4;
+  // The events that the processor dropped before this batch, since the last batch.
+  uint32 dropped_count = 5;
+}
+
+// The event of a webhook that a processor sends to a merchant. The sender and
+// the SDK share this definition; no service sends it as an rpc. A delivery
+// follows Standard Webhooks: its body is the envelope `{type, timestamp, data}`.
+//
+// The OpenTelemetry logs export of the telemetry events is not a member. It
+// goes to a separate telemetry export endpoint, and its body is the bare
+// OTLP/JSON encoding of `opentelemetry.proto.logs.v1.LogsData`.
+message WebhookEvent {
+  reserved 12;
+  reserved "telemetry_otlp_logs";
+
+  // The event. The member name is the envelope `type` with `_` for each `.`,
+  // and the member's fields are the envelope `data`.
+  oneof event {
+    DisputeEvidenceRequestedEvent dispute_evidence_requested = 1;
+    HoldReauthorizationRequestedEvent hold_reauthorization_requested = 2;
+    MandateApprovedEvent mandate_approved = 3;
+    MandateDeclinedEvent mandate_declined = 4;
+    MandateExpiredEvent mandate_expired = 5;
+    MandateCancelledEvent mandate_cancelled = 6;
+    MandateReauthorizedEvent mandate_reauthorized = 7;
+    SubscriptionPausedEvent subscription_paused = 8;
+    SubscriptionResumedEvent subscription_resumed = 9;
+    SubscriptionCancelledEvent subscription_cancelled = 10;
+    TelemetryEventsEvent telemetry_events = 11;
+  }
+}

@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/struct.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// Cart messages for `CartService`. A frozen cart refuses every change.
+// The buyer fields that a product needs for its fulfilment.
+message Fulfillment {
+  // The buyer fields that the wallet must disclose.
+  repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 1;
+}
+
+// A product that the merchant defines inline for one line instead of a catalog
+// `product_id`. Its private `metadata` never reaches a cart, so it does not
+// travel.
+message ProductDefinition {
+  reserved 4;
+  reserved "kind";
+  string id = 1;
+  // The title the approval page shows. Defaults to `id`.
+  optional string title = 2;
+  optional string description = 3;
+  google.protobuf.Struct extensions = 5;
+  Fulfillment fulfillment = 6;
+  // The product version. Defaults to 1.
+  optional int32 version = 7;
+  // Present only for a `DiscountProduct`: the `product_id` that this discount
+  // applies to.
+  optional string applies_to_product_id = 8;
+}
+
+message CartLineInput {
+  // The product of the line. Send exactly one member.
+  oneof product_ref {
+    // The id of a catalog product.
+    string product_id = 1;
+    ProductDefinition product = 2;
+  }
+  // Defaults to 1.
+  optional int32 quantity = 3;
+  mcp_payments.common.v1.CartLinePrice price = 4;
+  // Line data merged over the extensions of the product.
+  google.protobuf.Struct extensions = 5;
+}
+
+message AddCartLineRequest {
+  // The merchant-set cart id. With the caller, it names one cart and at most
+  // one checkout.
+  string cart_id = 1;
+  // The idempotency key of the call. A repeat with the same key records the
+  // line once.
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Caller caller = 3;
+  // The product of the line. Send exactly one member.
+  oneof product_ref {
+    // The id of a catalog product.
+    string product_id = 4;
+    ProductDefinition product = 5;
+  }
+  // Defaults to 1.
+  optional int32 quantity = 6;
+  mcp_payments.common.v1.CartLinePrice price = 7;
+  // Line data merged over the extensions of the product.
+  google.protobuf.Struct extensions = 8;
+  // Only `USD`, the currency of every cart. The SDK never sends it.
+  optional string currency = 9;
+  // The MCP tool that added the line, for the record.
+  optional string tool = 10;
+  optional string reason = 11;
+}
+
+message AddCartLineResponse {
+  oneof outcome {
+    Cart cart = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message RemoveCartLineRequest {
+  string cart_id = 1;
+  string product_id = 2;
+  optional string idempotency_key = 3;
+  mcp_payments.common.v1.Caller caller = 4;
+  // How many to remove. Absent removes the whole line.
+  optional int32 quantity = 5;
+  optional string reason = 6;
+}
+
+message RemoveCartLineResponse {
+  oneof outcome {
+    Cart cart = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ClearCartRequest {
+  string cart_id = 1;
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Caller caller = 3;
+  optional string reason = 4;
+}
+
+message ClearCartResponse {
+  oneof outcome {
+    Cart cart = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Read the cart of the caller. The caller travels in the message and never in
+// a URL.
+message GetCartRequest {
+  string cart_id = 1;
+  mcp_payments.common.v1.Caller caller = 2;
+}
+
+// One line of a cart and the buyer fields that the product of the line needs.
+message CartEntry {
+  mcp_payments.common.v1.CartLine line = 1;
+  // The buyer fields that the product of the line needs. Removing the line
+  // removes them from the cart.
+  repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 2;
+}
+
+// One cart of one caller: its lines and the checkout that froze it. The SDK
+// derives the totals of the cart from its lines; no field carries them.
+message Cart {
+  string cart_id = 1;
+  // The lines of the cart, at most one per product id.
+  repeated CartEntry lines = 2;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  optional string currency = 3;
+  // The checkout that froze this cart. A frozen cart refuses every change; a
+  // changed purchase needs a new cart id.
+  optional string checkout_id = 4;
+}
+
+message GetCartResponse {
+  oneof outcome {
+    Cart cart = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

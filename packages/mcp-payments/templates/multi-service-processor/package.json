@@ -1,0 +1,22 @@
+{
+  "name": "lane-multi-service-processor-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:single": "node --import tsx src/single-port.ts",
+    "dev:split": "node --import tsx src/split-processes.ts",
+    "conformance": "npx mcp-payments-conformance --provider ./provider.json --api-key dev-processor-key"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@connectrpc/connect": "^2.3.2",
+    "@getonlane/mcp-payments-proto": "^0.1.0",
+    "jose": "^6.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  }
+}

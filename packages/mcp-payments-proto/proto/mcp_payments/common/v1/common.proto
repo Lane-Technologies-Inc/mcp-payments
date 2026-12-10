@@ -1,0 +1,253 @@
+syntax = "proto3";
+
+package mcp_payments.common.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// Why the processor refused the request. An authentication failure (a missing or
+// unknown API key) is the RPC error UNAUTHENTICATED, so this enum has no
+// value for it.
+enum RefusalCode {
+  reserved 12;
+  reserved "REFUSAL_CODE_AP2_EVENT_ADMISSION_TIMEOUT";
+  REFUSAL_CODE_UNSPECIFIED = 0;
+  REFUSAL_CODE_AP2_CALLER_UNAUTHENTICATED = 1;
+  REFUSAL_CODE_AP2_OWNER_MISMATCH = 2;
+  REFUSAL_CODE_AP2_MANDATE_MISSING = 3;
+  REFUSAL_CODE_AP2_PAYMENT_RECEIPT_MISSING = 4;
+  REFUSAL_CODE_AP2_PAYMENT_RECEIPT_INVALID = 5;
+  REFUSAL_CODE_AP2_PROCESSOR_NOT_ACCEPTED = 6;
+  REFUSAL_CODE_AP2_PRODUCT_UNAVAILABLE = 7;
+  REFUSAL_CODE_AP2_CART_EMPTY = 8;
+  REFUSAL_CODE_AP2_CART_FROZEN = 9;
+  REFUSAL_CODE_AP2_CART_LINES_CONFLICT = 10;
+  REFUSAL_CODE_AP2_EVENT_ADMISSION_FAILED = 11;
+  REFUSAL_CODE_AP2_CART_HASH_MISMATCH = 13;
+  REFUSAL_CODE_AP2_TOOL_REVISION_CHANGED = 14;
+  REFUSAL_CODE_AP2_ARGS_HASH_MISMATCH = 15;
+  REFUSAL_CODE_AP2_MANDATE_REPLAYED = 16;
+  REFUSAL_CODE_AP2_MANDATE_EXPIRED = 17;
+  REFUSAL_CODE_AP2_ENVIRONMENT_MISMATCH = 18;
+  REFUSAL_CODE_AP2_BUYER_FIELDS_MISSING = 19;
+  REFUSAL_CODE_AP2_BUYER_IDENTITY_MISMATCH = 20;
+  REFUSAL_CODE_AP2_CHECKOUT_CLOSED = 21;
+  REFUSAL_CODE_AP2_CHARGE_INVALID = 22;
+  REFUSAL_CODE_STORE_CONFLICT = 23;
+  REFUSAL_CODE_INVALID_REQUEST = 24;
+  REFUSAL_CODE_NOT_FOUND = 25;
+}
+
+// The refusal of a request. A business refusal is an answer, not an error:
+// every response carries `oneof outcome`, and one member of it is
+// `Refusal refusal`. A transport failure or an authentication failure is an
+// RPC error, never a message.
+message Refusal {
+  RefusalCode code = 1;
+  // A plain-language reason for the refusal, for a developer to read. Do not
+  // branch on it; branch on `code`.
+  string message = 2;
+}
+
+// The end user and the agent client that the merchant authenticated in its own
+// middleware. The processor trusts the merchant for it and scopes the cart and the
+// checkout to `sub`.
+message Caller {
+  // The subject of the end user, as the merchant authenticated it
+  // (`token.sub`).
+  string sub = 1;
+  // The OAuth client of the agent that made the call (`token.client_id` or
+  // `azp`).
+  string client_id = 2;
+}
+
+// The call acts for the merchant itself, for example from a background worker,
+// and skips the owner check.
+message MerchantActor {}
+
+// Who the call acts for. It is always explicit, so a missing caller can never
+// act as the merchant.
+message Actor {
+  oneof type {
+    // The call acts for one end user. The processor refuses a checkout that another
+    // subject owns.
+    Caller caller = 1;
+    MerchantActor merchant = 2;
+  }
+}
+
+// A buyer field that a cart may request and a wallet may disclose.
+enum BuyerField {
+  BUYER_FIELD_UNSPECIFIED = 0;
+  BUYER_FIELD_EMAIL = 1;
+  BUYER_FIELD_PHONE = 2;
+  BUYER_FIELD_NAME = 3;
+  BUYER_FIELD_SHIPPING_ADDRESS = 4;
+  BUYER_FIELD_BILLING_ADDRESS = 5;
+  BUYER_FIELD_DATE_OF_BIRTH = 6;
+}
+
+// A card on file for one merchant and one customer. It never carries a card
+// number or a security code.
+message SavedCard {
+  // The merchant-scoped id of the vaulted card.
+  string card_id = 1;
+  string brand = 2;
+  string last4 = 3;
+  int32 exp_month = 4;
+  int32 exp_year = 5;
+  optional string label = 6;
+  optional bool is_default = 7;
+  // True when the buyer let the merchant charge this card without a new
+  // approval.
+  optional bool auto_charge_allowed = 8;
+}
+
+// The kind of merchant-signed JWS that the processor prepares for client-side signing.
+enum MandateKind {
+  MANDATE_KIND_UNSPECIFIED = 0;
+  MANDATE_KIND_CART = 1;
+  MANDATE_KIND_CHARGE_RECEIPT = 2;
+  MANDATE_KIND_ORDER_CONFIRMATION = 3;
+  MANDATE_KIND_DELIVERY_ATTESTATION = 4;
+}
+
+// One unsigned mandate or charge receipt that the server prepared for the
+// merchant's client signer. The client signs `canonical_claims_json` as a
+// compact JWS with header `typ = jwt_type` and returns it in `SignedMandate`.
+message UnsignedMandate {
+  MandateKind kind = 1;
+  // The exact JWS `typ` protected header value.
+  string jwt_type = 2;
+  // UTF-8 canonical JSON of the exact claims to sign.
+  bytes canonical_claims_json = 3;
+}
+
+// One compact JWS signed by the merchant's client signer in response to
+// `SigningRequired`.
+message SignedMandate {
+  MandateKind kind = 1;
+  string jws = 2;
+}
+
+// Server response requesting the client to sign one or more prepared artifacts
+// locally and re-submit the request with `signed_mandates`.
+message SigningRequired {
+  repeated UnsignedMandate mandates = 1;
+  // The checkout id associated with the prepared artifacts, when known.
+  optional string checkout_id = 2;
+}
+
+enum RecurrenceFrequency {
+  RECURRENCE_FREQUENCY_UNSPECIFIED = 0;
+  RECURRENCE_FREQUENCY_DAILY = 1;
+  RECURRENCE_FREQUENCY_WEEKLY = 2;
+  RECURRENCE_FREQUENCY_BIWEEKLY = 3;
+  RECURRENCE_FREQUENCY_MONTHLY = 4;
+  RECURRENCE_FREQUENCY_QUARTERLY = 5;
+  RECURRENCE_FREQUENCY_ANNUALLY = 6;
+}
+
+// A line with one known amount.
+message FixedPrice {
+  // The amount of the whole line for its `quantity`, in integer cents; not a
+  // unit price. A charge bills exactly this amount.
+  int64 amount_cents = 1;
+}
+
+// Structured unit rate for a linearly metered variable line (for example, 20
+// cents per 1 "gpu_minute", or 2 cents per 1000 "token" for sub-cent rates).
+message UnitRate {
+  // Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
+  // to 64 non-blank characters.
+  string unit = 1;
+  // Price in integer cents per `per_units` units (positive integer >= 1).
+  int64 unit_price_cents = 2;
+  // Number of units that `unit_price_cents` buys; defaults to 1 when absent
+  // (positive integer >= 1, e.g. 1000 for "$0.02 per 1,000 tokens").
+  optional int64 per_units = 3;
+}
+
+// Structured billed usage for a charge on a variable (or metered) cart line.
+message ChargeUsage {
+  // Exact positive decimal quantity string (e.g. "42", "1.5", "2500"), up to 9
+  // fractional digits. Represented as a decimal string to avoid binary
+  // floating-point rounding drift across JSON and protobuf boundaries.
+  string quantity = 1;
+  // Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
+  // to 64 non-blank characters. Must match `VariablePrice.rate.unit` when the
+  // cart line declares a structured rate.
+  string unit = 2;
+  // Optional inclusive start of the metered usage window (UTC Instant).
+  google.protobuf.Timestamp period_start = 3;
+  // Optional exclusive end of the metered usage window (UTC Instant).
+  google.protobuf.Timestamp period_end = 4;
+}
+
+// A line whose amount the merchant learns only when it bills, for example
+// usage.
+message VariablePrice {
+  // Plain text that the wallet shows the buyer, for example "$0.20 per GPU
+  // minute, billed as used"; 1 to 280 characters.
+  string billing_terms = 1;
+  // The estimate of the merchant of what the line will bill, in integer cents.
+  // It counts toward the cart budget; absent counts as 0. It caps no charge.
+  optional int64 quote_cents = 2;
+  // Optional machine-checkable unit rate. When set, every charge on this line
+  // must declare matching `ChargeUsage.unit`, and both engine and processor
+  // verify billed cents against `quantity * unit_price_cents / per_units`
+  // (after any remaining cart discount targeting this line).
+  UnitRate rate = 3;
+}
+
+// A line that the processor bills each period through a subscription.
+message RecurringPrice {
+  // The amount of one period for the whole line and its `quantity`, in integer
+  // cents; not a unit price.
+  int64 amount_cents = 1;
+  RecurrenceFrequency frequency = 2;
+  // The estimate of the merchant of what the line will bill over its expected
+  // term, in integer cents. It counts toward the cart budget; absent counts as
+  // one period, `amount_cents`. It limits no period.
+  optional int64 quote_cents = 3;
+}
+
+// A negative price adjustment for a discount or promotion. May only be
+// attached to a `DiscountProduct` (`applies_to_product_id` set).
+message DiscountPrice {
+  // The negative amount of the whole discount line for its `quantity`, in
+  // integer cents (strictly negative, <= -1); not a unit price.
+  int64 amount_cents = 1;
+}
+
+message CartLinePrice {
+  oneof type {
+    FixedPrice fixed = 1;
+    VariablePrice variable = 2;
+    RecurringPrice recurring = 3;
+    DiscountPrice discount = 4;
+  }
+}
+
+// A buyer-facing product line of the signed cart. It never carries the private
+// `metadata` of the product.
+message CartLine {
+  reserved 5;
+  reserved "kind";
+  string product_id = 1;
+  int32 product_version = 2;
+  // The title the approval page shows.
+  string title = 3;
+  optional string description = 4;
+  // Structured JSON data that travels on the signed cart and that the buyer
+  // and the processor can read, keyed by a namespace such as
+  // `com.acme.travel/v1`. At most 12 levels deep and 64 KiB; a key named like
+  // a card number or a card security code is refused.
+  google.protobuf.Struct extensions = 6;
+  int32 quantity = 7;
+  CartLinePrice price = 8;
+  // Set exclusively on discount lines (`DiscountProduct` + `DiscountPrice`):
+  // the `product_id` of the target product in the cart that this discount
+  // applies to.
+  optional string applies_to_product_id = 9;
+}

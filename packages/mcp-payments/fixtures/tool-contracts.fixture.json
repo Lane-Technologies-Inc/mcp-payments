@@ -1,0 +1,1213 @@
+{
+  "vectors": [
+    {
+      "label": "base",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "b2fafc04d2044a5fb386e553e8f7562a6cc5f8aa79d812d8c3e6ccb80945d720"
+    },
+    {
+      "label": "object keys in another order, same contract",
+      "input": {
+        "lanePrice": {
+          "currency": "USD",
+          "micros": 2500
+        },
+        "laneTags": [
+          "catalog",
+          "search"
+        ],
+        "outputSchema": null,
+        "inputSchema": {
+          "required": [
+            "q"
+          ],
+          "properties": {
+            "limit": {
+              "enum": [
+                10,
+                20,
+                50
+              ],
+              "type": "integer"
+            },
+            "q": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "description": "Search the merchant catalog.",
+        "name": "search_products",
+        "resource": "https://tools.example/mcp"
+      },
+      "sameAs": "base",
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "b2fafc04d2044a5fb386e553e8f7562a6cc5f8aa79d812d8c3e6ccb80945d720"
+    },
+    {
+      "label": "unicode description",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Recherche — 商品を検索 ✓",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Recherche — 商品を検索 ✓\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "b9710046c7119abb186d7080a58dcc0765a16473ef6a9bec4fb5faf48fa11b32"
+    },
+    {
+      "label": "enum order is preserved",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                50,
+                20,
+                10
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[50,20,10],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "97efef0d60d02e4fbcd1156ab48af7b9d9b6b470a1ef988b1368c16f5a35d121"
+    },
+    {
+      "label": "output schema present",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array"
+            }
+          }
+        },
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":{\"properties\":{\"items\":{\"type\":\"array\"}},\"type\":\"object\"},\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "08b22fc380652cd07af5eab3f8a35a8cd92f43587264bc8d49ed2c07cd8a30ed"
+    },
+    {
+      "label": "no tags",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":2500},\"laneTags\":[],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "c204b9b2b177ee5b9f9da78f9d5a7027b8e11ed6ca4ba07856b6bd020766bf33"
+    },
+    {
+      "label": "price 1 micro",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 1,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":1},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "23cbcdf71295cc7a1e7b27f35bdae572fbe30da602a872c192c92e4f55fde669"
+    },
+    {
+      "label": "price 9999 micros",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 9999,
+          "currency": "USD"
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"currency\":\"USD\",\"micros\":9999},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "5637c26be5618d6cf43b26901687e358232a2441556440af5b35c4c43fdb1539"
+    },
+    {
+      "label": "price 1500 cents",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "cents": 1500
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"cents\":1500,\"currency\":\"USD\"},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "56efd491d07ccf74db5b0341b2b6bb43f2495e40e6d0356eb7a83879bcdccee0"
+    },
+    {
+      "label": "dynamic price",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "dynamic": true
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"dynamic\":true},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "1bbfa7872a0238e8ff3f66c5d3ca7b85ba46ff55ed3e699c241748ba41e30d85"
+    },
+    {
+      "label": "dynamic price with a floor and a ceiling",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "dynamic": true,
+          "minCents": 500,
+          "maxCents": 2500
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"dynamic\":true,\"maxCents\":2500,\"minCents\":500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "71d0bbc4f9e6be81c2053e308eeff363b15a4bbb69535fb5eb8fa0f39bf516bd"
+    },
+    {
+      "label": "dynamic price with a ceiling only",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "dynamic": true,
+          "maxCents": 2500
+        }
+      },
+      "canonical": "{\"description\":\"Search the merchant catalog.\",\"inputSchema\":{\"properties\":{\"limit\":{\"enum\":[10,20,50],\"type\":\"integer\"},\"q\":{\"type\":\"string\"}},\"required\":[\"q\"],\"type\":\"object\"},\"lanePrice\":{\"dynamic\":true,\"maxCents\":2500},\"laneTags\":[\"catalog\",\"search\"],\"name\":\"search_products\",\"outputSchema\":null,\"resource\":\"https://tools.example/mcp\"}",
+      "hash": "cbcea35973c191051d63febbd2c4966ea943cd9f6da81bcaa3550bf57f7ef6cd"
+    }
+  ],
+  "driftFromBase": [
+    {
+      "label": "resource",
+      "input": {
+        "resource": "https://other.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "1d85471731ceb0d5e9da4e8ddd861fced85c6b6056078efad199eefdeb4a95d5"
+    },
+    {
+      "label": "name",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_product",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "35e4121cec2e984650f165b498af8160a82762fed21f0e2ce044ac6694328242"
+    },
+    {
+      "label": "description",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "941fd8b1ab32c2784527b3a451665778a19d6dcbad99821dedcebb5e20fe847c"
+    },
+    {
+      "label": "inputSchema",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "ba86f07d231b6b3a74580c903efd795ea510dc3b4904f9bc89fa7abf0b4b454e"
+    },
+    {
+      "label": "outputSchema",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": {
+          "type": "object"
+        },
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "b1f3be0b16275c52f0047494d8bcf9b3f8f55be4427b9e28d256f79183f3a52f"
+    },
+    {
+      "label": "laneTags",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search"
+        ],
+        "lanePrice": {
+          "micros": 2500,
+          "currency": "USD"
+        }
+      },
+      "hash": "b7eea2ede91c21fe759033db35a78e499bec6d0fadb8cdccef12435db166b811"
+    },
+    {
+      "label": "price micros",
+      "input": {
+        "resource": "https://tools.example/mcp",
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "outputSchema": null,
+        "laneTags": [
+          "search",
+          "catalog"
+        ],
+        "lanePrice": {
+          "micros": 2600,
+          "currency": "USD"
+        }
+      },
+      "hash": "c45ac469f684308847ccb86404fb30487349c0fa9e1d9370c1838f28a3b50481"
+    }
+  ],
+  "rejected": [
+    {
+      "label": "zero micros",
+      "lanePrice": {
+        "micros": 0,
+        "currency": "USD"
+      }
+    },
+    {
+      "label": "ten thousand micros is a cent, not sub-cent",
+      "lanePrice": {
+        "micros": 10000,
+        "currency": "USD"
+      }
+    },
+    {
+      "label": "fractional micros",
+      "lanePrice": {
+        "micros": 25.5,
+        "currency": "USD"
+      }
+    },
+    {
+      "label": "negative micros",
+      "lanePrice": {
+        "micros": -1,
+        "currency": "USD"
+      }
+    },
+    {
+      "label": "non-USD",
+      "lanePrice": {
+        "micros": 2500,
+        "currency": "EUR"
+      }
+    },
+    {
+      "label": "string micros",
+      "lanePrice": {
+        "micros": "2500",
+        "currency": "USD"
+      }
+    }
+  ],
+  "listed": [
+    {
+      "label": "a served sub-cent tool hashes like its canonical contract",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "title": "Search",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "lane/tags": [
+            "search",
+            "catalog",
+            "search"
+          ]
+        },
+        "_meta": {
+          "lane/scopes": [
+            "search"
+          ],
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        },
+        "execution": {
+          "taskSupport": "forbidden"
+        }
+      },
+      "hash": "b2fafc04d2044a5fb386e553e8f7562a6cc5f8aa79d812d8c3e6ccb80945d720"
+    },
+    {
+      "label": "a cents price and string tags in annotations only",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": "search catalog",
+          "lane/price": {
+            "cents": 1500
+          }
+        }
+      },
+      "hash": "56efd491d07ccf74db5b0341b2b6bb43f2495e40e6d0356eb7a83879bcdccee0"
+    },
+    {
+      "label": "a nested $schema is kept; only the root marker is stripped",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "$schema": "x",
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": [
+            "search",
+            "catalog"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      },
+      "hash": "ae44ace657f74ec0b9c6692d7d05272b45187c8dc8d7aae383b4de487d902c9d"
+    },
+    {
+      "label": "no description and no outputSchema take the fixed defaults",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": [
+            "search",
+            "catalog"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      },
+      "hash": "0e32318b1be79f326eaa705cf07927983e3a08e4660bf8135e1ac0021eee35be"
+    },
+    {
+      "label": "a free tool has no contract",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "ping",
+        "inputSchema": {
+          "type": "object"
+        }
+      },
+      "hash": null
+    }
+,
+    {
+      "label": "tags sort by UTF-16 code unit, so an astral tag sorts before a tag in U+E000-U+FFFF",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": [
+            "😀a",
+            "！b",
+            "ﬁc",
+            "a"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      },
+      "hash": "1a42759c301f6241d7a1fe2bb9056fd3381a5007da1ae228971c3fbccddeebf7"
+    },
+    {
+      "label": "a tag string splits on JavaScript whitespace only; U+001C is not a separator",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": "search\u001ccatalog beta　 gamma",
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      },
+      "hash": "6426c4e43e5f6efddac199e64a28b7e410336de1698e323a67afe6e24382ab2e"
+    },
+    {
+      "label": "an integral float on the wire is the integer: cents 5.0",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": [
+            "search",
+            "catalog"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "cents": 5.0
+          }
+        }
+      },
+      "hash": "8afda092e9812d498670b8b4da5abc48b44f9bf13227214dd3e33da4ce19cd92"
+    },
+    {
+      "label": "an integral float on the wire is the integer: micros 9999.0",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "annotations": {
+          "lane/tags": [
+            "search",
+            "catalog"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 9999.0,
+            "currency": "USD"
+          }
+        }
+      },
+      "hash": "5637c26be5618d6cf43b26901687e358232a2441556440af5b35c4c43fdb1539"
+    }
+  ],
+  "jcs": [
+    {
+      "label": "RFC 8785: UTF-16 key order, ECMAScript numbers, JSON.stringify escapes",
+      "value": {
+        "b": 1,
+        "a": [
+          1.5,
+          1e-7,
+          1e+21,
+          -0,
+          100,
+          0.1,
+          123456789012345680000
+        ],
+        "￿": "x\u0001\u007f",
+        "😀": 2,
+        "é": 3
+      },
+      "canonical": "{\"a\":[1.5,1e-7,1e+21,0,100,0.1,123456789012345680000],\"b\":1,\"é\":3,\"😀\":2,\"￿\":\"x\\u0001\u007f\"}"
+    }
+  ],
+  "listedRefused": [
+    {
+      "label": "a lone surrogate in a string",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "\ud800",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "enum": [
+                10,
+                20,
+                50
+              ]
+            }
+          },
+          "required": [
+            "q"
+          ]
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "label": "a lone surrogate in a key",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "\udfff": {
+              "type": "string"
+            }
+          }
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "label": "a number JSON cannot carry: 1e400",
+      "resource": "https://tools.example/mcp",
+      "tool": {
+        "name": "search_products",
+        "description": "Search the merchant catalog.",
+        "inputSchema": {
+          "type": "object",
+          "maximum": 1e400
+        },
+        "_meta": {
+          "lane/price": {
+            "micros": 2500,
+            "currency": "USD"
+          }
+        }
+      }
+    }
+  ],
+  "jcsRefused": [
+    {
+      "label": "a lone high surrogate",
+      "value": {
+        "a": "x\ud800y"
+      }
+    },
+    {
+      "label": "a lone low surrogate as a key",
+      "value": {
+        "\udc00": 1
+      }
+    },
+    {
+      "label": "1e400 parses to infinity and has no JSON form",
+      "value": [
+        1,
+        1e400
+      ]
+    }
+  ]
+}

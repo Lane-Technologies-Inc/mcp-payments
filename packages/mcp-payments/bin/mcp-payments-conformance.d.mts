@@ -1,0 +1,37 @@
+import type {ConformanceCheck, ConformanceDomain, ConformanceOptions, ConformanceReport} from '../dist/conformance.js';
+import type {LaneKeyPair, Provider} from '../dist/index.js';
+
+export type ConformanceCliArgs = {
+  help: boolean;
+  list: boolean;
+  smoke: boolean;
+  json: boolean;
+  provider?: string;
+  url?: string;
+  services: string[];
+  domain?: ConformanceDomain | 'all' | string;
+  authScheme?: string;
+  issuer?: string;
+  apiKey?: string;
+  authJson?: string;
+  resource?: string;
+  refusedApiKey?: string;
+  refusedAuthJson?: string;
+  signingKeyJwk?: string;
+  walletKeyJwk?: string;
+};
+
+export type ConformanceCliDeps = {
+  stdout?: (text: string) => void;
+  stderr?: (text: string) => void;
+  env?: Readonly<Record<string, string | undefined>>;
+  readFile?: (path: string) => string;
+  runConformance?: (provider: Provider, options?: ConformanceOptions) => Promise<ConformanceCheck[]>;
+  runSmokeChecks?: () => Promise<ConformanceReport>;
+  fetchImpl?: typeof fetch;
+  signingKeys?: LaneKeyPair | readonly LaneKeyPair[];
+  walletKey?: LaneKeyPair;
+};
+
+export function parseConformanceArgs(argv: readonly string[]): ConformanceCliArgs;
+export function runConformanceCli(argv: readonly string[], deps?: ConformanceCliDeps): Promise<number>;

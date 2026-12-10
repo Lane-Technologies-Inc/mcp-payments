@@ -1,0 +1,113 @@
+name: Automated Version Bump
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/mcp-payments/src/**
+      - packages/mcp-payments-proto/proto/**
+      - packages/mcp-payments-proto/src/**
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semver bump level (auto from Conventional Commits, patch, minor, major, or X.Y.Z)
+        type: string
+        default: auto
+      include_proto:
+        description: Also apply an explicit bump target to @getonlane/mcp-payments-proto
+        type: boolean
+        default: false
+
+concurrency:
+  group: version-bump-mcp-payments
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    name: Compute & open release bump PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.actor != 'github-actions[bot]' &&
+       !startsWith(github.event.head_commit.message, 'release:') &&
+       !startsWith(github.event.head_commit.message, 'chore(release):'))
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Install toolchain
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Compute bump & update versions + CHANGELOG
+        id: plan
+        env:
+          BUMP_TARGET: ${{ inputs.bump || 'auto' }}
+          INCLUDE_PROTO: ${{ inputs.include_proto }}
+        run: |
+          ARGS=("$BUMP_TARGET" --json)
+          if [ "$INCLUDE_PROTO" = "true" ]; then
+            ARGS+=(--include-proto)
+          fi
+          REPORT=$(node packages/mcp-payments/.github/scripts/bump-version.mjs "${ARGS[@]}")
+          echo "$REPORT"
+          HAS_CHANGES=$(node -e "const r = JSON.parse(process.argv[1]); console.log((r.hasChanges || r.protoHasChanges) ? 'true' : 'false');" "$REPORT")
+          NEXT_VERSION=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.nextVersion);" "$REPORT")
+          NEXT_PROTO_VERSION=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.nextProtoVersion || '');" "$REPORT")
+          BUMP_LEVEL=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.bump || r.protoBump || 'none');" "$REPORT")
+          {
+            echo "has_changes=$HAS_CHANGES"
+            echo "next_version=$NEXT_VERSION"
+            echo "next_proto_version=$NEXT_PROTO_VERSION"
+            echo "bump=$BUMP_LEVEL"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify TypeScript and version parity
+        if: steps.plan.outputs.has_changes == 'true'
+        run: |
+          pnpm --filter @getonlane/mcp-payments-proto run build:dist
+          pnpm --filter @getonlane/mcp-payments-proto run typecheck
+          pnpm --filter @getonlane/mcp-payments-proto run test
+          pnpm --filter @getonlane/mcp-payments run typecheck
+          pnpm --filter @getonlane/mcp-payments run build:dist
+          pnpm --filter @getonlane/mcp-payments run test
+
+      - name: Open or update release bump PR
+        if: steps.plan.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          NEXT_PROTO_VERSION: ${{ steps.plan.outputs.next_proto_version }}
+          BUMP_LEVEL: ${{ steps.plan.outputs.bump }}
+        run: |
+          BRANCH="chore/release-bump"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add \
+            packages/mcp-payments/package.json \
+            packages/mcp-payments/src/definitions.ts \
+            packages/mcp-payments/CHANGELOG.md \
+            packages/mcp-payments/templates \
+            packages/mcp-payments-proto/package.json \
+            CHANGELOG.md || true
+          git commit -m "release: v${NEXT_VERSION}"
+          git push --force-with-lease origin "$BRANCH"
+
+          TITLE="release: v${NEXT_VERSION}"
+          BODY="Automated ${BUMP_LEVEL} version bump prepared by \`packages/mcp-payments/.github/scripts/bump-version.mjs\`.\n\nMerging this PR triggers \`.github/workflows/release.yml\` to publish \`@getonlane/mcp-payments-proto@${NEXT_PROTO_VERSION}\` and \`@getonlane/mcp-payments@${NEXT_VERSION}\` (npm)."
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --title "$TITLE" --body "$(printf '%b' "$BODY")"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body "$(printf '%b' "$BODY")"
+          fi

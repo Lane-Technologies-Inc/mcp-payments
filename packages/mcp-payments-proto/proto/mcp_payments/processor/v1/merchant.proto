@@ -1,0 +1,113 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "mcp_payments/processor/v1/billing.proto";
+import "mcp_payments/processor/v1/cart.proto";
+import "mcp_payments/processor/v1/catalog.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+import "mcp_payments/processor/v1/dispute.proto";
+import "mcp_payments/processor/v1/identity.proto";
+import "mcp_payments/processor/v1/mandate_signing.proto";
+import "mcp_payments/processor/v1/payment_method.proto";
+
+// Merchant-domain RPC services called by `@getonlane/mcp-payments`.
+//
+// Each bounded microservice is declared as its own `service` block so hosts can
+// multiplex all eight on one Connect router or deploy and route individual
+// services independently behind a gateway. Every service communicates with any
+// mandate-only payment processor (`payment_processor.proto`) strictly via
+// signed AP2 mandates over the wire.
+
+// Session carts owned by one `(cart_id, caller.sub)` pair.
+service CartService {
+  rpc AddCartLine(AddCartLineRequest) returns (AddCartLineResponse);
+  rpc RemoveCartLine(RemoveCartLineRequest) returns (RemoveCartLineResponse);
+  rpc ClearCart(ClearCartRequest) returns (ClearCartResponse);
+  rpc GetCart(GetCartRequest) returns (GetCartResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// Declarative merchant product catalog (prices live on cart lines, not products).
+service CatalogService {
+  rpc CreateProduct(CreateProductRequest) returns (CreateProductResponse);
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetProduct(GetProductRequest) returns (GetProductResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UpdateProduct(UpdateProductRequest) returns (UpdateProductResponse);
+  rpc ArchiveProduct(ArchiveProductRequest) returns (ArchiveProductResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc SyncCatalog(SyncCatalogRequest) returns (SyncCatalogResponse);
+}
+
+// Checkout lifecycle and merchant mandate ledger.
+service CheckoutService {
+  rpc RequirePayment(RequirePaymentRequest) returns (RequirePaymentResponse);
+  rpc OpenCheckout(OpenCheckoutRequest) returns (OpenCheckoutResponse);
+  rpc GetCheckout(GetCheckoutRequest) returns (GetCheckoutResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListCheckoutMandates(ListCheckoutMandatesRequest) returns (ListCheckoutMandatesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetCheckoutMandateGraph(GetCheckoutMandateGraphRequest) returns (GetCheckoutMandateGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse);
+  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse);
+  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse);
+}
+
+// Merchant-facing metered charges and recurring subscriptions.
+service BillingService {
+  rpc EmitCharge(EmitChargeRequest) returns (EmitChargeResponse);
+  rpc EmitCharges(EmitChargesRequest) returns (EmitChargesResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc EmitSubscription(EmitSubscriptionRequest) returns (EmitSubscriptionResponse);
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse);
+}
+
+// Pairwise buyer identities and merchant CRM (`customer_id`) bindings.
+service IdentityService {
+  rpc ListIdentities(ListIdentitiesRequest) returns (ListIdentitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UpdateIdentity(UpdateIdentityRequest) returns (UpdateIdentityResponse);
+  rpc GetIdentityHistory(GetIdentityHistoryRequest) returns (GetIdentityHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListIdentityPaymentMethods(ListIdentityPaymentMethodsRequest) returns (ListIdentityPaymentMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc VaultIdentityPaymentMethod(VaultIdentityPaymentMethodRequest) returns (VaultIdentityPaymentMethodResponse);
+}
+
+// Saved payment-method lookup and detachment by merchant `customer_id`.
+service PaymentMethodService {
+  rpc ListCustomerPaymentMethods(ListCustomerPaymentMethodsRequest) returns (ListCustomerPaymentMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc DetachPaymentMethod(DetachPaymentMethodRequest) returns (DetachPaymentMethodResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+// Merchant-facing dispute evidence submission and concession.
+service DisputeService {
+  rpc SubmitDisputeEvidence(SubmitDisputeEvidenceRequest) returns (SubmitDisputeEvidenceResponse);
+  rpc AcceptDispute(AcceptDisputeRequest) returns (AcceptDisputeResponse);
+}
+
+// Optional managed signing for merchants whose signing key the host holds.
+service MandateSigningService {
+  rpc SignMandate(SignMandateRequest) returns (SignMandateResponse);
+}

@@ -1,0 +1,42 @@
+{
+  "providers": [
+    {
+      "id": "lane",
+      "displayName": "Lane Pay",
+      "role": "ROLE_PROCESSOR",
+      "baseUrl": "https://api.getonlane.com",
+      "protocol": "PROTOCOL_CONNECT",
+      "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+      "apiVersion": "2026-12-08",
+      "apiVersionHeader": "mcp-payments-version",
+      "keys": {
+        "issuer": "https://pay.getonlane.com/.well-known/lane-processor.json",
+        "jwksUrl": "https://pay.getonlane.com/.well-known/jwks.json",
+        "merchantJwksUrl": "https://id.getonlane.com/merchants/{merchant_id}/.well-known/jwks.json"
+      },
+      "processor": {
+        "hostedCheckoutUrl": "https://checkout.getonlane.com/ap2",
+        "services": [
+          "mcp_payments.processor.v1.CartService",
+          "mcp_payments.processor.v1.CatalogService"
+        ]
+      }
+    },
+    {
+      "id": "lane",
+      "displayName": "Lane Wallet",
+      "role": "ROLE_WALLET",
+      "protocol": "PROTOCOL_CONNECT",
+      "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+      "apiVersion": "2026-12-08",
+      "apiVersionHeader": "mcp-payments-version",
+      "keys": {
+        "issuer": "https://id.getonlane.com",
+        "jwksUrl": "https://id.getonlane.com/.well-known/jwks.json"
+      },
+      "wallet": {
+        "approvalMcpTool": "lane_wallet.approve_checkout"
+      }
+    }
+  ]
+}

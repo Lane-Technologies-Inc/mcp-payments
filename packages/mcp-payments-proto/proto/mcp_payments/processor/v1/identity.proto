@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/payment_method.proto";
+
+// Buyer identity, history, and vaulting messages for `IdentityService` and
+// `BuyerVaultService`.
+enum BuyerIdentitiesSort {
+  BUYER_IDENTITIES_SORT_UNSPECIFIED = 0;
+  BUYER_IDENTITIES_SORT_TOP_SPEND = 1;
+  BUYER_IDENTITIES_SORT_CHECKOUT_COUNT = 2;
+  BUYER_IDENTITIES_SORT_LAST_SEEN = 3;
+}
+
+// The last step of a checkout that the processor recorded for the buyer.
+enum BuyerCheckoutStatus {
+  BUYER_CHECKOUT_STATUS_UNSPECIFIED = 0;
+  BUYER_CHECKOUT_STATUS_AUTHORIZED = 1;
+  BUYER_CHECKOUT_STATUS_CLOSED = 2;
+  BUYER_CHECKOUT_STATUS_WORK_DELIVERED = 3;
+  BUYER_CHECKOUT_STATUS_CANCELLED = 4;
+}
+
+message IdentityRecord {
+  // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
+  string buyer_id = 1;
+  optional string customer_id = 2;
+  optional string default_card_id = 3;
+  // Flat merchant data on an identity: at most 50 keys, each a string, a
+  // number or a boolean.
+  google.protobuf.Struct metadata = 4;
+  // When the processor first saw the buyer.
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message ListIdentitiesRequest {
+  optional string customer_id = 1;
+  optional BuyerIdentitiesSort sort = 2;
+  optional int32 limit = 3;
+}
+
+message IdentityList {
+  repeated IdentityRecord identities = 1;
+}
+
+message ListIdentitiesResponse {
+  oneof outcome {
+    IdentityList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetIdentityRequest {
+  string buyer_id = 1;
+}
+
+message GetIdentityResponse {
+  oneof outcome {
+    IdentityRecord identity = 1;
+    // the processor refused the request, for example with `not_found`.
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Change a buyer: only the fields to change. An absent field stays unchanged.
+message UpdateIdentityRequest {
+  string buyer_id = 1;
+  // The customer id to link. The empty string unlinks it.
+  optional string customer_id = 2;
+  // The default card on file. The empty string clears it.
+  optional string default_card_id = 3;
+  google.protobuf.Struct metadata = 4;
+}
+
+message UpdateIdentityResponse {
+  oneof outcome {
+    IdentityRecord identity = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetIdentityHistoryRequest {
+  string buyer_id = 1;
+  optional BuyerCheckoutStatus status = 2;
+  optional int32 limit = 3;
+}
+
+message HistoryEntry {
+  string checkout_id = 1;
+  BuyerCheckoutStatus status = 2;
+  optional string order_id = 3;
+  optional string payment_id = 4;
+  optional string payment_mandate_id = 5;
+  optional string tool_name = 6;
+  repeated mcp_payments.common.v1.CartLine products = 7;
+  int64 amount_cents = 8;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  string currency = 9;
+  mcp_payments.common.v1.SavedCard payment_method = 10;
+  optional string proof_hash = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+}
+
+message IdentityHistorySummary {
+  int32 checkout_count = 1;
+  // The spend of the buyer over every checkout that is not cancelled, in
+  // integer cents.
+  int64 total_spent_cents = 2;
+  optional string currency = 3;
+}
+
+message IdentityHistory {
+  string buyer_id = 1;
+  IdentityHistorySummary summary = 2;
+  repeated HistoryEntry history = 3;
+}
+
+message GetIdentityHistoryResponse {
+  oneof outcome {
+    IdentityHistory history = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ListIdentityPaymentMethodsRequest {
+  string buyer_id = 1;
+}
+
+message ListIdentityPaymentMethodsResponse {
+  oneof outcome {
+    PaymentMethodList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Attach the card that a checkout tokenized.
+message VaultFromCheckout {
+  // A checkout whose hosted card page tokenized the card.
+  string checkout_id = 1;
+  optional string label = 2;
+  optional bool is_default = 3;
+  // True when the buyer lets the merchant charge this card without a new
+  // approval.
+  optional bool auto_charge_allowed = 4;
+}
+
+// Attach a card that the hosted fields of the processor tokenized.
+message VaultFromToken {
+  // The token that the hosted fields of the processor created. It is never a card number.
+  string payment_method_token = 1;
+  string card_fingerprint = 2;
+  string brand = 3;
+  string last4 = 4;
+  int32 exp_month = 5;
+  int32 exp_year = 6;
+  optional string label = 7;
+  optional bool is_default = 8;
+  optional bool auto_charge_allowed = 9;
+}
+
+message VaultIdentityPaymentMethodRequest {
+  string buyer_id = 1;
+  // Where the tokenized card comes from. Send exactly one member.
+  oneof source {
+    VaultFromCheckout from_checkout = 2;
+    VaultFromToken from_token = 3;
+  }
+}
+
+message VaultedPaymentMethod {
+  mcp_payments.common.v1.SavedCard payment_method = 1;
+}
+
+message VaultIdentityPaymentMethodResponse {
+  oneof outcome {
+    VaultedPaymentMethod vaulted = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

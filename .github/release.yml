@@ -1,0 +1,31 @@
+changelog:
+  exclude:
+    labels:
+      - release
+      - sync
+      - ignore-for-release
+    authors:
+      - dependabot
+      - renovate
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking
+        - semver:major
+    - title: New Features
+      labels:
+        - enhancement
+        - feature
+        - semver:minor
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+        - semver:patch
+    - title: Documentation
+      labels:
+        - documentation
+        - docs
+    - title: Maintenance
+      labels:
+        - '*'

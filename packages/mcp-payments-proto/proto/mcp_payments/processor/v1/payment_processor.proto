@@ -1,0 +1,328 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/empty.proto";
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/billing.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+import "mcp_payments/processor/v1/dispute.proto";
+import "mcp_payments/processor/v1/identity.proto";
+import "mcp_payments/processor/v1/payment_method.proto";
+
+// Mandate-only payment processor services.
+//
+// A payment processor holds no product catalog, no session carts, no merchant
+// CRM (`customer_id`) bindings, and no merchant signing keys. Every transition
+// crosses the wire as a signed AP2 mandate or charge receipt JWS verified via
+// public JWKS, so a processor can run in a separate host, cloud, and database
+// from the merchant-domain services (`merchant.proto`).
+//
+// Four focused `service` blocks allow multiplexing on one Connect router or
+// splitting across independent microservices (for example, isolating
+// `BuyerVaultService` inside a PCI-scoped process).
+
+// Checkout session lifecycle and mandate settlement.
+service ProcessorSessionService {
+  // Open a checkout session from a merchant-signed `CartMandate` JWS.
+  //
+  // Security invariants:
+  // - Verify the merchant JWS signature against the merchant's JWKS.
+  // - Recompute canonical `cart_hash` from the mandate claims and refuse with
+  //   `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` if it differs from `cart_hash`.
+  // - Verify `maximum_total_cents` equals the quoted sum of `products`.
+  // - Enforce write-once immutability per `checkout_id`: a repeat call with
+  //   the same verified `cart_hash` returns the existing session idempotently;
+  //   a call with a different cart refuses with `REFUSAL_CODE_AP2_CART_FROZEN`.
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // Read the current state, signed `OpenPaymentMandate`, and signed
+  // `PaymentReceiptMandate` of a checkout session.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // List saved cards available for a hosted-card checkout session.
+  rpc ListSessionPaymentMethods(ListSessionPaymentMethodsRequest) returns (ListSessionPaymentMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Close a session with a merchant-signed `OrderConfirmationMandate` JWS and
+  // optional `DeliveryAttestationMandate` JWS, settling fixed lines and
+  // capturing accrued charges. Both mandates must verify against the merchant's
+  // JWKS and commit to the session's `checkout_id` and `cart_hash` (refuse with
+  // `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` on mismatch).
+  rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
+  // Cancel a session that has no order and release the hold.
+  rpc CancelSession(CancelSessionRequest) returns (CancelSessionResponse);
+  // Attach a later merchant-signed `DeliveryAttestationMandate` JWS to a
+  // closed session. Must match the session's `checkout_id` and `cart_hash`.
+  rpc UpdateSessionReceipt(UpdateSessionReceiptRequest) returns (UpdateSessionReceiptResponse);
+}
+
+// Metered charge recording and recurring subscription billing against the live
+// payment mandate budget.
+service ProcessorBillingService {
+  // Record one charge from a merchant-signed `ChargeReceipt` JWS against the
+  // live payment mandate budget. Verify `product_id` belongs to the frozen
+  // `CartMandate.products` and enforce fixed/variable line pricing rules
+  // (refuse with `REFUSAL_CODE_AP2_CHARGE_INVALID` otherwise).
+  rpc RecordCharge(RecordChargeRequest) returns (RecordChargeResponse);
+  // Start a recurring subscription on a recurring line of the signed cart and
+  // bill its first period.
+  rpc RecordSubscription(RecordSubscriptionRequest) returns (RecordSubscriptionResponse);
+  // Cancel a recurring subscription on a checkout session.
+  rpc CancelSessionSubscription(CancelSessionSubscriptionRequest) returns (CancelSessionSubscriptionResponse);
+}
+
+// Tokenized buyer card vault keyed by pairwise mandate-derived `buyer_id`.
+// Isolated as its own service so processors can run it in a dedicated vault or
+// PCI enclave. Never handles raw PAN or CVC.
+service BuyerVaultService {
+  // List vaulted cards keyed by the pairwise mandate-derived `buyer_id`.
+  rpc ListBuyerPaymentMethods(ListBuyerPaymentMethodsRequest) returns (ListBuyerPaymentMethodsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Vault a tokenized card for a pairwise `buyer_id`. Never handles raw PAN/CVC.
+  rpc VaultBuyerPaymentMethod(VaultBuyerPaymentMethodRequest) returns (VaultBuyerPaymentMethodResponse);
+  // Remove a vaulted card permanently.
+  rpc DetachBuyerPaymentMethod(DetachBuyerPaymentMethodRequest) returns (DetachBuyerPaymentMethodResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+// Mandate-native dispute evidence attribution and concession.
+service ProcessorDisputeService {
+  // Contest a dispute by submitting raw evidence that the processor hashes and
+  // compares against the `proof_hash` committed by the signed close or delivery
+  // mandate.
+  rpc ContestDispute(ContestDisputeRequest) returns (ContestDisputeResponse);
+  // Concede a dispute and return funds.
+  rpc ConcedeDispute(ConcedeDisputeRequest) returns (ConcedeDisputeResponse);
+}
+
+message CreateSessionRequest {
+  string checkout_id = 1;
+  // Merchant-signed `CartMandate` compact JWS containing self-contained product
+  // snapshots, prices, `maximum_total_cents`, `requested_buyer_fields`, and
+  // `cart_hash`.
+  string cart_mandate_jws = 2;
+  repeated PaymentMethodRail payment_methods = 3;
+  optional SavePaymentMethodMode save_payment_method = 4;
+  // Pairwise mandate-derived buyer id (`sha256:<64 hex>`), when known.
+  optional string buyer_id = 5;
+  optional string card_id = 6;
+  optional VaultedCardChargeMode charge_mode = 7;
+}
+
+message CreateSessionResponse {
+  oneof outcome {
+    CheckoutSession session = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetSessionRequest {
+  string checkout_id = 1;
+}
+
+message SessionRead {
+  // Absent when the session does not exist or belongs to another environment.
+  CheckoutSession session = 1;
+}
+
+message GetSessionResponse {
+  oneof outcome {
+    SessionRead read = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ListSessionPaymentMethodsRequest {
+  string checkout_id = 1;
+}
+
+message ListSessionPaymentMethodsResponse {
+  oneof outcome {
+    PaymentMethodList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message RecordChargeRequest {
+  string checkout_id = 1;
+  string idempotency_key = 2;
+  // Merchant-signed `ChargeReceipt` compact JWS (`typ: lane+charge-receipt+jwt`).
+  string charge_receipt_jws = 3;
+  optional string session_owner = 4;
+}
+
+message ProcessorChargeRecorded {
+  bool duplicate = 1;
+  optional string charge_receipt_jws = 2;
+  AuthorizationSummary authorization = 3;
+}
+
+message ProcessorReauthorizationRequired {
+  string approval_url = 1;
+  AuthorizationSummary authorization = 2;
+}
+
+message RecordChargeResponse {
+  oneof outcome {
+    ProcessorChargeRecorded recorded = 1;
+    ProcessorReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message RecordSubscriptionRequest {
+  string checkout_id = 1;
+  string product_id = 2;
+  string idempotency_key = 3;
+  optional string session_owner = 4;
+}
+
+message ProcessorSubscriptionRecorded {
+  bool duplicate = 1;
+  SessionSubscription subscription = 2;
+  AuthorizationSummary authorization = 3;
+}
+
+message RecordSubscriptionResponse {
+  oneof outcome {
+    ProcessorSubscriptionRecorded recorded = 1;
+    ProcessorReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message CancelSessionSubscriptionRequest {
+  string checkout_id = 1;
+  string product_id = 2;
+  optional string session_owner = 3;
+}
+
+message CancelSessionSubscriptionResponse {
+  oneof outcome {
+    google.protobuf.Empty cancelled = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message CloseSessionRequest {
+  string checkout_id = 1;
+  string order_id = 2;
+  // Merchant-signed `OrderConfirmationMandate` compact JWS.
+  string order_confirmation_jws = 3;
+  // Optional merchant-signed `DeliveryAttestationMandate` compact JWS.
+  optional string delivery_attestation_jws = 4;
+  optional string follows = 5;
+  optional string session_owner = 6;
+}
+
+message SessionClosed {
+  // Final settled amount captured by the processor, in integer cents.
+  optional int64 settled_amount_cents = 1;
+  // Processor-signed final settlement `PaymentReceiptMandate` JWS
+  // (`payment_status: funds_settled`, `amount: { value, currency }`), when the
+  // processor signs settlement receipts.
+  optional string payment_receipt_jws = 2;
+}
+
+message CloseSessionResponse {
+  oneof outcome {
+    SessionClosed closed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message CancelSessionRequest {
+  string checkout_id = 1;
+  optional string reason = 2;
+  optional string session_owner = 3;
+}
+
+message CancelSessionResponse {
+  oneof outcome {
+    google.protobuf.Empty cancelled = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message UpdateSessionReceiptRequest {
+  string checkout_id = 1;
+  // Merchant-signed `DeliveryAttestationMandate` compact JWS.
+  string delivery_attestation_jws = 2;
+  optional string session_owner = 3;
+}
+
+message UpdateSessionReceiptResponse {
+  oneof outcome {
+    google.protobuf.Empty updated = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ListBuyerPaymentMethodsRequest {
+  // Pairwise mandate-derived buyer id (`sha256:<64 hex>`).
+  string buyer_id = 1;
+}
+
+message ListBuyerPaymentMethodsResponse {
+  oneof outcome {
+    PaymentMethodList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message VaultBuyerPaymentMethodRequest {
+  string buyer_id = 1;
+  oneof source {
+    VaultFromCheckout from_checkout = 2;
+    VaultFromToken from_token = 3;
+  }
+}
+
+message VaultBuyerPaymentMethodResponse {
+  oneof outcome {
+    VaultedPaymentMethod vaulted = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message DetachBuyerPaymentMethodRequest {
+  string card_id = 1;
+}
+
+message DetachBuyerPaymentMethodResponse {
+  oneof outcome {
+    google.protobuf.Empty detached = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ContestDisputeRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  string summary = 3;
+  ProofEvidence evidence = 4;
+  repeated DisputeFile files = 5;
+}
+
+message ContestDisputeResponse {
+  oneof outcome {
+    DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ConcedeDisputeRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  optional string reason = 3;
+}
+
+message ConcedeDisputeResponse {
+  oneof outcome {
+    DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

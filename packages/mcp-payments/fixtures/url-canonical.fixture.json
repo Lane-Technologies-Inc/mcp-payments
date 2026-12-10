@@ -1,0 +1,28 @@
+{
+  "resource": [
+    ["https://shop.example/mcp", "https://shop.example/mcp"],
+    ["HTTPS://Shop.Example/mcp", "https://shop.example/mcp"],
+    ["https://shop.example:443/mcp", "https://shop.example/mcp"],
+    ["https://shop.example", "https://shop.example/"],
+    ["https://shop.example/mcp/", "https://shop.example/mcp/"],
+    ["https://shop.example:8443/v2/mcp", "https://shop.example:8443/v2/mcp"],
+    ["https://shop.example/mcp?tenant=a", "https://shop.example/mcp?tenant=a"],
+    ["http://localhost:3000/mcp", "http://localhost:3000/mcp"],
+    ["http://127.0.0.1:3000/mcp", "http://127.0.0.1:3000/mcp"],
+    ["http://[::1]:3000/mcp", "http://[::1]:3000/mcp"]
+  ],
+  "origin": [
+    ["https://shop.example/mcp", "https://shop.example"],
+    ["HTTPS://Shop.Example:443/mcp/", "https://shop.example"],
+    ["https://shop.example", "https://shop.example"],
+    ["https://shop.example:8443/v2/mcp", "https://shop.example:8443"],
+    ["http://localhost:3000/mcp", "http://localhost:3000"],
+    ["http://localhost:80/mcp", "http://localhost"],
+    ["http://[::1]:3000/", "http://[::1]:3000"]
+  ],
+  "refused": [
+    "http://shop.example/mcp",
+    "ftp://shop.example/mcp",
+    "http://localhost.shop.example/mcp"
+  ]
+}

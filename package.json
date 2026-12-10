@@ -1,0 +1,18 @@
+{
+  "name": "mcp-payments-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.24.0",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments run build:dist",
+    "typecheck": "pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments-proto run typecheck && pnpm --filter @getonlane/mcp-payments run typecheck",
+    "test": "pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments-proto run test && pnpm --filter @getonlane/mcp-payments run build:dist && pnpm --filter @getonlane/mcp-payments run test",
+    "smoke": "pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments run build:dist && pnpm --filter @getonlane/mcp-payments run smoke",
+    "proto:lint": "pnpm --filter @getonlane/mcp-payments-proto run proto:lint",
+    "proto:check": "pnpm --filter @getonlane/mcp-payments-proto run proto:check",
+    "proto:breaking": "pnpm --filter @getonlane/mcp-payments-proto run proto:breaking"
+  }
+}

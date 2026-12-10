@@ -1,0 +1,171 @@
+name: Mirror Merged Commits Back to Monorepo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit_range:
+        description: Explicit git commit range to mirror (e.g. HEAD~1..HEAD)
+        type: string
+        default: ''
+      dry_run:
+        description: Generate and validate patches locally without pushing a PR to the monorepo
+        type: boolean
+        default: false
+
+concurrency:
+  group: mirror-to-monorepo-mcp-payments
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror-back:
+    name: Patch merged commits into monorepo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check mirror credentials (graceful no-op if unprovisioned)
+        id: creds
+        env:
+          MONOREPO_TOKEN: ${{ secrets.MONOREPO_MIRROR_TOKEN }}
+        run: |
+          if [ -z "${MONOREPO_TOKEN:-}" ]; then
+            echo "::notice::MONOREPO_MIRROR_TOKEN is not configured; skipping reverse mirror to monorepo."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.creds.outputs.enabled == 'true' || inputs.dry_run == true
+        with:
+          path: public-repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.creds.outputs.enabled == 'true' || inputs.dry_run == true
+        with:
+          node-version: '22'
+
+      - name: Resolve commit range
+        id: range
+        if: steps.creds.outputs.enabled == 'true' || inputs.dry_run == true
+        env:
+          INPUT_COMMIT_RANGE: ${{ inputs.commit_range }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_AFTER: ${{ github.sha }}
+        run: |
+          if [ -n "$INPUT_COMMIT_RANGE" ]; then
+            SPEC="$INPUT_COMMIT_RANGE"
+          else
+            if [ -z "$EVENT_BEFORE" ] || [ "$EVENT_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              SPEC="${EVENT_AFTER}~1..${EVENT_AFTER}"
+            else
+              SPEC="${EVENT_BEFORE}..${EVENT_AFTER}"
+            fi
+          fi
+          echo "spec=$SPEC" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout private monorepo
+        if: steps.creds.outputs.enabled == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ vars.MONOREPO_REPO || 'Lane-Technologies-Inc/lane' }}
+          ref: ${{ vars.MONOREPO_BASE_BRANCH || 'main' }}
+          token: ${{ secrets.MONOREPO_MIRROR_TOKEN }}
+          path: monorepo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply patches via git format-patch + git am --3way
+        id: apply
+        if: steps.creds.outputs.enabled == 'true'
+        env:
+          RANGE_SPEC: ${{ steps.range.outputs.spec }}
+          PUBLIC_REPO: ${{ github.repository }}
+        run: |
+          git -C monorepo config user.name "lane-mirror[bot]"
+          git -C monorepo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          BRANCH="mirror/mcp-payments-${GITHUB_SHA:0:10}"
+          mkdir -p /tmp/mirror-patches
+
+          set +e
+          OUT=$(node "monorepo/packages/mcp-payments/.github/scripts/mirror-to-monorepo.mjs" \
+            --public-repo=public-repo \
+            --monorepo=monorepo \
+            --range="$RANGE_SPEC" \
+            --subdir= \
+            --include=packages/mcp-payments \
+            --include=packages/mcp-payments-proto \
+            --public-repo-slug="$PUBLIC_REPO" \
+            --branch="$BRANCH" \
+            --patch-out=/tmp/mirror-patches \
+            --json)
+          RC=$?
+          set -e
+
+          echo "$OUT"
+          STATUS=$(node -e "console.log(JSON.parse(process.argv[1]).status)" "$OUT")
+          APPLIED=$(node -e "console.log(JSON.parse(process.argv[1]).applied.length)" "$OUT")
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "applied=$APPLIED" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "$OUT" > /tmp/mirror-report.json
+
+          if [ "$RC" -ne 0 ] && [ "$STATUS" != "conflict" ]; then
+            exit "$RC"
+          fi
+
+      - name: Push mirror branch & open PR in monorepo
+        if: steps.creds.outputs.enabled == 'true' && steps.apply.outputs.status == 'applied' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.MONOREPO_MIRROR_TOKEN }}
+          MONOREPO: ${{ vars.MONOREPO_REPO || 'Lane-Technologies-Inc/lane' }}
+          BASE_BRANCH: ${{ vars.MONOREPO_BASE_BRANCH || 'main' }}
+          BRANCH: ${{ steps.apply.outputs.branch }}
+          PUBLIC_REPO: ${{ github.repository }}
+          MONOREPO_AUTO_MERGE: ${{ vars.MONOREPO_AUTO_MERGE }}
+        run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -C monorepo -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force-with-lease origin "$BRANCH"
+          BODY=$(node -e "
+            const r = JSON.parse(require('fs').readFileSync('/tmp/mirror-report.json', 'utf8'));
+            const lines = [
+              'Automated reverse-mirror of merged commits from \`' + process.env.PUBLIC_REPO + '\` into \`packages/mcp-payments\` and \`packages/mcp-payments-proto\`.',
+              '',
+              '### Mirrored Commits',
+              ...r.applied.map(c => '- \`' + c.sha.slice(0, 10) + '\` ' + c.subject + ' (' + c.author + ')'),
+              '',
+              'Every commit carries \`Mirrored-From-Public:\` so the forward monorepo sync skips it (zero loop).',
+            ];
+            console.log(lines.join('\n'));
+          ")
+          PR_URL=$(gh pr create \
+            --repo "$MONOREPO" \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "chore(mirror): sync mcp-payments commits (${GITHUB_SHA:0:10})" \
+            --body "$BODY")
+          echo "Opened monorepo mirror PR: $PR_URL"
+          if [ "$MONOREPO_AUTO_MERGE" = "true" ]; then
+            gh pr merge "$PR_URL" --auto --squash || true
+          fi
+
+      - name: Upload conflict patches when 3-way apply needs manual resolution
+        if: steps.creds.outputs.enabled == 'true' && steps.apply.outputs.status == 'conflict'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: monorepo-mirror-conflict-patches-${{ github.sha }}
+          path: /tmp/mirror-patches/*.patch
+          retention-days: 14
+
+      - name: Fail loudly on patch conflict so nothing is silently dropped
+        if: steps.creds.outputs.enabled == 'true' && steps.apply.outputs.status == 'conflict'
+        run: |
+          echo "::error::Reverse mirror to monorepo encountered a 3-way merge conflict. Download the 'monorepo-mirror-conflict-patches-${GITHUB_SHA}' artifact and apply with 'git am --3way'."
+          exit 1

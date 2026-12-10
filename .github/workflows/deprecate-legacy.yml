@@ -1,0 +1,59 @@
+name: Deprecate legacy @getonlane/mcp-auth
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the npm deprecate command without mutating npm
+        type: boolean
+        default: true
+      version_range:
+        description: Optional semver range on @getonlane/mcp-auth (empty deprecates all published versions)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  deprecate-npm:
+    name: Deprecate @getonlane/mcp-auth on npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Run npm deprecation
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VERSION_RANGE: ${{ inputs.version_range }}
+        run: |
+          ARGS=()
+          if [ -n "${VERSION_RANGE:-}" ]; then
+            ARGS+=("--range=${VERSION_RANGE}")
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            node packages/mcp-payments/.github/scripts/deprecate-legacy.mjs "${ARGS[@]}"
+            exit 0
+          fi
+
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "Deprecating @getonlane/mcp-auth using NPM_TOKEN."
+            NPMRC=$(mktemp)
+            trap 'rm -f "$NPMRC"' EXIT
+            chmod 600 "$NPMRC"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$NPMRC"
+            NPM_CONFIG_USERCONFIG="$NPMRC" node packages/mcp-payments/.github/scripts/deprecate-legacy.mjs --execute "${ARGS[@]}"
+          else
+            echo "::error::NPM_TOKEN is required to run npm deprecate on @getonlane/mcp-auth."
+            exit 1
+          fi

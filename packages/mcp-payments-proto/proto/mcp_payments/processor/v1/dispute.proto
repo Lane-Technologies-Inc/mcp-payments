@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// Dispute messages for `DisputeService` and `ProcessorDisputeService`.
+// What the merchant did with the dispute.
+enum DisputeEvidenceStatus {
+  DISPUTE_EVIDENCE_STATUS_UNSPECIFIED = 0;
+  DISPUTE_EVIDENCE_STATUS_SUBMITTED = 1;
+  DISPUTE_EVIDENCE_STATUS_ACCEPTED = 2;
+}
+
+// Whether the hash of the submitted evidence matches the proof hash that the
+// checkout committed.
+enum AttributionStatus {
+  ATTRIBUTION_STATUS_UNSPECIFIED = 0;
+  ATTRIBUTION_STATUS_VERIFIED = 1;
+  ATTRIBUTION_STATUS_UNVERIFIED = 2;
+  ATTRIBUTION_STATUS_MISMATCH = 3;
+}
+
+enum DisputeFileContentType {
+  DISPUTE_FILE_CONTENT_TYPE_UNSPECIFIED = 0;
+  DISPUTE_FILE_CONTENT_TYPE_APPLICATION_PDF = 1;
+  DISPUTE_FILE_CONTENT_TYPE_IMAGE_PNG = 2;
+  DISPUTE_FILE_CONTENT_TYPE_IMAGE_JPEG = 3;
+  DISPUTE_FILE_CONTENT_TYPE_APPLICATION_JSON = 4;
+  DISPUTE_FILE_CONTENT_TYPE_TEXT_PLAIN = 5;
+}
+
+// The evidence that the committed proof hash was made from. The processor hashes it
+// with SHA-256 and compares the result with the proof hash that the checkout
+// committed, so the evidence crosses the wire byte-exact. It is never a
+// `google.protobuf.Struct`, because a Struct does not keep the bytes.
+message ProofEvidence {
+  // The form of the evidence. Send exactly one member.
+  oneof content {
+    // Evidence as bytes, for example a delivered file. The processor hashes the bytes.
+    bytes data = 1;
+    // Evidence as text, for example a tracking number or a confirmation
+    // reference. The processor hashes its UTF-8 bytes.
+    string text = 2;
+    // Evidence as JSON, for example a tool output or an execution log, sent as
+    // its sorted-key JSON text. The processor hashes the UTF-8 bytes of that text.
+    string canonical_json = 3;
+  }
+}
+
+message DisputeFile {
+  string name = 1;
+  DisputeFileContentType content_type = 2;
+  bytes data = 3;
+}
+
+message SubmitDisputeEvidenceRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  // What the merchant delivered, when, and how it matches the order; 1 to 2000
+  // characters.
+  string summary = 3;
+  ProofEvidence evidence = 4;
+  // At most seven supporting files.
+  repeated DisputeFile files = 5;
+}
+
+message DisputeEvidenceReceipt {
+  string dispute_id = 1;
+  DisputeEvidenceStatus status = 2;
+  AttributionStatus attribution_status = 3;
+  optional string submitted_proof_hash = 4;
+  // The proof hash that the checkout committed, when it committed one.
+  optional string committed_proof_hash = 5;
+  google.protobuf.Timestamp received_at = 6;
+}
+
+message SubmitDisputeEvidenceResponse {
+  oneof outcome {
+    DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message AcceptDisputeRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  // A note from the merchant, who concedes and returns the funds.
+  optional string reason = 3;
+}
+
+message AcceptDisputeResponse {
+  oneof outcome {
+    DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

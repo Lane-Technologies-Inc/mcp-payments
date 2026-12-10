@@ -1,0 +1,14 @@
+version: v2
+modules:
+  - path: proto
+    name: buf.build/lane/mcp-payments
+lint:
+  use:
+    - STANDARD
+  ignore:
+    - proto/opentelemetry
+breaking:
+  use:
+    - FILE
+  ignore:
+    - proto/opentelemetry

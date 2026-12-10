@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/empty.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// Saved card messages for `PaymentMethodService` and `BuyerVaultService`. A
+// card on file is a reference and display fields, never a card number or a
+// security code.
+message PaymentMethodList {
+  repeated mcp_payments.common.v1.SavedCard payment_methods = 1;
+}
+
+message ListCustomerPaymentMethodsRequest {
+  string customer_id = 1;
+}
+
+message ListCustomerPaymentMethodsResponse {
+  oneof outcome {
+    PaymentMethodList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message DetachPaymentMethodRequest {
+  string card_id = 1;
+}
+
+message DetachPaymentMethodResponse {
+  oneof outcome {
+    google.protobuf.Empty detached = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

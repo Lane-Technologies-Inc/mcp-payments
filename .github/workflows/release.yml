@@ -1,0 +1,346 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/mcp-payments/package.json
+      - packages/mcp-payments/CHANGELOG.md
+      - packages/mcp-payments-proto/package.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify release artifacts without publishing or creating a GitHub Release
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-mcp-payments
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Check versions & release targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.targets.outputs.version }}
+      proto_version: ${{ steps.targets.outputs.proto_version }}
+      tag: ${{ steps.targets.outputs.tag }}
+      publish_proto_npm: ${{ steps.targets.outputs.publish_proto_npm }}
+      publish_npm: ${{ steps.targets.outputs.publish_npm }}
+      create_release: ${{ steps.targets.outputs.create_release }}
+      needs_build: ${{ steps.targets.outputs.needs_build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Refuse a ref that is not on main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on origin/main. Merge to main before releasing."
+            exit 1
+          fi
+
+      - name: Resolve versions and check registries
+        id: targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NPM_VERSION=$(node -p "require('./packages/mcp-payments/package.json').version")
+          PROTO_VERSION=$(node -p "require('./packages/mcp-payments-proto/package.json').version")
+          TS_UA=$(node -e "
+            const m = /lane-mcp-payments\/([^'\"]+)/.exec(require('fs').readFileSync('packages/mcp-payments/src/definitions.ts', 'utf8'));
+            if (!m) process.exit(1);
+            console.log(m[1]);
+          ")
+          echo "sdk=$NPM_VERSION  proto=$PROTO_VERSION  user-agent=$TS_UA"
+
+          if [ "$NPM_VERSION" != "$TS_UA" ]; then
+            echo "::error::packages/mcp-payments/package.json ($NPM_VERSION) and packages/mcp-payments/src/definitions.ts ($TS_UA) must match."
+            exit 1
+          fi
+
+          for v in "$NPM_VERSION" "$PROTO_VERSION"; do
+            if ! printf '%s' "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$'; then
+              echo "::error::Invalid semver version: $v"
+              exit 1
+            fi
+          done
+
+          VERSION="$NPM_VERSION"
+          TAG="v${VERSION}"
+
+          PROTO_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
+            "https://registry.npmjs.org/@getonlane%2Fmcp-payments-proto/${PROTO_VERSION}")
+          if [ "$PROTO_CODE" = "404" ]; then
+            PUBLISH_PROTO_NPM=true
+          elif [ "$PROTO_CODE" = "200" ]; then
+            PUBLISH_PROTO_NPM=false
+          else
+            echo "::error::Unexpected HTTP $PROTO_CODE from npm registry for @getonlane/mcp-payments-proto@${PROTO_VERSION}"
+            exit 1
+          fi
+
+          NPM_CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
+            "https://registry.npmjs.org/@getonlane%2Fmcp-payments/${VERSION}")
+          if [ "$NPM_CODE" = "404" ]; then
+            PUBLISH_NPM=true
+          elif [ "$NPM_CODE" = "200" ]; then
+            PUBLISH_NPM=false
+          else
+            echo "::error::Unexpected HTTP $NPM_CODE from npm registry for @getonlane/mcp-payments@${VERSION}"
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            CREATE_RELEASE=false
+          else
+            CREATE_RELEASE=true
+          fi
+
+          if [ "$PUBLISH_PROTO_NPM" = "true" ] || [ "$PUBLISH_NPM" = "true" ] || [ "$CREATE_RELEASE" = "true" ]; then
+            NEEDS_BUILD=true
+          else
+            NEEDS_BUILD=false
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "proto_version=$PROTO_VERSION"
+            echo "tag=$TAG"
+            echo "publish_proto_npm=$PUBLISH_PROTO_NPM"
+            echo "publish_npm=$PUBLISH_NPM"
+            echo "create_release=$CREATE_RELEASE"
+            echo "needs_build=$NEEDS_BUILD"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release plan for \`${TAG}\`"
+            echo ""
+            echo "| Target | Action |"
+            echo "| --- | --- |"
+            echo "| npm (\`@getonlane/mcp-payments-proto@${PROTO_VERSION}\`) | \`${PUBLISH_PROTO_NPM}\` |"
+            echo "| npm (\`@getonlane/mcp-payments@${VERSION}\`) | \`${PUBLISH_NPM}\` |"
+            echo "| GitHub Release (\`${TAG}\`) | \`${CREATE_RELEASE}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-and-verify:
+    name: Build & verify release artifacts
+    needs: plan
+    if: needs.plan.outputs.needs_build == 'true' || inputs.dry_run == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Verify TypeScript packages and pack tarballs
+        env:
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+          SDK_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm --filter @getonlane/mcp-payments-proto run build:dist
+          pnpm --filter @getonlane/mcp-payments-proto run typecheck
+          pnpm --filter @getonlane/mcp-payments-proto run test
+          pnpm --filter @getonlane/mcp-payments run typecheck
+          pnpm --filter @getonlane/mcp-payments run build:dist
+          pnpm --filter @getonlane/mcp-payments run test
+          mkdir -p release-npm
+          pnpm --dir packages/mcp-payments-proto pack --pack-destination "$PWD/release-npm"
+          pnpm --dir packages/mcp-payments pack --pack-destination "$PWD/release-npm"
+          PROTO_TARBALL="$PWD/release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz"
+          SDK_TARBALL="$PWD/release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz"
+          test -f "$PROTO_TARBALL" && test -f "$SDK_TARBALL"
+          if tar -xOf "$SDK_TARBALL" package/package.json | grep -q 'workspace:'; then
+            echo "::error::Packed @getonlane/mcp-payments tarball still contains a workspace: protocol specifier."
+            exit 1
+          fi
+          rm -rf /tmp/consumer && mkdir -p /tmp/consumer
+          cd /tmp/consumer
+          npm init -y > /dev/null
+          npm install "$PROTO_TARBALL" "$SDK_TARBALL"
+          npx --no-install mcp-payments-conformance --smoke
+
+      - name: Assemble release assets and checksums
+        run: |
+          mkdir -p release-assets
+          cp release-npm/*.tgz release-assets/
+          (cd release-assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-npm
+          path: release-npm/*.tgz
+          retention-days: 7
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets
+          path: release-assets/*
+          retention-days: 7
+
+  publish-npm:
+    name: Publish to npm (@getonlane/mcp-payments-proto & @getonlane/mcp-payments)
+    needs: [plan, build-and-verify]
+    if: (needs.plan.outputs.publish_proto_npm == 'true' || needs.plan.outputs.publish_npm == 'true') && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-npm
+          path: release-npm
+
+      - name: Publish tarballs to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+          SDK_VERSION: ${{ needs.plan.outputs.version }}
+          PUBLISH_PROTO_NPM: ${{ needs.plan.outputs.publish_proto_npm }}
+          PUBLISH_NPM: ${{ needs.plan.outputs.publish_npm }}
+        run: |
+          IS_PRIVATE=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .private)
+          PUBLISH_ARGS=(--registry https://registry.npmjs.org --access public)
+          if [ "$IS_PRIVATE" = "false" ]; then
+            PUBLISH_ARGS+=(--provenance)
+          else
+            echo "::notice::Repository is private; publishing without --provenance. Make the repository public to enable npm Sigstore provenance attestations."
+          fi
+
+          NPMRC=""
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "Publishing to npm using NPM_TOKEN."
+            NPMRC=$(mktemp)
+            trap 'rm -f "$NPMRC"' EXIT
+            chmod 600 "$NPMRC"
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$NPMRC"
+          else
+            echo "NPM_TOKEN is not set; attempting npm OIDC Trusted Publishing."
+            if ! node -e "const [ma,mi,pa]=process.argv[1].split('.').map(Number); process.exit(ma>11||(ma===11&&(mi>5||(mi===5&&pa>=1)))?0:1)" "$(npm --version)"; then
+              npm install -g npm@11.12.1
+            fi
+          fi
+
+          publish_one() {
+            local tarball="$1"
+            local pkg="$2"
+            if [ -n "$NPMRC" ]; then
+              NPM_CONFIG_USERCONFIG="$NPMRC" npm publish "$tarball" "${PUBLISH_ARGS[@]}"
+            else
+              if ! npm publish "$tarball" "${PUBLISH_ARGS[@]}"; then
+                echo "::error::npm publish failed for ${pkg}. Configure either npm Trusted Publishing (OIDC) on npmjs.com (owner: Lane-Technologies-Inc, repo: mcp-payments, workflow: release.yml, environment: npm) or add NPM_TOKEN to the 'npm' environment secrets."
+                exit 1
+              fi
+            fi
+          }
+
+          if [ "$PUBLISH_PROTO_NPM" = "true" ]; then
+            publish_one "release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz" "@getonlane/mcp-payments-proto@${PROTO_VERSION}"
+          fi
+
+          if [ "$PUBLISH_NPM" = "true" ]; then
+            publish_one "release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz" "@getonlane/mcp-payments@${SDK_VERSION}"
+          fi
+
+  github-release:
+    name: Create GitHub Release
+    needs: [plan, build-and-verify, publish-npm]
+    if: >-
+      always() &&
+      inputs.dry_run != true &&
+      needs.plan.outputs.create_release == 'true' &&
+      needs.build-and-verify.result == 'success' &&
+      (needs.publish-npm.result == 'success' || needs.publish-npm.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Extract release notes and create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          proto_version = os.environ["PROTO_VERSION"]
+          changelog = Path("packages/mcp-payments/CHANGELOG.md")
+          notes = ""
+          if changelog.exists():
+              text = changelog.read_text(encoding="utf-8")
+              pattern = rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)"
+              m = re.search(pattern, text, flags=re.MULTILINE | re.DOTALL)
+              if m:
+                  notes = m.group(1).strip()
+
+          install_lines = [
+              f"npm install @getonlane/mcp-payments@{version}",
+              f"npm install @getonlane/mcp-payments-proto@{proto_version}",
+          ]
+          link_lines = [
+              f"- [npm `@getonlane/mcp-payments@{version}`](https://www.npmjs.com/package/@getonlane/mcp-payments/v/{version})",
+              f"- [npm `@getonlane/mcp-payments-proto@{proto_version}`](https://www.npmjs.com/package/@getonlane/mcp-payments-proto/v/{proto_version})",
+          ]
+
+          footer = (
+              "### Install\n\n"
+              "```sh\n"
+              + "\n".join(install_lines)
+              + "\n```\n\n"
+              "### Links\n\n"
+              + "\n".join(link_lines)
+              + "\n"
+          )
+
+          out = f"{notes}\n\n{footer}" if notes else footer
+          Path("/tmp/release-notes.md").write_text(out, encoding="utf-8")
+          PY
+
+          if [ -s /tmp/release-notes.md ]; then
+            gh release create "$TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --generate-notes
+          fi

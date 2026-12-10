@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/cart.proto";
+
+// Hosted product catalog messages for `CatalogService`.
+// `upsert` creates and updates; `replace` also archives every product the
+// request leaves out.
+enum CatalogSyncMode {
+  CATALOG_SYNC_MODE_UNSPECIFIED = 0;
+  CATALOG_SYNC_MODE_UPSERT = 1;
+  CATALOG_SYNC_MODE_REPLACE = 2;
+}
+
+// Private merchant data, for example a warehouse SKU. It never reaches a
+// signed cart.
+message ProductMetadata {
+  map<string, string> entries = 1;
+}
+
+message ProductUpload {
+  reserved 6;
+  reserved "kind";
+  string id = 1;
+  int32 version = 2;
+  // The `sha256:` digest of the product, as `productHash` computes it.
+  string product_hash = 3;
+  string title = 4;
+  optional string description = 5;
+  google.protobuf.Struct extensions = 7;
+  Fulfillment fulfillment = 8;
+  ProductMetadata metadata = 9;
+  // Present only for a `DiscountProduct`: the `product_id` that this discount
+  // applies to.
+  optional string applies_to_product_id = 10;
+}
+
+message ProductRecord {
+  reserved 6;
+  reserved "kind";
+  string id = 1;
+  int32 version = 2;
+  string product_hash = 3;
+  string title = 4;
+  optional string description = 5;
+  google.protobuf.Struct extensions = 7;
+  Fulfillment fulfillment = 8;
+  ProductMetadata metadata = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+  // Present only for a `DiscountProduct`: the `product_id` that this discount
+  // applies to.
+  optional string applies_to_product_id = 12;
+}
+
+// Create a product. The client builds it with `defineProduct` or `new DiscountProduct(...)`.
+message CreateProductRequest {
+  reserved 6;
+  reserved "kind";
+  string id = 1;
+  int32 version = 2;
+  string product_hash = 3;
+  string title = 4;
+  optional string description = 5;
+  google.protobuf.Struct extensions = 7;
+  Fulfillment fulfillment = 8;
+  ProductMetadata metadata = 9;
+  // Present only for a `DiscountProduct`: the `product_id` that this discount
+  // applies to.
+  optional string applies_to_product_id = 10;
+}
+
+message CreateProductResponse {
+  oneof outcome {
+    ProductRecord product = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ListProductsRequest {
+  reserved 1;
+  reserved "kind";
+  // The `next_cursor` of the previous page.
+  optional string cursor = 2;
+  optional int32 limit = 3;
+}
+
+message ProductList {
+  repeated ProductRecord products = 1;
+  // Present when another page follows.
+  optional string next_cursor = 2;
+}
+
+message ListProductsResponse {
+  oneof outcome {
+    ProductList page = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetProductRequest {
+  string product_id = 1;
+}
+
+message GetProductResponse {
+  oneof outcome {
+    ProductRecord product = 1;
+    // the processor refused the request, for example with `not_found`.
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Change a product: only the fields to change. An absent field stays
+// unchanged.
+message UpdateProductRequest {
+  reserved 4;
+  reserved "kind";
+  string product_id = 1;
+  optional string title = 2;
+  optional string description = 3;
+  google.protobuf.Struct extensions = 5;
+  ProductMetadata metadata = 6;
+  Fulfillment fulfillment = 7;
+  // Present only when updating the target product of a `DiscountProduct`.
+  optional string applies_to_product_id = 8;
+}
+
+message UpdateProductResponse {
+  oneof outcome {
+    ProductRecord product = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ArchiveProductRequest {
+  string product_id = 1;
+}
+
+message ArchiveProductResponse {
+  oneof outcome {
+    google.protobuf.Empty archived = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// The whole catalog in one call; each product id appears once.
+message SyncCatalogRequest {
+  CatalogSyncMode mode = 1;
+  repeated ProductUpload products = 2;
+}
+
+message CatalogSyncResult {
+  CatalogSyncMode mode = 1;
+  int32 created = 2;
+  int32 updated = 3;
+  int32 archived = 4;
+}
+
+message SyncCatalogResponse {
+  oneof outcome {
+    CatalogSyncResult result = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "json": [
+    {"name": "integral float", "value": {"x": 1.0}, "canonical": "{\"x\":1}", "proofHash": "sha256:5041bf1f713df204784353e82f6a4a535931cb64f1f4b4a5aeaffcb720918b22"},
+    {"name": "small float", "value": {"x": 1e-7}, "canonical": "{\"x\":1e-7}", "proofHash": "sha256:43c8e92bd5552bd45030718eb9366d6d6500623793c248666d77dca01ba337c0"},
+    {"name": "six decimals", "value": {"x": 0.000001}, "canonical": "{\"x\":0.000001}", "proofHash": "sha256:2d6412ab0155bb89d63b73dbf83334b26b39d03e8c832cc253c6a6caceba9733"},
+    {"name": "1e21 switches to exponent", "value": {"x": 1e21}, "canonical": "{\"x\":1e+21}", "proofHash": "sha256:f4bcbb57bdf54b5b595d88096406c936d86bf0b6dd316d0ad2b4d2504c610403"},
+    {"name": "1e20 stays positional", "value": {"x": 1e20}, "canonical": "{\"x\":100000000000000000000}", "proofHash": "sha256:356acd219b8c369fc389513fb5c3f9fc2977fff3c432bab9df5b1e3a2800b072"},
+    {"name": "negative zero", "value": {"x": -0.0, "y": [-0]}, "canonical": "{\"x\":0,\"y\":[0]}", "proofHash": "sha256:34f5855f2ade3d085584cbfc32c8e4b328de5656762aefd2ed2a26360cef0a9f"},
+    {"name": "decimal", "value": {"x": 4.35, "y": -12.5}, "canonical": "{\"x\":4.35,\"y\":-12.5}", "proofHash": "sha256:47623eb03e1102f65dcd76fffaaccaf91df9af2dbbec6b7cae104080f6300bf4"},
+    {"name": "integer past 2^53 rounds to the double", "value": {"n": 9007199254740993}, "canonical": "{\"n\":9007199254740992}", "proofHash": "sha256:66c87d9cb3014e05a11baa97df62282d89d425f22ee15816577c84534e2ef1bb"},
+    {"name": "large integer below 1e21", "value": {"n": 123456789012345678901}, "canonical": "{\"n\":123456789012345680000}", "proofHash": "sha256:372d7411af0dd3df2fd7d82a78dc0d0293ab61da9e4dee382c06b465ea859e93"},
+    {"name": "large exponent", "value": {"n": 1.5e300}, "canonical": "{\"n\":1.5e+300}", "proofHash": "sha256:51c98cbe81aa6082fbd6d88272ef7d1a8efc8d6f13eb16c82376139150676760"},
+    {"name": "keys in UTF-16 order", "value": {"\ufb33": 1, "\ud83d\ude00": 2, "\u00e9": 3, "a": 4, "B": 5}, "canonical": "{\"B\":5,\"a\":4,\"\u00e9\":3,\"\ud83d\ude00\":2,\"\ufb33\":1}", "proofHash": "sha256:c28489bad5ee5ea3b2b9fcd9db1a521b34166e42245f60571ccc1b473d18e793"},
+    {"name": "string escapes", "value": {"s": "a\"b\\c\n\u0001\u007f\u2028\u00e9"}, "canonical": "{\"s\":\"a\\\"b\\\\c\\n\\u0001\u007f\u2028\u00e9\"}", "proofHash": "sha256:dce834c5fa8067cfebb67d4415e47882377be8fce0eb57c4a18d74af77f5491c"},
+    {"name": "nested arrays and objects", "value": {"b": [1, "two", {"d": null, "c": true}, [false, []]], "a": {}}, "canonical": "{\"a\":{},\"b\":[1,\"two\",{\"c\":true,\"d\":null},[false,[]]]}", "proofHash": "sha256:3877d7c8088dcb10c4c1f2de431664c010ccd5f67cd8d223ad3d22987da5d239"},
+    {"name": "top-level array", "value": [3, {"z": 1, "y": [2.0]}], "canonical": "[3,{\"y\":[2],\"z\":1}]", "proofHash": "sha256:e5694c5137ec4c01b4f6a31e942812a9ae8cbbd43710b6d515df2436403c8f0c"}
+  ],
+  "text": [
+    {"value": "UPS 1Z999AA10123456784", "proofHash": "sha256:f66a5fb359b15c74e61e47757122117042a1f049344fe3282013d139dffc61b8"},
+    {"value": "caf\u00e9 \ud83d\ude00", "proofHash": "sha256:043764df773ac7ceea6175e1498893e6ee33e79885288417cc1d75cba6094827"}
+  ],
+  "bytes": [
+    {"hex": "255044460000ff", "proofHash": "sha256:92d3ac8c1246e17d2fa412a43fc85e8483c829d3fd16aea720fef849fe472fea"},
+    {"hex": "", "proofHash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+  ],
+  "rejected": [{"s": "\ud800"}, {"\udc00": 1}, ["a", "\ud83d"], {"x": 1e400}]
+}

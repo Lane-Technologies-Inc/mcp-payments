@@ -1,0 +1,248 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/cart.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+
+// Charge and subscription messages for `BillingService` and
+// `ProcessorBillingService`.
+message EmitChargeRequest {
+  string checkout_id = 1;
+  // The idempotency key of the charge. A repeat with the same key records the
+  // charge once. Without it, the processor mints one, and every call is a new charge.
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  // A line of the signed cart.
+  string product_id = 4;
+  // The amount to bill, in integer cents. Required on a variable line; a fixed
+  // line bills its own amount.
+  optional int64 amount_cents = 5;
+  optional string reason = 6;
+  // The idempotency key of the charge that must be recorded on this checkout
+  // before this one. Until it is, the processor refuses this charge with
+  // `store_conflict`: send that charge first, then repeat this call. A charge
+  // that follows its own key is refused with `invalid_request`.
+  optional string follows = 7;
+  // True when the client signs charge receipts locally via `SigningRequired`.
+  optional bool client_signing = 8;
+  // Client-signed charge receipt returned after a `SigningRequired` response.
+  // A charge that opens a checkout also returns the client-signed cart
+  // mandate here.
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 9;
+  // The merchant cart id, in place of `checkout_id`: a request names exactly
+  // one of the two. With the caller of `actor`, which must be a caller, it
+  // names one cart. When the cart has no checkout, the processor freezes it,
+  // signs the cart mandate, opens the session and answers `payment_required`.
+  // A checkout that awaits approval answers the same handoff. An authorized
+  // checkout records the charge. A closed or cancelled checkout refuses it
+  // with `ap2_checkout_closed`, unless `reopen_closed_cart` asks for a new
+  // purchase.
+  optional string cart_id = 10;
+  // The tool that a checkout opened by this charge binds. Without it, the cart
+  // mandate binds no tool. On an open checkout, a tool other than the bound
+  // one is refused.
+  optional string tool = 11;
+  // The SHA-256 of the stable JSON of the tool arguments, 64 lowercase hex
+  // characters, that a checkout opened by this charge binds. Without it, the
+  // cart mandate binds no arguments, so many calls can bill one cart. On an
+  // open checkout, another hash is refused with `ap2_args_hash_mismatch`.
+  optional string args_hash = 12;
+  // The contract hash of `tool`, `sha256:<64 lowercase hex>`.
+  optional string contract_hash = 13;
+  // The MCP resource URL that the buyer pays. Defaults to the first resource
+  // of the merchant.
+  optional string resource = 14;
+  // The lines of a cart that holds no lines of its own.
+  repeated CartLineInput products = 15;
+  repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 16;
+  // True for a new purchase on a cart whose checkout is closed or cancelled,
+  // or awaits an approval that can no longer come: the processor releases a
+  // stale checkout and opens a new checkout with a new checkout id, which
+  // needs a new approval. Without it, such a cart is refused.
+  optional bool reopen_closed_cart = 17;
+  // Structured billed usage for this charge. Required when the target cart
+  // line is a `VariablePrice` declaring a structured `rate`.
+  mcp_payments.common.v1.ChargeUsage usage = 18;
+  // Negative discount adjustment in integer cents (<= -1) applied from a
+  // `DiscountProduct` targeting this line. Computed automatically for fixed
+  // lines and for variable lines with a structured `rate`.
+  optional int64 discount_cents = 19;
+}
+
+// The admission state of the authorization window of a checkout: the live
+// payment mandate, the billing events recorded under it and what the card
+// work did with them, at the time of the answer. Admission is synchronous: the
+// processor records a billing event or refuses it in the call. Card work is
+// asynchronous: the processor holds and captures on its own clock, so
+// `captured_cents` and `held_cents` can grow after the answer. Every amount is
+// in integer cents and none is negative. While the window is live:
+// `recorded_cents` = `captured_cents` + the recorded amount not yet captured;
+// `remaining_cents` = `budget_cents` - `recorded_cents`, and 0 when the
+// recorded amount reaches the budget; the recorded amount not yet captured is
+// at most `held_cents`. A refused or a reauthorized billing event changes no
+// amount. A repeat of an idempotency key answers the state at the time of the
+// repeat, not the state at the first call.
+message AuthorizationSummary {
+  // The budget of the live payment mandate.
+  int64 budget_cents = 1;
+  // The total of the billing events recorded under the checkout so far,
+  // including the one of this answer.
+  int64 recorded_cents = 2;
+  // What the budget still admits.
+  int64 remaining_cents = 3;
+  // What the processor captured on the card so far.
+  int64 captured_cents = 4;
+  // What the processor holds on the card and has not captured. Absent when
+  // the processor does not track holds.
+  optional int64 held_cents = 5;
+  // The expiry of the live payment mandate. Always present. A billing event
+  // at or after it is not recorded and answers `reauthorization_required`.
+  google.protobuf.Timestamp expires_at = 6;
+  // The expiry of the current hold. Absent when the processor does not track
+  // holds or holds nothing.
+  google.protobuf.Timestamp hold_expires_at = 7;
+}
+
+message ChargeRecorded {
+  // True when an earlier call with the same idempotency key recorded this
+  // charge.
+  bool duplicate = 1;
+  // The merchant-signed receipt of the charge. A repeat answers the receipt of
+  // the first call.
+  ChargeReceipt charge_receipt = 2;
+  Checkout checkout = 3;
+  // The admission state after this charge. Absent when the processor does
+  // not report it.
+  AuthorizationSummary authorization = 4;
+}
+
+// The amount is over the approved budget: the buyer approves a new budget,
+// then the merchant retries.
+message ReauthorizationRequired {
+  string checkout_id = 1;
+  // The key of this call. Retry with it after the buyer approves, and the
+  // charge records once.
+  string idempotency_key = 2;
+  string approval_url = 3;
+  Checkout checkout = 4;
+  // The admission state of the window that refused the charge: it records
+  // nothing, so no amount changed. Absent when the processor does not report
+  // it.
+  AuthorizationSummary authorization = 5;
+}
+
+message EmitChargeResponse {
+  oneof outcome {
+    ChargeRecorded recorded = 1;
+    ReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+    mcp_payments.common.v1.SigningRequired signing_required = 4;
+    // A charge on a cart that no buyer approved: the handoff for the agent,
+    // the same payload that `RequirePayment` answers. Nothing is recorded.
+    PaymentRequired payment_required = 5;
+  }
+}
+
+// One charge of an `EmitCharges` batch: the fields of one `EmitCharge`.
+message ChargeItem {
+  string checkout_id = 1;
+  // The idempotency key of the charge. Required: the processor refuses an item without
+  // it with `invalid_request`, because a batch retry must not bill twice.
+  string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  string product_id = 4;
+  optional int64 amount_cents = 5;
+  optional string reason = 6;
+  // The idempotency key of the charge that comes before this one.
+  optional string follows = 7;
+  optional bool client_signing = 8;
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 9;
+  // The merchant cart id, in place of `checkout_id`. A batch opens no
+  // checkout: an item whose cart has no authorized checkout is refused with
+  // `ap2_mandate_missing`, or `ap2_checkout_closed` when it is closed.
+  optional string cart_id = 10;
+  // Structured billed usage for this charge. Required when the target cart
+  // line is a `VariablePrice` declaring a structured `rate`.
+  mcp_payments.common.v1.ChargeUsage usage = 11;
+  // Negative discount adjustment in integer cents (<= -1) applied from a
+  // `DiscountProduct` targeting this line.
+  optional int64 discount_cents = 12;
+}
+
+message EmitChargesRequest {
+  // The charges, in the order that the processor records them.
+  repeated ChargeItem charges = 1;
+}
+
+message ChargeResult {
+  oneof outcome {
+    ChargeRecorded recorded = 1;
+    ReauthorizationRequired reauthorization_required = 2;
+    // the processor refused this item. The other items do not change.
+    mcp_payments.common.v1.Refusal refusal = 3;
+    mcp_payments.common.v1.SigningRequired signing_required = 4;
+  }
+}
+
+message ChargeResults {
+  // One result per item, in request order.
+  repeated ChargeResult results = 1;
+}
+
+message EmitChargesResponse {
+  oneof outcome {
+    ChargeResults results = 1;
+    // the processor refused the whole batch, for example a batch that fails the
+    // contract, and recorded no item.
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message EmitSubscriptionRequest {
+  string checkout_id = 1;
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  // A recurring line of the signed cart.
+  string product_id = 4;
+}
+
+// The processor started the subscription and billed its first period.
+message SubscriptionRecorded {
+  // True when an earlier call with the same idempotency key started this
+  // subscription.
+  bool duplicate = 1;
+  SessionSubscription subscription = 2;
+  // The admission state after the first period, which bills under the same
+  // window as a charge. Absent when the processor does not report it.
+  AuthorizationSummary authorization = 3;
+}
+
+message EmitSubscriptionResponse {
+  oneof outcome {
+    SubscriptionRecorded recorded = 1;
+    // The first period is over the approved budget.
+    ReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message CancelSubscriptionRequest {
+  string checkout_id = 1;
+  string product_id = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+}
+
+message SubscriptionCancelled {
+  string checkout_id = 1;
+  string product_id = 2;
+}
+
+message CancelSubscriptionResponse {
+  oneof outcome {
+    SubscriptionCancelled cancelled = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

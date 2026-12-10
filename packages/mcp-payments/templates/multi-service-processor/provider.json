@@ -1,0 +1,24 @@
+{
+  "id": "local-multi-service-processor",
+  "displayName": "Local Multi-Service Payment Processor",
+  "role": "ROLE_PROCESSOR",
+  "baseUrl": "http://127.0.0.1:8080",
+  "protocol": "PROTOCOL_CONNECT",
+  "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+  "apiVersion": "2026-12-08",
+  "apiVersionHeader": "mcp-payments-version",
+  "keys": {
+    "issuer": "http://127.0.0.1:8080/client",
+    "jwksUrl": "http://127.0.0.1:8080/.well-known/jwks.json"
+  },
+  "processor": {
+    "hostedCheckoutUrl": "http://127.0.0.1:8080/approve",
+    "services": [
+      "mcp_payments.processor.v1.ProcessorSessionService",
+      "mcp_payments.processor.v1.ProcessorBillingService",
+      "mcp_payments.processor.v1.BuyerVaultService",
+      "mcp_payments.processor.v1.ProcessorDisputeService",
+      "mcp_payments.processor.v1.WalletService"
+    ]
+  }
+}

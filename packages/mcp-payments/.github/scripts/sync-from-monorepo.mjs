@@ -1,0 +1,367 @@
+#!/usr/bin/env node
+/**
+ * Stages `packages/mcp-payments` from the private Lane monorepo into a clean
+ * standalone tree ready to mirror into the public `mcp-payments` repo.
+ *
+ * Design principles (matching Lane's monorepo hygiene standards):
+ * - Zero root workspace install (`git archive` stages only the package subtree).
+ * - Internal-leak gate runs strictly against the STAGED tree (never against
+ *   monorepo root or the gate's own pattern list).
+ * - Bidirectional loop prevention: detects commits carrying `Mirrored-From-Public:`
+ *   so patches mirrored back from the public repo never bounce forward again.
+ *
+ * Usage:
+ *   node .github/scripts/sync-from-monorepo.mjs \
+ *     --source=/path/to/monorepo \
+ *     --subdir=packages/mcp-payments \
+ *     --out=/tmp/staged-mcp-payments \
+ *     [--ref=HEAD] \
+ *     [--from-worktree] \
+ *     [--verify-hygiene]
+ */
+import {execFileSync} from 'node:child_process';
+import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {join, relative, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+export const SYNCED_FROM_MONOREPO_TRAILER = 'Synced-From-Monorepo:';
+export const MIRRORED_FROM_PUBLIC_TRAILER = 'Mirrored-From-Public:';
+export const SKIP_MIRROR_BACK_TAG = '[skip mirror-back]';
+export const DEFAULT_WORKSPACE_PACKAGES = ['packages/mcp-payments-proto', 'packages/mcp-payments'];
+
+const INTERNAL_MARKER = ['lane', '-note:'].join('');
+const INTERNAL_HOST_RE = /https?:\/\/[a-z0-9.-]*(aws\.getonlane\.com|lanedemo\.com|-staging\.|-dev-|-agents\.)/i;
+const INTERNAL_IDENTIFIER_RE = /\b(?:DynamoDB|cognito|supabase|fargate|pulumi)\b|arn:aws:|AWS_ACCESS_KEY|AWS_SECRET|MCP_PAIRWISE_SALT|@lane\//i;
+const FORBIDDEN_FILE_RE = /(?:^|\/)(?:\.env(?:\.[^/]+)?|turbo\.json|scripts\/internal\/.+)$/i;
+const HYGIENE_SKIP_FILES = new Set([
+  '.github/scripts/sync-from-monorepo.mjs',
+  '.github/scripts/mirror-sync.test.ts',
+  'src/lib/stage-public.test.ts',
+  'packages/mcp-payments/.github/scripts/sync-from-monorepo.mjs',
+  'packages/mcp-payments/.github/scripts/mirror-sync.test.ts',
+  'packages/mcp-payments/src/lib/stage-public.test.ts',
+]);
+const ROOT_COPIED_DOCS = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'LICENSE', '.gitignore'];
+const WORKSPACE_ROOT_PACKAGE_JSON = {
+  name: 'mcp-payments-workspace',
+  private: true,
+  type: 'module',
+  packageManager: 'pnpm@10.24.0',
+  engines: {
+    node: '>=22.14.0',
+  },
+  scripts: {
+    build:
+      'pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments run build:dist',
+    typecheck:
+      'pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments-proto run typecheck && pnpm --filter @getonlane/mcp-payments run typecheck',
+    test: 'pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments-proto run test && pnpm --filter @getonlane/mcp-payments run build:dist && pnpm --filter @getonlane/mcp-payments run test',
+    smoke:
+      'pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments run build:dist && pnpm --filter @getonlane/mcp-payments run smoke',
+    'proto:lint': 'pnpm --filter @getonlane/mcp-payments-proto run proto:lint',
+    'proto:check': 'pnpm --filter @getonlane/mcp-payments-proto run proto:check',
+    'proto:breaking': 'pnpm --filter @getonlane/mcp-payments-proto run proto:breaking',
+  },
+};
+const WORKSPACE_YAML = 'packages:\n  - packages/*\n';
+const STRIPPED_RELATIVE_PATHS = [
+  'turbo.json',
+  '.sst',
+  'node_modules',
+  'dist',
+  '.examples-dist',
+  '.pnpm-store',
+  '.DS_Store',
+  'pnpm-lock.yaml',
+];
+
+const IGNORED_SEGMENT_NAMES = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  '.examples-dist',
+  '.pnpm-store',
+  '.turbo',
+  '.DS_Store',
+  '.venv',
+  '.pytest_cache',
+  '.ruff_cache',
+  '__pycache__',
+]);
+
+export function shouldForwardSyncCommit(commitMessage) {
+  if (!commitMessage) return true;
+  return !commitMessage.includes(MIRRORED_FROM_PUBLIC_TRAILER);
+}
+
+export function formatForwardSyncCommitMessage(monorepoSha, subject) {
+  const cleanSubject = (subject || 'chore(sync): mirror updates from monorepo').trim();
+  return [
+    cleanSubject,
+    '',
+    `${SYNCED_FROM_MONOREPO_TRAILER} ${monorepoSha}`,
+    SKIP_MIRROR_BACK_TAG,
+  ].join('\n');
+}
+
+function walkFiles(dir, baseDir = dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, {withFileTypes: true})) {
+    if (IGNORED_SEGMENT_NAMES.has(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full, baseDir));
+    } else if (entry.isFile()) {
+      out.push(relative(baseDir, full).replace(/\\/g, '/'));
+    }
+  }
+  return out.sort();
+}
+
+/**
+ * Scans a staged public tree for internal markers, staging/AWS hostnames,
+ * forbidden secret/env files, and version parity between package.json and the User-Agent.
+ */
+export function verifyStagedTreeHygiene(stagedDir) {
+  const findings = [];
+  const files = walkFiles(stagedDir);
+
+  for (const rel of files) {
+    if (FORBIDDEN_FILE_RE.test(rel)) {
+      findings.push(`forbidden file in staged tree: ${rel}`);
+      continue;
+    }
+    const full = join(stagedDir, rel);
+    if (HYGIENE_SKIP_FILES.has(rel)) {
+      continue;
+    }
+    const buf = readFileSync(full);
+    if (buf.length > 2 * 1024 * 1024) continue;
+    if (buf.includes(0)) continue; // binary
+    const text = buf.toString('utf8');
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.includes(INTERNAL_MARKER)) {
+        findings.push(`${rel}:${i + 1} contains forbidden internal marker`);
+      }
+      const hostMatch = INTERNAL_HOST_RE.exec(line);
+      if (hostMatch) {
+        findings.push(`${rel}:${i + 1} contains internal hostname (${hostMatch[0]})`);
+      }
+      const idMatch = INTERNAL_IDENTIFIER_RE.exec(line);
+      if (idMatch) {
+        findings.push(`${rel}:${i + 1} contains internal identifier (${idMatch[0]})`);
+      }
+    }
+  }
+
+  const sdkDir = existsSync(join(stagedDir, 'packages/mcp-payments/package.json'))
+    ? join(stagedDir, 'packages/mcp-payments')
+    : stagedDir;
+  const pkgPath = join(sdkDir, 'package.json');
+  if (existsSync(pkgPath)) {
+    const pkgVersion = JSON.parse(readFileSync(pkgPath, 'utf8')).version;
+    const uaPath = join(sdkDir, 'src/definitions.ts');
+    if (existsSync(uaPath)) {
+      const m = /lane-mcp-payments\/([^'"]+)/.exec(readFileSync(uaPath, 'utf8'));
+      if (!m || m[1] !== pkgVersion) {
+        findings.push(`version mismatch: package.json (${pkgVersion}) vs src/definitions.ts (${m?.[1] ?? 'missing'})`);
+      }
+    }
+  }
+
+  return {ok: findings.length === 0, findings, fileCount: files.length};
+}
+
+function extractSubdir({absSource, cleanSubdir, destDir, ref, fromWorktree}) {
+  rmSync(destDir, {recursive: true, force: true});
+  mkdirSync(destDir, {recursive: true});
+
+  if (fromWorktree) {
+    const srcPath = cleanSubdir ? join(absSource, cleanSubdir) : absSource;
+    if (!existsSync(srcPath)) {
+      throw new Error(`Monorepo subdirectory does not exist: ${srcPath}`);
+    }
+    cpSync(srcPath, destDir, {
+      recursive: true,
+      filter: (p) => {
+        const rel = relative(srcPath, p).replace(/\\/g, '/');
+        if (!rel) return true;
+        const segments = rel.split('/');
+        if (segments.some((seg) => IGNORED_SEGMENT_NAMES.has(seg))) return false;
+        return !STRIPPED_RELATIVE_PATHS.some((s) => rel === s || rel.startsWith(`${s}/`));
+      },
+    });
+  } else {
+    const tarBuf = execFileSync(
+      'git',
+      ['-C', absSource, 'archive', '--format=tar', ref, ...(cleanSubdir ? [cleanSubdir] : [])],
+      {maxBuffer: 128 * 1024 * 1024},
+    );
+    const stripDepth = cleanSubdir ? cleanSubdir.split('/').length : 0;
+    const tarArgs = ['-xf', '-', '-C', destDir];
+    if (stripDepth > 0) tarArgs.push(`--strip-components=${stripDepth}`);
+    execFileSync('tar', tarArgs, {input: tarBuf});
+
+    for (const rel of STRIPPED_RELATIVE_PATHS) {
+      rmSync(join(destDir, rel), {recursive: true, force: true});
+    }
+  }
+}
+
+/**
+ * Stages `subdir` from `sourceRepo` into `outDir` via `git archive` (or direct
+ * worktree copy if `fromWorktree` is true) and strips monorepo-only artifacts.
+ */
+export function stageFromMonorepo({
+  sourceRepo,
+  subdir = 'packages/mcp-payments',
+  outDir,
+  ref = 'HEAD',
+  fromWorktree = false,
+  verifyHygiene = true,
+}) {
+  const absSource = resolve(sourceRepo);
+  const absOut = resolve(outDir);
+  const cleanSubdir = subdir.replace(/^\/+|\/+$/g, '');
+
+  extractSubdir({absSource, cleanSubdir, destDir: absOut, ref, fromWorktree});
+
+  const hygiene = verifyHygiene ? verifyStagedTreeHygiene(absOut) : {ok: true, findings: [], fileCount: 0};
+  if (verifyHygiene && !hygiene.ok) {
+    const err = new Error(`Staged tree failed public hygiene gate:\n- ${hygiene.findings.join('\n- ')}`);
+    err.findings = hygiene.findings;
+    throw err;
+  }
+
+  return {stagedDir: absOut, hygiene};
+}
+
+/**
+ * Stages a multi-package pnpm workspace (`packages/mcp-payments-proto` and
+ * `packages/mcp-payments`) from `sourceRepo` into `outDir`, hoisting public
+ * GitHub workflows and root documentation while preserving package paths.
+ */
+export function stageWorkspaceFromMonorepo({
+  sourceRepo,
+  packages = DEFAULT_WORKSPACE_PACKAGES,
+  primaryPackage = 'packages/mcp-payments',
+  outDir,
+  ref = 'HEAD',
+  fromWorktree = false,
+  verifyHygiene = true,
+}) {
+  const absSource = resolve(sourceRepo);
+  const absOut = resolve(outDir);
+  const cleanPrimary = primaryPackage.replace(/^\/+|\/+$/g, '');
+  const cleanPackages = packages.map((p) => p.replace(/^\/+|\/+$/g, '')).filter(Boolean);
+
+  if (cleanPackages.length === 0) {
+    throw new Error('stageWorkspaceFromMonorepo requires at least one package path');
+  }
+
+  rmSync(absOut, {recursive: true, force: true});
+  mkdirSync(absOut, {recursive: true});
+
+  for (const pkgSubdir of cleanPackages) {
+    if (pkgSubdir.includes('..') || pkgSubdir.startsWith('/')) {
+      throw new Error(`Invalid package path: ${pkgSubdir}`);
+    }
+    extractSubdir({
+      absSource,
+      cleanSubdir: pkgSubdir,
+      destDir: join(absOut, pkgSubdir),
+      ref,
+      fromWorktree,
+    });
+  }
+
+  const primaryDir = join(absOut, cleanPrimary);
+  if (!existsSync(primaryDir)) {
+    throw new Error(`Primary package was not staged: ${cleanPrimary}`);
+  }
+
+  const primaryWorkflows = join(primaryDir, '.github/workflows');
+  if (existsSync(primaryWorkflows)) {
+    mkdirSync(join(absOut, '.github'), {recursive: true});
+    cpSync(primaryWorkflows, join(absOut, '.github/workflows'), {recursive: true});
+    rmSync(primaryWorkflows, {recursive: true, force: true});
+  }
+
+  const primaryReleaseConfig = join(primaryDir, '.github/release.yml');
+  if (existsSync(primaryReleaseConfig)) {
+    mkdirSync(join(absOut, '.github'), {recursive: true});
+    cpSync(primaryReleaseConfig, join(absOut, '.github/release.yml'));
+    rmSync(primaryReleaseConfig, {force: true});
+  }
+
+  for (const doc of ROOT_COPIED_DOCS) {
+    const srcDoc = join(primaryDir, doc);
+    if (existsSync(srcDoc)) {
+      cpSync(srcDoc, join(absOut, doc));
+    }
+  }
+
+  writeFileSync(join(absOut, 'pnpm-workspace.yaml'), WORKSPACE_YAML, 'utf8');
+  writeFileSync(join(absOut, 'package.json'), `${JSON.stringify(WORKSPACE_ROOT_PACKAGE_JSON, null, 2)}\n`, 'utf8');
+
+  const hygiene = verifyHygiene ? verifyStagedTreeHygiene(absOut) : {ok: true, findings: [], fileCount: 0};
+  if (verifyHygiene && !hygiene.ok) {
+    const err = new Error(`Staged tree failed public hygiene gate:\n- ${hygiene.findings.join('\n- ')}`);
+    err.findings = hygiene.findings;
+    throw err;
+  }
+
+  return {stagedDir: absOut, hygiene, packages: cleanPackages};
+}
+
+function main(argv) {
+  const getArg = (name) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const sourceRepo = getArg('source');
+  const outDir = getArg('out');
+  const workspace = argv.includes('--workspace');
+  const packagesArg = getArg('packages');
+  const subdir = getArg('subdir') ?? 'packages/mcp-payments';
+  const ref = getArg('ref') ?? 'HEAD';
+  const fromWorktree = argv.includes('--from-worktree');
+  const verifyHygiene = !argv.includes('--no-verify-hygiene');
+
+  if (!sourceRepo || !outDir) {
+    console.error(
+      'Usage: node .github/scripts/sync-from-monorepo.mjs --source=<monorepo> --out=<staged-dir> [--workspace] [--packages=a,b] [--subdir=packages/mcp-payments] [--ref=HEAD] [--from-worktree]',
+    );
+    process.exit(1);
+  }
+
+  if (workspace || packagesArg) {
+    const packages = packagesArg
+      ? packagesArg
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : DEFAULT_WORKSPACE_PACKAGES;
+    const result = stageWorkspaceFromMonorepo({
+      sourceRepo,
+      packages,
+      primaryPackage: subdir,
+      outDir,
+      ref,
+      fromWorktree,
+      verifyHygiene,
+    });
+    console.log(
+      `Staged workspace (${result.packages.join(', ')}; ${result.hygiene.fileCount} files) into ${result.stagedDir} (hygiene gate: PASS).`,
+    );
+    return;
+  }
+
+  const result = stageFromMonorepo({sourceRepo, subdir, outDir, ref, fromWorktree, verifyHygiene});
+  console.log(
+    `Staged ${result.hygiene.fileCount} files from ${sourceRepo}/${subdir} into ${result.stagedDir} (hygiene gate: PASS).`,
+  );
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  main(process.argv.slice(2));
+}

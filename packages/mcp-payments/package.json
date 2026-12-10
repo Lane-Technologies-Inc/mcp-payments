@@ -1,0 +1,98 @@
+{
+  "name": "@getonlane/mcp-payments",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Zero-adapter AP2 payment-delivery, Managed KMS (apiKey) + optional self-managed signing, declarative flat Product Catalog library for any MCP server.",
+  "license": "MIT",
+  "author": "Lane Technologies Inc",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lane-Technologies-Inc/mcp-payments.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lane-Technologies-Inc/mcp-payments/issues"
+  },
+  "homepage": "https://github.com/Lane-Technologies-Inc/mcp-payments#readme",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ap2",
+    "payments",
+    "agentic-commerce",
+    "sd-jwt",
+    "escrow",
+    "mandates",
+    "catalog"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mcp-payments-conformance": "./bin/mcp-payments-conformance.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./conformance": {
+      "types": "./dist/conformance.d.ts",
+      "default": "./dist/conformance.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "node examples/paid-tool/run-dev.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json --noEmit",
+    "typecheck:examples": "tsc -p tsconfig.examples.json --noEmit",
+    "build": "node --run build:dist",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "smoke": "node bin/mcp-payments-conformance.mjs --smoke",
+    "build:dist": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\" && tsc -p tsconfig.build.json",
+    "version:bump": "node .github/scripts/bump-version.mjs",
+    "deprecate:legacy": "node .github/scripts/deprecate-legacy.mjs",
+    "prepublishOnly": "node --run build:dist",
+    "prepack": "node --run build:dist"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@connectrpc/connect": "2.3.2",
+    "@connectrpc/connect-web": "2.3.2",
+    "@getonlane/mcp-payments-proto": "workspace:*",
+    "jose": "6.1.3"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "@types/node": "^22.0.0",
+    "mcp-use": "2.8.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18",
+    "zod": "^4.4.3"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.4"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "bin/*.mjs",
+    "bin/*.d.mts",
+    "dist",
+    "README.md",
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
+}

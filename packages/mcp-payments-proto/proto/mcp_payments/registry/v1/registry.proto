@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package mcp_payments.registry.v1;
+
+// What a provider is to a merchant.
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  // Serves the services of `mcp_payments.processor.v1`.
+  ROLE_PROCESSOR = 1;
+  // Issues the payment mandates that a buyer signs.
+  ROLE_WALLET = 2;
+}
+
+enum Protocol {
+  PROTOCOL_UNSPECIFIED = 0;
+  // Connect over HTTP, in the binary protobuf format.
+  PROTOCOL_CONNECT = 1;
+  PROTOCOL_GRPC = 2;
+  PROTOCOL_GRPC_WEB = 3;
+}
+
+enum AuthScheme {
+  AUTH_SCHEME_UNSPECIFIED = 0;
+  // `authorization: Bearer <api key>` on every call.
+  AUTH_SCHEME_BEARER_API_KEY = 1;
+  // No application-level authentication header (local dev or private mesh).
+  AUTH_SCHEME_NONE = 2;
+  // Custom header carrying an API key (`x-api-key: <api key>` by default; override with `auth.header_name`).
+  AUTH_SCHEME_API_KEY_HEADER = 3;
+  // HTTP Basic authentication (`authorization: Basic <base64(username:password)>`).
+  AUTH_SCHEME_BASIC = 4;
+  // OAuth 2.0 Client Credentials flow exchanging `client_id` + `client_secret` at `auth.token_url` for a Bearer token.
+  AUTH_SCHEME_OAUTH2_CLIENT_CREDENTIALS = 5;
+  // Mutual TLS authenticated at the transport layer (no application-level auth header required).
+  AUTH_SCHEME_MTLS = 6;
+  // HMAC-SHA256 request signature over timestamp, RPC method path, and protobuf body digest.
+  AUTH_SCHEME_HMAC_SHA256 = 7;
+}
+
+// Scheme-specific authentication parameters advertised by a provider.
+message AuthDetails {
+  // Header carrying the credential (`x-api-key` for `AUTH_SCHEME_API_KEY_HEADER`, `x-signature` for `AUTH_SCHEME_HMAC_SHA256`).
+  optional string header_name = 1;
+  // OAuth 2.0 token endpoint URL for `AUTH_SCHEME_OAUTH2_CLIENT_CREDENTIALS`.
+  optional string token_url = 2;
+  // Default OAuth 2.0 scopes for `AUTH_SCHEME_OAUTH2_CLIENT_CREDENTIALS`.
+  repeated string scopes = 3;
+  // Timestamp header name for `AUTH_SCHEME_HMAC_SHA256` (default: `x-timestamp`).
+  optional string timestamp_header = 4;
+  // Key identifier header name for `AUTH_SCHEME_HMAC_SHA256` (default: `x-key-id`).
+  optional string key_id_header = 5;
+}
+
+// The keys that verify what the provider signs.
+message KeyDiscovery {
+  // The issuer identifier: the `iss` of what the provider signs. It is
+  // compared, never fetched.
+  string issuer = 1;
+  string jwks_url = 2;
+  // For a processor that holds merchant signing keys: the key set of one
+  // merchant, with `{merchant_id}` in its path.
+  optional string merchant_jwks_url = 3;
+}
+
+message ProcessorDetails {
+  // The hosted card page where a buyer approves without a wallet.
+  optional string hosted_checkout_url = 1;
+  // The fully qualified names of the services that the processor serves, for
+  // example `mcp_payments.processor.v1.ProcessorSessionService`.
+  repeated string services = 2;
+}
+
+message WalletDetails {
+  // The MCP tool that an agent calls to start the approval of a checkout.
+  string approval_mcp_tool = 1;
+}
+
+// One provider of one role. The pair of `role` and `id` is unique in a
+// registry.
+message Provider {
+  // A stable lower-case identifier, for example `lane`.
+  string id = 1;
+  string display_name = 2;
+  Role role = 3;
+  // The origin of the services. Empty for a wallet, which serves no service of
+  // this contract.
+  string base_url = 4;
+  // For a wallet: the protocol with which it calls a processor.
+  Protocol protocol = 5;
+  // For a wallet: the scheme with which it authenticates to a processor.
+  AuthScheme auth_scheme = 6;
+  // The API version that the provider serves, a date `YYYY-MM-DD`.
+  string api_version = 7;
+  // The request header that carries `api_version`.
+  string api_version_header = 8;
+  KeyDiscovery keys = 9;
+  // Set only for a processor.
+  ProcessorDetails processor = 10;
+  // Set only for a wallet.
+  WalletDetails wallet = 11;
+  // Optional scheme-specific authentication parameters.
+  AuthDetails auth = 12;
+}
+
+message ProviderRegistry {
+  repeated Provider providers = 1;
+}

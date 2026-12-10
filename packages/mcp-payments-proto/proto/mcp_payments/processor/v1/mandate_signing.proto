@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "google/protobuf/struct.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// Managed merchant mandate signing messages for `MandateSigningService`.
+message SignMandateRequest {
+  mcp_payments.common.v1.MandateKind kind = 1;
+  // The claims to sign, as the mandate class of `kind` builds them.
+  google.protobuf.Struct claims = 2;
+}
+
+message MandateSigned {
+  // The compact JWS of the claims, with the `typ` of `kind`.
+  string jws = 1;
+  // The key set that verifies `jws`.
+  optional string signing_jwks_url = 2;
+}
+
+message SignMandateResponse {
+  oneof outcome {
+    MandateSigned signed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

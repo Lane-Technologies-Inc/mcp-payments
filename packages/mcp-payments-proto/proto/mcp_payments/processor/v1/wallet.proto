@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package mcp_payments.processor.v1;
+
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+
+// The calls that an AP2 wallet makes to a payment processor while a buyer
+// approves or declines a checkout. Shares the processor's session store with
+// `ProcessorSessionService`, behind wallet authentication.
+service WalletService {
+  rpc GetApprovalCheckout(GetApprovalCheckoutRequest) returns (GetApprovalCheckoutResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Accept the open payment mandate that the buyer signed for a checkout that
+  // awaits approval. The processor verifies it against the signed cart mandate,
+  // holds the funds, signs the payment receipt, and authorizes the session.
+  rpc AcceptPaymentMandate(AcceptPaymentMandateRequest) returns (AcceptPaymentMandateResponse);
+  // Decline a checkout that awaits approval.
+  rpc DeclineCheckout(DeclineCheckoutRequest) returns (DeclineCheckoutResponse);
+}
+
+message GetApprovalCheckoutRequest {
+  string checkout_id = 1;
+}
+
+// The checkout that the buyer approves, as the merchant signed it.
+message ApprovalCheckout {
+  string checkout_id = 1;
+  CheckoutSessionStatus status = 2;
+  // The merchant-signed cart mandate, a compact JWS. The wallet must verify
+  // the merchant signature via JWKS, recompute canonical `cart_hash` from the
+  // verified claims, and display lines directly from the verified JWS rather
+  // than trusting the convenience fields below.
+  string cart_mandate_jws = 3;
+  // The `sha256:` hash of the cart mandate. The payment mandate names it in
+  // `payment.reference`.
+  string cart_hash = 4;
+  // The MCP resource of the merchant, the `iss` of the cart mandate.
+  string merchant = 5;
+  repeated mcp_payments.common.v1.CartLine lines = 6;
+  // The budget that the buyer approves, in integer cents.
+  int64 maximum_total_cents = 7;
+  string currency = 8;
+  repeated mcp_payments.common.v1.BuyerField requested_buyer_fields = 9;
+}
+
+message GetApprovalCheckoutResponse {
+  oneof outcome {
+    ApprovalCheckout checkout = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message AcceptPaymentMandateRequest {
+  string checkout_id = 1;
+  // The open payment mandate that the buyer signed: a compact JWS, or an
+  // SD-JWT that discloses the requested buyer fields.
+  string payment_mandate_jws = 2;
+  optional string idempotency_key = 3;
+}
+
+message PaymentMandateAccepted {
+  string checkout_id = 1;
+  // The `jti` of the payment mandate.
+  string payment_mandate_id = 2;
+  string payment_id = 3;
+  // The payment receipt that the processor signed, a compact JWS.
+  string payment_receipt_jws = 4;
+}
+
+message AcceptPaymentMandateResponse {
+  oneof outcome {
+    PaymentMandateAccepted accepted = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message DeclineCheckoutRequest {
+  string checkout_id = 1;
+  optional string reason = 2;
+}
+
+message CheckoutDeclined {
+  string checkout_id = 1;
+}
+
+message DeclineCheckoutResponse {
+  oneof outcome {
+    CheckoutDeclined declined = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
