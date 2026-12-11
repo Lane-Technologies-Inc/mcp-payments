@@ -1,11 +1,32 @@
 /**
- * @file `SessionCart`, the cart of one caller, and its option types (`ClearSessionCartOptions`,
- * `AddCartLineOptions`, `RemoveCartLineOptions`).
+ * @file `SessionCart`, the cart of one caller, its option and status types (`ClearSessionCartOptions`,
+ * `AddCartLineOptions`, `RemoveCartLineOptions`, `CartStatus`, `CartStatusState`), and shared cart id resolution
+ * (`CartSelector`, `resolveSharedCartId`).
  */
 
 import {Cart} from '../catalog/cart.js';
 import {lineFields, type LineItemInput} from '../catalog/products.js';
+import {Checkout} from '../checkout/checkout.js';
+import {ACTOR} from '../checkout/identities.js';
+import type {CheckoutState} from '../lib/proto.js';
 import {ActorClient, answered, callerOf, type ActingCaller} from './base.js';
+import type {ResolveCart} from './merchant.js';
+
+/** The lifecycle state of a shared `SessionCart`, derived from the cart and its freezing checkout when present. */
+export type CartStatusState = 'open' | CheckoutState;
+
+/** Combined snapshot of a `SessionCart` and, once frozen, the `Checkout` that froze it. */
+export type CartStatus = {
+  readonly cartId: string;
+  readonly status: CartStatusState;
+  readonly cart: Cart;
+  readonly checkout: Checkout | null;
+};
+
+/** Per-tool cart selector: a custom resolver function, or `true` to use `config.resolveCart` and automatic MCP cart resolution. */
+export type CartSelector<Args, Ctx> =
+  | true
+  | ((args: Args, extra: Ctx) => string | null | undefined | Promise<string | null | undefined>);
 
 /** The options of a `SessionCart` call that changes the cart: an idempotency key and a reason. */
 export type ClearSessionCartOptions = {
@@ -40,6 +61,78 @@ const write = (cartId: string, caller: Extract<ActingCaller, {ok: true}>['caller
   idempotencyKey: options.idempotencyKey,
   reason: options.reason,
 });
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readHeaderValue(headers: unknown, name: string): string | null {
+  if (!headers || typeof headers !== 'object') return null;
+  const getter = (headers as {get?: unknown}).get;
+  if (typeof getter === 'function') {
+    return nonEmptyString((getter as (k: string) => unknown).call(headers, name));
+  }
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+    if (k.toLowerCase() !== target) continue;
+    if (Array.isArray(v)) return nonEmptyString(v[0]);
+    return nonEmptyString(v);
+  }
+  return null;
+}
+
+function extractMcpSessionId(extra: unknown): string | null {
+  if (!extra || typeof extra !== 'object') return null;
+  const e = extra as {
+    sessionId?: unknown;
+    session?: {sessionId?: unknown; id?: unknown};
+    requestInfo?: {headers?: unknown};
+    req?: {raw?: {headers?: unknown}; headers?: unknown};
+    http?: {headers?: unknown};
+  };
+  return (
+    nonEmptyString(e.sessionId) ??
+    nonEmptyString(e.session?.sessionId) ??
+    nonEmptyString(e.session?.id) ??
+    readHeaderValue(e.requestInfo?.headers, 'mcp-session-id') ??
+    readHeaderValue(e.req?.raw?.headers, 'mcp-session-id') ??
+    readHeaderValue(e.req?.headers, 'mcp-session-id') ??
+    readHeaderValue(e.http?.headers, 'mcp-session-id')
+  );
+}
+
+function extractArgCartId(args: unknown): string | null {
+  if (!args || typeof args !== 'object') return null;
+  const record = args as {cart_id?: unknown; cartId?: unknown};
+  return nonEmptyString(record.cart_id) ?? nonEmptyString(record.cartId);
+}
+
+/**
+ * Resolves a shared cart id in priority order: explicit call override, per-tool `cart` function,
+ * `createLanePayments({resolveCart})`, tool arguments (`cart_id` / `cartId`), and MCP session id (`sessionId` or
+ * `Mcp-Session-Id` header).
+ */
+export async function resolveSharedCartId<Args, Ctx>(input: {
+  explicit?: string;
+  toolSelector?: CartSelector<Args, Ctx>;
+  configResolver?: ResolveCart<Ctx>;
+  args: Args;
+  extra: Ctx;
+}): Promise<string | null> {
+  const explicit = nonEmptyString(input.explicit);
+  if (explicit) return explicit;
+  if (typeof input.toolSelector === 'function') {
+    const resolved = nonEmptyString(await input.toolSelector(input.args, input.extra));
+    if (resolved) return resolved;
+  }
+  if (input.configResolver) {
+    const resolved = nonEmptyString(await input.configResolver(input.extra, input.args));
+    if (resolved) return resolved;
+  }
+  return extractArgCartId(input.args) ?? extractMcpSessionId(input.extra);
+}
 
 async function addLine(on: ActingCaller, cartId: string, options: AddCartLineOptions): Promise<Cart> {
   if (options.productId === undefined && options.item === undefined && options.id === undefined) {
@@ -77,10 +170,28 @@ async function cartItems(on: ActingCaller, cartId: string): Promise<Cart> {
   return Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller})).outcome).value);
 }
 
+async function cartStatus(on: ActingCaller, cartId: string): Promise<CartStatus> {
+  const {client, caller} = cartCaller(on);
+  const cart = Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller})).outcome).value);
+  if (!cart.frozenFor) {
+    return {cartId, status: 'open', cart, checkout: null};
+  }
+  const res = await client.rpc.checkout.getCheckout({checkoutId: cart.frozenFor, actor: ACTOR.toProto(caller)});
+  const {checkout: protoCheckout} = answered(res.outcome).value;
+  const checkout = protoCheckout ? Checkout.fromProto(protoCheckout, 'checkout') : null;
+  return {
+    cartId,
+    status: checkout ? checkout.state : 'awaiting_approval',
+    cart,
+    checkout,
+  };
+}
+
 /**
  * The cart of one caller, keyed by a merchant-set `cartId`; `CallerClient.cart` answers it. Each method is one call
- * and answers the `Cart`, with its line items and its totals, as Lane recorded it. A refusal throws an error with its
- * `code`. With no authenticated caller, each method throws a `TypeError` with `ap2_caller_unauthenticated`.
+ * (two for `status` once frozen) and answers the `Cart`, with its line items and its totals, as Lane recorded it. A
+ * refusal throws an error with its `code`. With no authenticated caller, each method throws a `TypeError` with
+ * `ap2_caller_unauthenticated`.
  */
 export class SessionCart extends ActorClient {
   constructor(readonly cartId: string) {
@@ -113,5 +224,13 @@ export class SessionCart extends ActorClient {
   /** Answers the cart: its line items, what it is due now and its predicted budget. */
   async items(): Promise<Cart> {
     return cartItems(await callerOf(this), this.cartId);
+  }
+
+  /**
+   * Answers the combined status of this cart (`open`, `awaiting_approval`, `authorized`, `closed`, or `cancelled`),
+   * its `Cart` snapshot, and its `Checkout` when frozen.
+   */
+  async status(): Promise<CartStatus> {
+    return cartStatus(await callerOf(this), this.cartId);
   }
 }

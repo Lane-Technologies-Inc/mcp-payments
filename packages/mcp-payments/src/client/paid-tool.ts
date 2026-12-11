@@ -21,11 +21,18 @@ import type {ChargeUsageInput, PaymentReceiptMandate} from '../mandates/receipts
 import {argsHash} from './base.js';
 import type {EmitChargeResult} from './charges.js';
 import type {CallerClient} from './clients.js';
+import type {ResolveCart} from './merchant.js';
 import type {
   CheckoutPricingUpdatedResult,
   UpdateCheckoutPricingOptions,
   UpdateCheckoutPricingResult,
 } from './pricing.js';
+import {resolveSharedCartId, type CartSelector} from './session-cart.js';
+import type {
+  CancelCheckoutResult,
+  CloseCheckoutOptions,
+  CloseCheckoutResult,
+} from './settlement.js';
 
 /** A recorded charge: the charge receipt and the admission state of the window. */
 export type ChargeRecorded = Extract<EmitChargeResult, {status: typeof RecordStatus.Recorded}>;
@@ -106,8 +113,12 @@ export type PaidToolDefinition<Args, Ctx> = {
    * (for example, auctions, bids, deposits, or multi-step escrow).
    */
   autoClose?: boolean;
-  /** The id of a session cart or shared checkout envelope that this call bills; absent for one checkout per call. */
-  cart?: (args: Args, extra: Ctx) => string;
+  /**
+   * Shared session cart or checkout envelope that this call bills (`true` to resolve via `config.resolveCart`,
+   * `args.cart_id`/`args.cartId`, or MCP `sessionId`, or a custom resolver); absent for one checkout per call when
+   * `price`, `lineItems`, or `budgetCents` is supplied.
+   */
+  cart?: CartSelector<Args, Ctx>;
 };
 
 /**
@@ -137,6 +148,11 @@ export type PaidToolPricingOptions = Omit<UpdateCheckoutPricingOptions, 'checkou
   estimatedUnits?: string;
 };
 
+/** Options for `paid.close`: closes the authorized checkout with an optional custom `orderId` (defaults to `ord_<checkoutId>`). */
+export type PaidToolCloseOptions = Omit<CloseCheckoutOptions, 'checkoutId' | 'orderId'> & {
+  orderId?: string;
+};
+
 /** What a wrapped handler receives beside the arguments: the caller, verified mandate and receipt, checkout, buyer, and billing/pricing helpers. */
 export type PaidToolCall = {
   readonly caller: CallerIdentity;
@@ -155,6 +171,7 @@ export type PaidToolCall = {
    * `options.usage`. A tool that auto-bills fixed prices per call takes no manual charge and throws `TypeError`.
    */
   charge(amountCents: number | undefined, options?: PaidToolChargeOptions): Promise<ChargeRecorded>;
+  billFixedLines(): Promise<ChargeRecorded[]>;
   /**
    * Submits or adjusts variable line item prices (or a budget-only checkout's predicted total or budget ceiling)
    * without emitting a billing event. The processor refreshes its internal authorization transparently when the live
@@ -162,6 +179,8 @@ export type PaidToolCall = {
    * buyer approval is required.
    */
   updatePricing(options?: PaidToolPricingOptions): Promise<CheckoutPricingUpdatedResult>;
+  close(options?: PaidToolCloseOptions): Promise<CloseCheckoutResult>;
+  cancel(reason?: string): Promise<CancelCheckoutResult>;
 };
 
 /** The handler of a paid tool: it runs only on an authorized checkout with a verified mandate and payment receipt. */
@@ -196,9 +215,6 @@ function resolveOpenInput<Args, Ctx>(
           : [{id: `tool:${definition.name}`, title: definition.name, price}];
     }
   }
-  if (lineItems.length === 0 && budgetCents === undefined && !definition.cart) {
-    throw new TypeError(`paid tool "${definition.name}" needs budgetCents, lineItems, price, or cart`);
-  }
   return {
     lineItems,
     ...(budgetCents !== undefined ? {budgetCents} : {}),
@@ -212,27 +228,48 @@ function resolveOpenInput<Args, Ctx>(
  * checkout authorization and processor-wallet handshake via `openCheckout` using the tool's budget, line items, or
  * session cart: without an approval it answers the handoff, and for a refusal (also of an unauthenticated caller) it
  * answers the refusal without running the handler. On an authorized checkout it exposes the verified `mandate`,
- * `paymentReceipt`, `checkout`, `buyer`, `charge`, and `updatePricing` helpers to the handler.
+ * `paymentReceipt`, `checkout`, `buyer`, `charge`, `billFixedLines`, `updatePricing`, `close`, and `cancel` helpers to
+ * the handler.
  *
- * When `autoClose` is enabled (the default for per-call tools without `cart`), a fixed-price tool bills each fixed
- * line after the handler and closes the checkout with the handler's output as proof; other auto-closing tools close
- * after the handler's charges. A handler that throws `PaymentNotAdmitted` (from `charge` or `updatePricing`) returns
- * its MCP handoff/refusal result and leaves the checkout open for retry. Any other throw or `isError` result cancels
- * an auto-closing checkout. When `autoClose` is `false` (or `cart` is supplied), the wrapper leaves the checkout open
- * after the handler returns.
+ * When `autoClose` is enabled (the default for per-call tools without a shared cart), fixed lines bill after the
+ * handler and the wrapper closes the checkout with the handler's output as proof; other auto-closing tools close after
+ * the handler's charges. A handler that throws `PaymentNotAdmitted` (from `charge`, `billFixedLines`, or
+ * `updatePricing`) returns its MCP handoff/refusal result and leaves the checkout open for retry. Any other throw or
+ * `isError` result cancels an auto-closing checkout. When `autoClose` is `false` (or a shared cart is used), the
+ * wrapper leaves the checkout open after the handler returns unless the handler calls `paid.close()` or `paid.cancel()`.
  */
 export function paidTool<Args, Ctx>(
   callerOf: (extra: Ctx) => CallerClient,
   definition: PaidToolDefinition<Args, Ctx>,
   handler: PaidToolHandler<Args>,
+  defaultCart?: ResolveCart<Ctx>,
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
     const client = callerOf(extra);
-    const perCall = !definition.cart;
-    const shouldClose = definition.autoClose ?? perCall;
     const openInput = resolveOpenInput(definition, args);
+    const usesSharedCart =
+      definition.cart !== undefined || (openInput.lineItems.length === 0 && openInput.budgetCents === undefined);
+    let cartId: string;
+    if (usesSharedCart) {
+      const shared = await resolveSharedCartId({
+        toolSelector: definition.cart,
+        configResolver: defaultCart,
+        args,
+        extra,
+      });
+      if (!shared) {
+        throw new TypeError(
+          `paid tool "${definition.name}" needs budgetCents, lineItems, price, or a resolvable cart (pass definition.cart, config.resolveCart, args.cart_id, or an MCP sessionId)`,
+        );
+      }
+      cartId = shared;
+    } else {
+      cartId = `${definition.name}:${argsHash(args)}`;
+    }
+    const perCall = !usesSharedCart;
+    const shouldClose = definition.autoClose ?? perCall;
     const opened = await client.openCheckout({
-      cartId: definition.cart ? definition.cart(args, extra) : `${definition.name}:${argsHash(args)}`,
+      cartId,
       ...(openInput.lineItems.length > 0 ? {lineItems: openInput.lineItems} : {}),
       ...(openInput.budgetCents !== undefined ? {budgetCents: openInput.budgetCents} : {}),
       ...(openInput.predictedBudgetCents !== undefined ? {predictedBudgetCents: openInput.predictedBudgetCents} : {}),
@@ -248,6 +285,8 @@ export function paidTool<Args, Ctx>(
       shouldClose &&
       lines.some((l) => l.price.type === 'fixed') &&
       lines.every((l) => l.price.type === 'fixed' || l.price.type === 'discount');
+    const billedFixedLineIds = new Set<string>();
+    let settledManually = false;
     let n = 0;
     const charge = async (amountCents: number | undefined, options: PaidToolChargeOptions = {}): Promise<ChargeRecorded> => {
       if (fixed) throw new TypeError(`paid tool "${definition.name}" sells fixed prices per call; the wrapper bills them after the handler`);
@@ -269,7 +308,19 @@ export function paidTool<Args, Ctx>(
         ...(options.reason ? {reason: options.reason} : {}),
       });
       if (res.status !== RecordStatus.Recorded) throw new PaymentNotAdmitted(res);
+      if (lineItemId !== undefined) billedFixedLineIds.add(lineItemId);
       return res;
+    };
+    const billFixedLines = async (): Promise<ChargeRecorded[]> => {
+      const recorded: ChargeRecorded[] = [];
+      for (const line of lines) {
+        if (line.price.type !== 'fixed' || billedFixedLineIds.has(line.id)) continue;
+        const billed = await client.emitCharge({checkoutId, lineItemId: line.id, idempotencyKey: `${checkoutId}:${line.id}`});
+        if (billed.status !== RecordStatus.Recorded) throw new PaymentNotAdmitted(billed);
+        billedFixedLineIds.add(line.id);
+        recorded.push(billed);
+      }
+      return recorded;
     };
     const updatePricing = async (
       options: PaidToolPricingOptions = {},
@@ -307,6 +358,17 @@ export function paidTool<Args, Ctx>(
       if (res.status !== 'updated') throw new PaymentNotAdmitted(res);
       return res;
     };
+    const close = async (options: PaidToolCloseOptions = {}): Promise<CloseCheckoutResult> => {
+      const {orderId, ...rest} = options;
+      const res = await client.closeCheckout({...rest, checkoutId, orderId: orderId ?? `ord_${checkoutId}`});
+      if (res.ok) settledManually = true;
+      return res;
+    };
+    const cancelCheckoutCall = async (reason?: string): Promise<CancelCheckoutResult> => {
+      const res = await client.cancelCheckout({checkoutId, ...(reason !== undefined ? {reason} : {})});
+      if (res.ok) settledManually = true;
+      return res;
+    };
     const cancel = (failure?: unknown) =>
       client.cancelCheckout({checkoutId}).catch((cause: unknown) => {
         throw failure === undefined ? cause : new AggregateError([failure, cause], `the handler of "${definition.name}" failed, and the cancel of its checkout failed`);
@@ -321,21 +383,26 @@ export function paidTool<Args, Ctx>(
         ...(opened.paymentMethod ? {paymentMethod: opened.paymentMethod} : {}),
         buyer: opened.buyer,
         charge,
+        billFixedLines,
         updatePricing,
+        close,
+        cancel: cancelCheckoutCall,
       });
     } catch (err) {
       if (err instanceof PaymentNotAdmitted) return err.result;
-      if (shouldClose) await cancel(err);
+      if (shouldClose && !settledManually) await cancel(err);
       throw err;
     }
-    if (!shouldClose) return output;
+    if (!shouldClose || settledManually) return output;
     if (output.isError) {
       await cancel();
       return output;
     }
-    for (const line of fixed ? lines.filter((l) => l.price.type === 'fixed') : []) {
+    for (const line of lines) {
+      if (line.price.type !== 'fixed' || billedFixedLineIds.has(line.id)) continue;
       const billed = await client.emitCharge({checkoutId, lineItemId: line.id, idempotencyKey: `${checkoutId}:${line.id}`});
       if (billed.status !== RecordStatus.Recorded) return billed.response;
+      billedFixedLineIds.add(line.id);
     }
     const closed = await client.closeCheckout({
       checkoutId,

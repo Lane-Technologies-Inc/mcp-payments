@@ -14,6 +14,12 @@ import type {Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
 
+/** Resolves the default shared cart id for a tool call from the request context and tool arguments. */
+export type ResolveCart<Ctx = unknown> = (
+  ctx: Ctx,
+  args?: unknown,
+) => string | null | undefined | Promise<string | null | undefined>;
+
 /**
  * The config of `createLanePayments`. It names the merchant, the processor, the authentication method for that
  * processor, the wallets and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
@@ -66,6 +72,8 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   signer?: SignerConfig;
   /** Answers the authenticated caller of a tool call from the merchant's request context. */
   resolveCaller?: ResolveCaller<Ctx>;
+  /** Optional default shared cart id resolver for `lane.tool` and shared-cart `lane.paidTool` handlers. */
+  resolveCart?: ResolveCart<Ctx>;
   /** A `fetch` to use in place of the global one for every request to the processor. */
   fetchImpl?: typeof fetch;
   /**

@@ -12,7 +12,8 @@ npm install @getonlane/mcp-payments
 
 | Path | Contents |
 | --- | --- |
-| [`examples/`](./examples/) | Runnable examples: [`paid-tool`](./examples/paid-tool/), [`mcp-use-paid-tool`](./examples/mcp-use-paid-tool/), [`sandbox-server`](./examples/sandbox-server/), and [`custom-processor`](./examples/custom-processor/) |
+| [`PROVIDERS.md`](./PROVIDERS.md) | Wallet and payment processor registry, supported auth schemes, and PR checklist for listing new providers |
+| [`examples/`](./examples/) | Runnable examples: [`paid-tool`](./examples/paid-tool/), [`multi-tool-cart`](./examples/multi-tool-cart/), [`mcp-use-paid-tool`](./examples/mcp-use-paid-tool/), [`sandbox-server`](./examples/sandbox-server/), and [`custom-processor`](./examples/custom-processor/) |
 | [`templates/`](./templates/) | Ready-to-copy starter projects: [`mcp-use-server`](./templates/mcp-use-server/) and [`multi-service-processor`](./templates/multi-service-processor/) |
 | [`packages/mcp-payments/src/`](./packages/mcp-payments/src/) | `@getonlane/mcp-payments` merchant SDK and conformance harness (`bin/`, `src/`) |
 | [`packages/mcp-payments-proto/`](./packages/mcp-payments-proto/) | `@getonlane/mcp-payments-proto` wire contract (`.proto` schemas in `proto/` and generated TypeScript stubs in `src/`) |
@@ -46,30 +47,40 @@ secret, and the library sends it to Lane; never use the bearer token as
 `clientId`.
 
 ```ts
-import {createLanePayments, FixedPrice, VariablePrice} from '@getonlane/mcp-payments';
+import {
+  createLanePayments,
+  defineProduct,
+  FixedPrice,
+  VariablePrice,
+} from '@getonlane/mcp-payments';
 
 const lane = createLanePayments({
-  apiKey: process.env.LANE_API_KEY!,
+  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
   resource: new URL('https://reports.acme.example/mcp'),
+  // Optional: set when multiple MCP servers share one Lane company API key.
+  // lane: {clientId: process.env.LANE_CLIENT_ID},
   resolveCaller: (extra) => callerFromAuth(extra),
 });
 
+// 1. Simple fixed-price paid tool (no catalog upload or cart code needed).
 const reportInput = z.object({ticker: z.string()});
 const report = lane.paidTool(
   {
     name: 'generate_report',
     inputSchema: z.toJSONSchema(reportInput),
-    product: 'report-summary',
     price: new FixedPrice({amount_cents: 500}),
   },
-  async (args: {ticker: string}) => ({content: [{type: 'text', text: await buildReport(args.ticker)}]}),
+  async (args: {ticker: string}) => ({
+    content: [{type: 'text', text: await buildReport(args.ticker)}],
+  }),
 );
 server.registerTool('generate_report', {inputSchema: reportInput}, report);
 
+// 2. Metered session-cart paid tool (charges per unit within the buyer's budget).
 const screen = lane.paidTool(
   {
     name: 'screen_tickers',
-    product: 'screened-ticker',
+    item: 'screened-ticker',
     price: new VariablePrice({billing_terms: '25 cents per ticker', quote_cents: 1000}),
     cart: (args: {session_id: string; tickers: string[]}) => `screen:${args.session_id}`,
   },
@@ -95,6 +106,73 @@ arguments is a new purchase. With `cart`, many calls bill one session cart, and
 out; the wrapper answers the reauthorization. Each recorded charge carries
 `authorization`: admission is synchronous, card capture is asynchronous, and
 `capturedCents` is the state at the time of the answer.
+
+For multi-tool carts, wrap non-payment tools with `lane.tool` so they can add
+products (`ctx.emitProduct(...)`), inspect cart and checkout status
+(`ctx.cartStatus()` returns `'open' | 'awaiting_approval' | 'authorized' | 'closed' | 'cancelled'`),
+and emit billing events (`ctx.charge(...)`) against an already-authorized
+checkout without opening or freezing a cart. Pair them with one or more
+`lane.paidTool` checkout gates. Shared carts resolve automatically in priority
+order: an explicit call `cartId`, a per-tool `cart` selector
+(`cart: (args, extra) => ...` or `cart: true`),
+`createLanePayments({resolveCart})`, `args.cart_id` / `args.cartId`, and the
+MCP session id (`extra.sessionId` or `Mcp-Session-Id` header).
+
+```ts
+const FLIGHT = defineProduct({id: 'flight', title: 'Round-trip flight'});
+
+// Any tool can stage products onto the shared cart without requesting payment.
+const addFlight = lane.tool<{cart_id?: string; route: string; price_cents: number}>(
+  {name: 'add_flight'},
+  async (args, ctx) => {
+    const cart = await ctx.emitProduct({
+      item: FLIGHT,
+      price: new FixedPrice({amount_cents: args.price_cents}),
+      reason: args.route,
+    });
+    return {content: [{type: 'text', text: JSON.stringify({due_now_cents: cart.dueNowCents, items: cart.lineItems.length})}]};
+  },
+);
+
+// Inspect the shared cart items and checkout lifecycle state at any time.
+const viewCart = lane.tool<{cart_id?: string}>(
+  {name: 'view_cart'},
+  async (_args, ctx) => {
+    const state = await ctx.cartStatus();
+    return {content: [{type: 'text', text: JSON.stringify({cart_id: state.cartId, status: state.status, due_now_cents: state.cart.dueNowCents})}]};
+  },
+);
+
+// One paidTool freezes, authorizes, and captures all staged cart lines.
+const checkoutTrip = lane.paidTool<{cart_id?: string}>(
+  {name: 'checkout_trip', autoClose: true},
+  async (_args, paid) => ({
+    content: [{type: 'text', text: `Booked trip (checkout ${paid.checkout.checkoutId}).`}],
+  }),
+);
+
+// Or authorize a budget-only envelope, then bill from downstream lane.tool handlers.
+const startResearch = lane.paidTool<{session_id: string; budget_cents: number}>(
+  {
+    name: 'start_research',
+    cart: (args) => `research:${args.session_id}`,
+    budgetCents: (args) => args.budget_cents,
+  },
+  async (args, paid) => ({
+    content: [{type: 'text', text: JSON.stringify({session_id: args.session_id, checkout_id: paid.checkout.checkoutId})}],
+  }),
+);
+
+const runQuery = lane.tool<{session_id: string; query_id: string; topic: string}>(
+  {name: 'run_query', cart: (args) => `research:${args.session_id}`},
+  async (args, ctx) => {
+    const charge = await ctx.charge(150, {idempotencyKey: `${args.session_id}:${args.query_id}`});
+    return {content: [{type: 'text', text: `Billed ${charge.receipt.amount_cents} cents for ${args.topic}.`}]};
+  },
+);
+```
+
+See [`examples/multi-tool-cart/`](./examples/multi-tool-cart/) for the full runnable server.
 
 `emitCharge({cartId, …})` opens the checkout of a cart on its first charge, so
 `requirePayment` is optional. Call `requirePayment({tool, args, cartId, …})`
@@ -122,67 +200,88 @@ JSON.
 
 ## 2. Cart lines and prices
 
-Each cart line carries one `price`, an instance of `FixedPrice`, `VariablePrice` or
-`RecurringPrice`. Every amount is integer cents of USD: Lane prices every cart in
-USD, and no option sets a currency.
+Each cart line carries one `price`, an instance of `FixedPrice`, `VariablePrice`,
+`RecurringPrice`, or `DiscountPrice`. Every amount is integer cents of USD: Lane
+prices every cart in USD, and no option sets a currency.
 
 | Class (`type`) | Fields | How it bills |
 |---|---|---|
 | `FixedPrice` (`fixed`) | `amount_cents` | `closeCheckout` bills it if no charge did |
-| `VariablePrice` (`variable`) | `billing_terms`, `quote_cents?` | `emitCharge({amountCents})`, any positive amount |
+| `VariablePrice` (`variable`) | `billing_terms`, `quote_cents?`, `rate?`, `estimated_units?` | `emitCharge({lineItemId, amountCents})` or structured `usage` with `rate`; call `updatePricing` to revise quotes without charging |
 | `RecurringPrice` (`recurring`) | `amount_cents`, `frequency`, `quote_cents?` | `emitSubscription` starts it; the processor bills each period |
+| `DiscountPrice` (`discount`) | `amount_cents` (`<= -1`) | Paired with `new DiscountProduct({id, title, appliesToProductId})` to reduce a target line |
 
 The constructor takes the fields without `type`, for example
 `new FixedPrice({amount_cents: 500})`, and throws `RangeError` for a price that
 breaks a rule below. A constructed price is valid and frozen. A plain object is
-not a `CartLinePrice` and does not typecheck.
+not a `LineItemPrice` and does not typecheck.
 
 `billing_terms` is plain text of 1 to 280 characters that the wallet shows the
 buyer, for example `"$0.20 per GPU minute, billed as used"`. It is in the signed
-cart and in its `cart_hash`. A charge on a `variable` line carries only the
-amount: the buyer's protection is the budget, not the rate.
+cart and in its `cart_hash`. A charge on an unrated `variable` line carries the
+amount; a rated `variable` line with `rate` computes the amount from structured
+`usage` (`{quantity, unit}`).
 
 `quote_cents` is your estimate of what the line will bill: for a `variable` line,
 the usage you expect; for a `recurring` line, the periods over its expected term.
 A quote caps no charge and limits no period.
 
 The signed `CartMandate` carries `maximum_total_cents`, which the buyer approves
-as the budget. Lane computes it when the cart freezes: the sum of `amount_cents`
-of each `fixed` line, `quote_cents` of each `variable` line (0 without a quote),
-and `quote_cents` of each `recurring` line (one period, `amount_cents`, without a
-quote). The merchant does not set it. The processor holds the budget: a charge
+as the budget. For line-item carts, Lane computes `predicted_budget_cents` when
+the cart freezes: the sum of `amount_cents` of each `fixed` line, `quote_cents`
+of each `variable` line (0 without a quote), `quote_cents` of each `recurring`
+line (one period, `amount_cents`, without a quote), and negative `discount`
+lines. Pass `budgetCents` to set a higher budget ceiling or to open a
+budget-only checkout with no line items. The processor holds the budget: a charge
 or a period that passes it answers `reauthorization_required`.
-Each price derives `quotedCents`, what the line counts toward the budget, and
-`dueNowCents`: the fixed amount, the first period of a recurring line, or 0 for
-a variable line. `checkout.cart.dueNowCents` and
+Each price derives `quotedCents`, what the line counts toward the predicted
+budget, and `dueNowCents`: the fixed amount, the first period of a recurring
+line, or 0 for a variable line. `checkout.cart.dueNowCents` and
 `checkout.cart.maximum_total_cents` sum them. Each `SessionCart` call answers
-the `Cart`: its lines, `quotedCents` and `dueNowCents`. A `Checkout` also derives `cart`, `expiresAt` and `proofHash`. No
-wire field carries a camelCase derived field.
+the `Cart`: its `lineItems`, `predictedBudgetCents`, and `dueNowCents`. A
+`Checkout` also derives `cart`, `expiresAt` and `proofHash`. No wire field
+carries a camelCase derived field.
 
 ## 3. A checkout from start to close
 
 ```ts
+import {
+  computeProofHash,
+  FixedPrice,
+  RecurringPrice,
+  VariablePrice,
+} from '@getonlane/mcp-payments';
+
 const buyer = lane.fromContext(extra);
 const payment = await buyer.requirePayment({
   tool: 'start_plan',
   cartId: args.cart_id,
   args,
-  products: [
-    {productId: 'setup', price: new FixedPrice({amount_cents: 500})},
-    {productId: 'gpu-minute', price: new VariablePrice({billing_terms: '$0.20 per GPU minute, billed as used', quote_cents: 2000})},
-    {productId: 'plan', price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', quote_cents: 10_800})},
+  lineItems: [
+    {id: 'setup', title: 'Setup fee', price: new FixedPrice({amount_cents: 500})},
+    {
+      id: 'gpu-minute',
+      title: 'GPU compute',
+      price: new VariablePrice({billing_terms: '$0.20 per GPU minute, billed as used', quote_cents: 2000}),
+    },
+    {
+      id: 'plan',
+      title: 'Monthly plan',
+      price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', quote_cents: 10_800}),
+    },
   ],
 });
 if (!payment.paid) return payment.response;
 const {checkoutId} = payment.checkout;
 
-await payment.emitCharge({productId: 'gpu-minute', amountCents: 600, idempotencyKey: 'job-1:t1'});
-await buyer.emitSubscription({checkoutId, productId: 'plan', idempotencyKey: 'plan-1'});
+await payment.emitCharge({lineItemId: 'gpu-minute', amountCents: 600, idempotencyKey: 'job-1:t1'});
+await buyer.emitSubscription({checkoutId, lineItemId: 'plan', idempotencyKey: 'plan-1'});
 return payment.withReceipt({orderId: 'ord_1', proofHash: computeProofHash(jobLog)});
 ```
 
 - `emitCharge` signs one charge receipt: the checkout, the payment mandate id,
-  a product on the frozen cart, the amount and the idempotency key. It answers
+  an optional `lineItemId` on the frozen cart (omitted on budget-only checkouts),
+  the amount (or `usage` for rated variable lines), and the idempotency key. It answers
   the receipt as `receipt`, with its `id` and `jws`; a repeat of the key answers
   the receipt of the first charge. On `payment` it takes no `checkoutId`. It is
   one stateless call, so several replicas of your server can charge one checkout.
@@ -204,9 +303,9 @@ return payment.withReceipt({orderId: 'ord_1', proofHash: computeProofHash(jobLog
   string, for example `if (charge.status === 'recorded')`.
 - `emitSubscription` starts the subscription of a `recurring` line and refuses
   any other line with `ap2_charge_invalid`. The subscription outlives the close
-  of its checkout. `cancelSubscription({checkoutId, productId, …})` stops
+  of its checkout. `cancelSubscription({checkoutId, lineItemId, …})` stops
   it, also after the close. The session lists each subscription as
-  `{product_id, status, paid_through?}`.
+  `{line_item_id, status, paid_through?}`.
 - `closeCheckout` (or `payment.withReceipt`) takes an `orderId` and no amount,
   signs the order confirmation, and closes the session. `cancelCheckout` cancels
   a checkout that has no order.
@@ -225,14 +324,17 @@ return payment.withReceipt({orderId: 'ord_1', proofHash: computeProofHash(jobLog
   envelope, to a separate telemetry export endpoint with its own secret:
   call `lane.webhooks.handleOtlpLogs` from that route. Lane does not send
   these events yet.
-- `lane.fromContext(extra).cart(cartId).add({productId, price, …})` builds a
-  cart across tools and answers the `Cart` with its totals. A product has one
+- `lane.fromContext(extra).cart(cartId).add({item | productId | id, price, …})`
+  builds a cart across tools and answers the `Cart` with its totals, and
+  `cart(cartId).status()` answers `{cartId, status, cart, checkout}` where
+  `status` is `'open'` before freeze or the freezing checkout's state
+  (`'awaiting_approval' | 'authorized' | 'closed' | 'cancelled'`). A line item id has one
   line: a second add merges only at the same price type, terms and unit price,
   and any other second line is refused with `ap2_cart_lines_conflict`. A
   partial `remove` that leaves part of a cent is refused the same way. Each
   cart write appends at the head sequence that it read, so two instances never
   both store conflicting lines. `requirePayment({cartId})` signs it and freezes it; a later change is
-  refused with `ap2_cart_frozen`. A call with `price` or `products` freezes its
+  refused with `ap2_cart_frozen`. A call with `price`, `lineItems`, or `budgetCents` freezes its
   cart id the same way. A cart takes its lines from the session cart or from the
   call, never both (`ap2_cart_lines_conflict`). The store keeps the cart id on
   the checkout as `checkout.cartId`.
@@ -333,7 +435,7 @@ that is not https; a signature of the wrong length rejects with
 
 ```ts
 const lane = createLanePayments({
-  apiKey,
+  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
   resource: new URL('https://shop.example/mcp'),
   signer: {
     kid: 'shop-sig-2026',
@@ -364,11 +466,11 @@ The record holds `merchant`, `products`, `identities`,
 your own reference to a `signer` hook that you pass. An operation refuses
 a record that `createLanePayments` did not return.
 
-`createLanePayments` refuses a config without `apiKey`, `signingKeys`
-together with `signer`, `signingJwksUri` without `signingKeys`, also when
-`merchant` carries it, and a `provider` whose role, protocol, auth
-scheme, API version, version header or base URL it cannot use, with a
-`TypeError` that names the field. A conflicting top-level `resource`,
+`createLanePayments` refuses missing or mismatched `auth` for the provider's
+auth scheme, `signingKeys` together with `signer`, `signingJwksUri` without
+`signingKeys`, also when `merchant` carries it, and a `provider` whose role,
+protocol, auth scheme, API version, version header or base URL it cannot use,
+with a `TypeError` that names the field. A conflicting top-level `resource`,
 `merchantId`, or `signingJwksUri` throws `RangeError`; set each field once.
 
 The SDK calls only the `mcp_payments.processor.v1` services of the processor.
@@ -418,7 +520,7 @@ defines the wire between a merchant and a payment processor, in four packages:
 
 | Package | Holds |
 |---|---|
-| `mcp_payments.processor.v1` | 13 focused microservices grouped into three domain `.proto` files (50 unary RPCs total): `merchant.proto` defines 8 merchant-facing services (`CartService`, `CatalogService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` — 33 RPCs called by `@getonlane/mcp-payments`); `payment_processor.proto` defines 4 mandate-only processor services (`ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` — 14 RPCs with zero catalog, cart, or CRM state and an isolated PCI vault boundary); and `wallet.proto` defines `WalletService` (3 RPCs for buyer checkout approval and mandate acceptance) |
+| `mcp_payments.processor.v1` | 13 focused microservices grouped into three domain `.proto` files (52 unary RPCs total): `merchant.proto` defines 8 merchant-facing services (`CartService`, `CatalogService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` — 34 RPCs called by `@getonlane/mcp-payments`); `payment_processor.proto` defines 4 mandate-only processor services (`ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` — 15 RPCs with zero catalog, cart, or CRM state and an isolated PCI vault boundary); and `wallet.proto` defines `WalletService` (3 RPCs for buyer checkout approval and mandate acceptance) |
 | `mcp_payments.common.v1` | the messages that more than one package shares: the refusal, the caller and the actor, the cart line and its prices, the saved card, the mandate envelopes of client signing, and the buyer fields |
 | `mcp_payments.webhook.v1` | `WebhookEvent`, the body of each webhook event |
 | `mcp_payments.registry.v1` | `Provider` and `ProviderRegistry`, the config of a provider (section 8) |
@@ -456,7 +558,9 @@ pnpm proto:breaking  # buf breaking (FILE) against proto/ on origin/main
 
 ## 8. Supported interfaces
 
-A provider needs no row in this table and no release of this package. A
+See the **[Wallet & Payment Processor Registry (`PROVIDERS.md`)](./PROVIDERS.md)** for the complete list of built-in, reference, and community-listed payment processors and buyer wallets, their endpoints, JWKS URLs, auth schemes, and the pull request checklist for adding a new provider.
+
+A provider needs no row in [`PROVIDERS.md`](./PROVIDERS.md) and no release of this package. A
 merchant passes the entry of any processor, and of any wallet, at run time.
 An entry is a `Provider` of `mcp_payments.registry.v1` in protobuf JSON, which
 the provider publishes. `defineProvider` reads it, refuses an unknown field or
@@ -471,7 +575,7 @@ import acmeWallet from './acme-wallet.provider.json' with {type: 'json'};
 export const lane = createLanePayments({
   provider: defineProvider(acmePay),
   wallets: [defineProvider(acmeWallet)],
-  apiKey: process.env.ACME_PAY_API_KEY!,
+  auth: {type: 'bearer_api_key', apiKey: process.env.ACME_PAY_API_KEY!},
   resource: new URL('https://shop.example/mcp'),
 });
 ```
@@ -521,22 +625,14 @@ const localProcessor = defineProvider({
 export const lane = createLanePayments({
   provider: localProcessor,
   wallets: [LANE_WALLET],
-  apiKey: process.env.LANE_API_KEY!,
+  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
   resource: new URL('https://shop.example/mcp'),
 });
 ```
 
-The table lists the entries that the SDK has built in, `LANE_PROCESSOR` and
-`LANE_WALLET` from `src/providers.json`, and the reference entries of the
-private server package. `channelFor(provider, {apiKey})` opens the channel
-that a processor entry describes.
-
-| Role | Provider id | Interface | Protocol | Authentication | Status | Maintainer |
-|---|---|---|---|---|---|---|
-| processor | `lane` | `mcp_payments.processor.v1`: `CartService`, `CatalogService` | Connect | bearer API key | built in; hosted catalog and session-cart RPCs work today while checkout, billing, identity, payment method, dispute, and signing RPCs answer `unimplemented` until settlement is wired | Lane |
-| wallet | `lane` | issues the payment mandates that `WalletService` of `mcp_payments.processor.v1` accepts; approval tool `lane_wallet.approve_checkout` | Connect | bearer API key | built in; not yet served: no deployed processor serves `WalletService` | Lane |
-| processor | `reference` | `mcp_payments.processor.v1`: all 13 services (`MERCHANT_SERVICES`, `PAYMENT_PROCESSOR_SERVICES`, `WALLET_SERVICES`) | Connect | bearer API key | reference implementation for tests (`referenceProcessor` in the private server package); it passes every conformance check | Lane |
-| wallet | `reference` | approval tool `reference_wallet.approve_checkout` | Connect | bearer API key | reference wallet of `referenceProcessor`, for tests; a paid flow runs through it with `createLanePayments({provider, wallets})` | Lane |
+See [`PROVIDERS.md`](./PROVIDERS.md) for the full wallet and payment processor
+registry (including `LANE_PROCESSOR`, `LANE_WALLET` from `src/providers.json`,
+example processors, and reference test entries).
 
 To build a custom payment processor (with zero catalog, cart, or CRM state):
 
@@ -597,8 +693,10 @@ To build a custom payment processor (with zero catalog, cart, or CRM state):
    });
    if (!report.ok) throw new Error(JSON.stringify(report.checks, null, 2));
    ```
-4. For a built-in row, open a pull request that adds the entry and the row
-   of this table, with the conformance report.
+4. To list your wallet or payment processor in the registry, open a pull request
+   adding your row to [`PROVIDERS.md`](./PROVIDERS.md) (and, for a built-in SDK
+   entry, to `packages/mcp-payments/src/providers.json`), with the conformance
+   report.
 
 ## Package exports
 

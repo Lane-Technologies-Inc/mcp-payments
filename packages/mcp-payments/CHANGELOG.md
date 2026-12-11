@@ -2,6 +2,16 @@
 
 All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- add cart status helper and automatic shared cart resolution
+- add lane.tool for composable cart staging and post-authorization billing alongside lane.paidTool
+- add onboarding package download step and hoist public repo README and examples
+- authenticate resources by org API key without server claiming
+- budget-only checkouts, hold-free merchant API, and variable pricing re-holds
+
 ## [Unreleased]
 
 ### Breaking

@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments-proto",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Protobuf definitions and generated Protobuf-ES v2 serialization schemas and Connect service descriptors for the open MCP Payments protocol.",
   "license": "MIT",
@@ -72,8 +72,9 @@
     "proto:generate": "buf generate",
     "proto:check": "node ../../.github/scripts/proto-check.mjs",
     "proto:breaking": "node ../../.github/scripts/proto-breaking.mjs",
-    "prepack": "node --run build:dist",
-    "prepublishOnly": "node --run build:dist"
+    "prepack": "node -e \"const fs=require('node:fs');for(const f of ['README.md','LICENSE'])try{fs.copyFileSync('../../'+f,f)}catch{}\" && node --run build:dist",
+    "prepublishOnly": "node --run build:dist",
+    "postpack": "node -e \"const fs=require('node:fs');for(const f of ['README.md','LICENSE'])fs.rmSync(f,{force:true})\""
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0"

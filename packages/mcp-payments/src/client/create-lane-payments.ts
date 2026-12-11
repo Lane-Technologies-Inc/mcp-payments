@@ -17,8 +17,9 @@ import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../tran
 import {answered, bindActor, ToolContracts, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
 import {capabilityOf, registerTools, type Ap2Capability} from './discovery.js';
-import {merchantConfigFrom, type LanePaymentsConfig, type MerchantConfig} from './merchant.js';
+import {merchantConfigFrom, type LanePaymentsConfig, type MerchantConfig, type ResolveCart} from './merchant.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
+import {tool, type ToolDefinition, type ToolHandler} from './tool.js';
 import {webhooksThrough, type LaneWebhooks} from './webhooks.js';
 
 /**
@@ -40,7 +41,12 @@ export type LaneMembers = {
   readonly webhooks: LaneWebhooks;
 };
 
-let open: <Ctx>(members: LaneMembers, client: LaneClient, resolveCaller: ResolveCaller<Ctx> | undefined) => LanePayments<Ctx>;
+let open: <Ctx>(
+  members: LaneMembers,
+  client: LaneClient,
+  resolveCaller: ResolveCaller<Ctx> | undefined,
+  resolveCart: ResolveCart<Ctx> | undefined,
+) => LanePayments<Ctx>;
 
 const WithMembers = class {} as new () => LaneMembers;
 
@@ -52,16 +58,23 @@ const WithMembers = class {} as new () => LaneMembers;
 export class LanePayments<Ctx = unknown> extends WithMembers {
   #client!: LaneClient;
   #resolveCaller?: ResolveCaller<Ctx>;
+  #resolveCart?: ResolveCart<Ctx>;
 
   private constructor() {
     super();
   }
 
   static {
-    open = <C>(members: LaneMembers, client: LaneClient, resolveCaller: ResolveCaller<C> | undefined) => {
+    open = <C>(
+      members: LaneMembers,
+      client: LaneClient,
+      resolveCaller: ResolveCaller<C> | undefined,
+      resolveCart: ResolveCart<C> | undefined,
+    ) => {
       const lane = Object.assign(new LanePayments<C>(), members);
       lane.#client = client;
       lane.#resolveCaller = resolveCaller;
+      lane.#resolveCart = resolveCart;
       return lane;
     };
   }
@@ -121,7 +134,21 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
     registerTools(this.#client, [
       {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
     ]);
-    return paidTool((extra: Ctx) => this.fromContext(extra), definition, handler);
+    return paidTool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveCart);
+  }
+
+  /**
+   * Wraps a non-payment MCP tool and registers its contract hash. Unlike `paidTool`, it never calls `openCheckout` or
+   * freezes a cart: the handler can stage products onto a shared `SessionCart` via `ctx.emitProduct`, inspect cart
+   * status via `ctx.cartStatus`, emit billing events against an already-authorized checkout via `ctx.charge` /
+   * `ctx.emitCharges`, update pricing, or close/cancel a checkout.
+   */
+  tool<Args>(definition: ToolDefinition<Args, Ctx>, handler: ToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
+    const {name, description, inputSchema, annotations} = definition;
+    registerTools(this.#client, [
+      {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
+    ]);
+    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveCart);
   }
 
   /**
@@ -139,8 +166,13 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
 }
 
 /** Answers a `LanePayments` with `members` over the internals `client`. `createLanePayments` calls it. */
-export function lanePayments<Ctx>(members: LaneMembers, client: LaneClient, resolveCaller?: ResolveCaller<Ctx>): LanePayments<Ctx> {
-  return open(members, client, resolveCaller);
+export function lanePayments<Ctx>(
+  members: LaneMembers,
+  client: LaneClient,
+  resolveCaller?: ResolveCaller<Ctx>,
+  resolveCart?: ResolveCart<Ctx>,
+): LanePayments<Ctx> {
+  return open(members, client, resolveCaller, resolveCart);
 }
 
 /** `lane.paymentMethods`: the cards on file by customer id, one service call each. */
@@ -209,7 +241,7 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
-  const {auth, merchant, merchantId, lane, signingJwksUri, resource, signingKeys, signer, resolveCaller, fetchImpl, paymentMethods, savePaymentMethod, webhooks} =
+  const {auth, merchant, merchantId, lane, signingJwksUri, resource, signingKeys, signer, resolveCaller, resolveCart, fetchImpl, paymentMethods, savePaymentMethod, webhooks} =
     config;
   const provider = config.provider ?? LANE_PROCESSOR;
   const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource});
@@ -250,5 +282,6 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       ...(mode === 'self_managed' ? {clientSigning: true} : {}),
     },
     resolveCaller,
+    resolveCart,
   );
 }

@@ -131,17 +131,18 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
     types: [
       'AP2MandateBaseInit', 'Ap2Capability', 'AuthorizationSummary', 'BuyerHistoryResult', 'BuyerIdentity',
       'BuyerInfo', 'CallerClient', 'CallerIdentity', 'CancelCheckoutResult', 'CancelSubscriptionResult', 'Cart',
-      'CartMandate', 'CatalogSyncResult', 'ChargeReceipt', 'ChargeUsage',
+      'CartMandate', 'CartSelector', 'CartStatus', 'CartStatusState', 'CatalogSyncResult', 'ChargeReceipt', 'ChargeUsage',
       'ChargeUsageInput', 'Checkout', 'CheckoutPricingUpdatedResult', 'CloseCheckoutResult', 'DeliveryAttestationMandate',
       'DiscountProductInput', 'EmitChargeOptions', 'EmitChargeResult', 'EmitSubscriptionResult', 'Instant',
       'JsonExtensions', 'JsonValue', 'LaneCryptoKey', 'LaneIdentities', 'LaneIntegrationConfig', 'LaneKeyPair', 'LanePayments',
       'LanePaymentsConfig', 'LaneProducts', 'LineItem', 'LineItemInput', 'LineItemPrice',
       'MandateExtensionDefinition', 'MandateGraph', 'McpToolResult', 'MerchantClient', 'MerchantConfig',
       'OpenPaymentMandate', 'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout', 'PaidToolCall',
-      'PaidToolDefinition', 'PaidToolHandler', 'PaidToolPricingOptions', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
+      'PaidToolCloseOptions', 'PaidToolDefinition', 'PaidToolHandler', 'PaidToolPricingOptions', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
       'PersistedMandateRecord', 'Product', 'ProductInput', 'ProofEvidence', 'Provider',
-      'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'SavedCard', 'ServiceAuthConfig',
-      'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'UpdateCheckoutPricingOptions',
+      'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'ResolveCart', 'SavedCard', 'ServiceAuthConfig',
+      'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'ToolCall', 'ToolChargeOptions',
+      'ToolDefinition', 'ToolHandler', 'ToolProductInput', 'UpdateCheckoutPricingOptions',
       'UpdateCheckoutPricingResult', 'UpdateCheckoutReceiptResult', 'VariablePriceAdjustment',
       'VariableUnitRate', 'VerifiedMandateRecord', 'VerifiedWebhook', 'WebhookAnswer', 'WebhookEvent',
       'WebhooksConfig',
@@ -181,11 +182,12 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   ],
   LaneIntegrationConfig: ['clientId'],
   LanePaymentsConfig: [
-    'auth', 'fetchImpl', 'lane', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveCaller', 'resource', 'savePaymentMethod',
+    'auth', 'fetchImpl', 'lane', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveCaller', 'resolveCart', 'resource', 'savePaymentMethod',
     'signer', 'signingJwksUri', 'signingKeys', 'wallets', 'webhooks',
   ],
   LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'price', 'productId', 'quantity', 'title', 'version'],
   MerchantConfig: ['hasResource', 'merchantId', 'resolveResource', 'resource', 'resources', 'signingJwksUri'],
+  PaidToolCloseOptions: ['content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
   PaidToolPricingOptions: [
     'budgetCents', 'estimatedUnits', 'forceApproval', 'idempotencyKey', 'lineItemId', 'lineItems',
     'predictedBudgetCents', 'quoteCents', 'reason',
@@ -205,6 +207,11 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'now', 'openDispute', 'provider', 'refusedAuth', 'resource', 'services', 'signingKeys', 'walletKey',
   ],
   SignerConfig: ['alg', 'kid', 'sign', 'signingJwksUri'],
+  ToolChargeOptions: ['cartId', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'reason', 'usage'],
+  ToolProductInput: [
+    'cartId', 'description', 'extensions', 'fulfillment', 'id', 'idempotencyKey', 'item', 'price', 'productId',
+    'quantity', 'reason', 'title', 'tool', 'version',
+  ],
   UpdateCheckoutPricingOptions: [
     'budgetCents', 'checkoutId', 'forceApproval', 'idempotencyKey', 'lineItems', 'predictedBudgetCents', 'reason',
   ],
@@ -380,6 +387,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       'products',
       'registerTools',
       'signMandate',
+      'tool',
       'webhooks',
     ]);
     const config = exportedSymbols(barrels.find((b) => b.subpath === '.')!.file).find((s) => s.name === 'LanePaymentsConfig')!;

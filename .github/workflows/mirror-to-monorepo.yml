@@ -104,8 +104,10 @@ jobs:
             --include=packages/mcp-payments-proto \
             --include=examples \
             --include=templates \
+            --include=PROVIDERS.md \
             --remap=examples/=packages/mcp-payments/examples/ \
             --remap=templates/=packages/mcp-payments/templates/ \
+            --remap=PROVIDERS.md=packages/mcp-payments/PROVIDERS.md \
             --public-repo-slug="$PUBLIC_REPO" \
             --branch="$BRANCH" \
             --patch-out=/tmp/mirror-patches \

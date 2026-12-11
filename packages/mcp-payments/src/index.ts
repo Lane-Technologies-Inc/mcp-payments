@@ -9,6 +9,7 @@ export {createLanePayments, type LanePayments} from './client/create-lane-paymen
 export {
   type LanePaymentsConfig,
   type MerchantConfig,
+  type ResolveCart,
 } from './client/merchant.js';
 export {
   type CallerClient,
@@ -24,12 +25,25 @@ export {
 export {
   PaymentNotAdmitted,
   type PaidToolCall,
+  type PaidToolCloseOptions,
   type PaidToolDefinition,
   type PaidToolHandler,
   type PaidToolPricingOptions,
 } from './client/paid-tool.js';
+export {
+  type ToolCall,
+  type ToolChargeOptions,
+  type ToolDefinition,
+  type ToolHandler,
+  type ToolProductInput,
+} from './client/tool.js';
 export {type PaidCheckout, type RequirePaymentResult} from './client/require-payment.js';
-export {type SessionCart} from './client/session-cart.js';
+export {
+  type CartSelector,
+  type CartStatus,
+  type CartStatusState,
+  type SessionCart,
+} from './client/session-cart.js';
 export {
   type CancelCheckoutResult,
   type CloseCheckoutResult,

@@ -41,8 +41,13 @@ const HYGIENE_SKIP_FILES = new Set([
   'packages/mcp-payments/.github/scripts/mirror-sync.test.ts',
   'packages/mcp-payments/src/lib/stage-public.test.ts',
 ]);
-const ROOT_COPIED_DOCS = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'LICENSE', '.gitignore'];
-const ROOT_ONLY_PRIMARY_FILES = ['CLAUDE.md', '.gitignore', 'tsconfig.examples.json'];
+const ROOT_COPIED_DOCS = ['README.md', 'PROVIDERS.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'LICENSE', '.gitignore'];
+const ROOT_ONLY_PRIMARY_FILES = ['PROVIDERS.md', 'CLAUDE.md', '.gitignore', 'tsconfig.examples.json'];
+const ROOT_ONLY_PACKAGE_FILES = ['README.md', 'LICENSE'];
+const STAGE_PREPACK_CMD =
+  'node -e "const fs=require(\'node:fs\');for(const f of [\'README.md\',\'LICENSE\'])try{fs.copyFileSync(\'../../\'+f,f)}catch{}" && node --run build:dist';
+const STAGE_POSTPACK_CMD =
+  'node -e "const fs=require(\'node:fs\');for(const f of [\'README.md\',\'LICENSE\'])fs.rmSync(f,{force:true})"';
 const HOISTED_PRIMARY_DIRS = ['examples', 'templates'];
 const WORKSPACE_TSCONFIG_EXAMPLES = {
   extends: './packages/mcp-payments/tsconfig.json',
@@ -333,6 +338,10 @@ function rewriteHoistedWorkspaceFiles(absOut, cleanPrimary) {
       if (pkg.scripts['typecheck:examples']) pkg.scripts['typecheck:examples'] = 'tsc -p ../../tsconfig.examples.json --noEmit';
       if (pkg.scripts['version:bump']) pkg.scripts['version:bump'] = 'node ../../.github/scripts/bump-version.mjs';
       if (pkg.scripts['deprecate:legacy']) pkg.scripts['deprecate:legacy'] = 'node ../../.github/scripts/deprecate-legacy.mjs';
+      if (pkg.scripts.prepack) {
+        pkg.scripts.prepack = STAGE_PREPACK_CMD;
+        pkg.scripts.postpack = STAGE_POSTPACK_CMD;
+      }
       writeFileSync(primaryPkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
     }
   }
@@ -344,6 +353,10 @@ function rewriteHoistedWorkspaceFiles(absOut, cleanPrimary) {
     if (pkg.scripts && typeof pkg.scripts === 'object') {
       if (pkg.scripts['proto:check']) pkg.scripts['proto:check'] = 'node ../../.github/scripts/proto-check.mjs';
       if (pkg.scripts['proto:breaking']) pkg.scripts['proto:breaking'] = 'node ../../.github/scripts/proto-breaking.mjs';
+      if (pkg.scripts.prepack) {
+        pkg.scripts.prepack = STAGE_PREPACK_CMD;
+        pkg.scripts.postpack = STAGE_POSTPACK_CMD;
+      }
       writeFileSync(protoPkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
     }
   }
@@ -429,6 +442,13 @@ export function stageWorkspaceFromMonorepo({
 
   for (const rootOnlyFile of ROOT_ONLY_PRIMARY_FILES) {
     rmSync(join(primaryDir, rootOnlyFile), {force: true});
+  }
+
+  for (const pkgSubdir of cleanPackages) {
+    const pkgDir = join(absOut, pkgSubdir);
+    for (const pkgDoc of ROOT_ONLY_PACKAGE_FILES) {
+      rmSync(join(pkgDir, pkgDoc), {force: true});
+    }
   }
 
   rewriteHoistedWorkspaceFiles(absOut, cleanPrimary);

@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Zero-adapter AP2 payment-delivery, Managed KMS (apiKey) + optional self-managed signing, declarative flat Product Catalog library for any MCP server.",
   "license": "MIT",
@@ -56,7 +56,8 @@
     "version:bump": "node ../../.github/scripts/bump-version.mjs",
     "deprecate:legacy": "node ../../.github/scripts/deprecate-legacy.mjs",
     "prepublishOnly": "node --run build:dist",
-    "prepack": "node --run build:dist"
+    "prepack": "node -e \"const fs=require('node:fs');for(const f of ['README.md','LICENSE'])try{fs.copyFileSync('../../'+f,f)}catch{}\" && node --run build:dist",
+    "postpack": "node -e \"const fs=require('node:fs');for(const f of ['README.md','LICENSE'])fs.rmSync(f,{force:true})\""
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
