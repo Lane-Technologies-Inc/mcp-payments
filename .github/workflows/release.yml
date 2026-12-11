@@ -248,6 +248,10 @@ jobs:
           publish_one() {
             local tarball="$1"
             local pkg="$2"
+            if [ ! -f "$tarball" ]; then
+              echo "::error::Missing release tarball: ${tarball}"
+              exit 1
+            fi
             if [ -n "$NPMRC" ]; then
               NPM_CONFIG_USERCONFIG="$NPMRC" npm publish "$tarball" "${PUBLISH_ARGS[@]}"
             else
@@ -259,11 +263,11 @@ jobs:
           }
 
           if [ "$PUBLISH_PROTO_NPM" = "true" ]; then
-            publish_one "release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz" "@getonlane/mcp-payments-proto@${PROTO_VERSION}"
+            publish_one "$PWD/release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz" "@getonlane/mcp-payments-proto@${PROTO_VERSION}"
           fi
 
           if [ "$PUBLISH_NPM" = "true" ]; then
-            publish_one "release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz" "@getonlane/mcp-payments@${SDK_VERSION}"
+            publish_one "$PWD/release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz" "@getonlane/mcp-payments@${SDK_VERSION}"
           fi
 
   github-release:
