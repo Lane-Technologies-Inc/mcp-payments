@@ -42,7 +42,7 @@ jobs:
             ARGS+=("--range=${VERSION_RANGE}")
           fi
           if [ "${DRY_RUN}" = "true" ]; then
-            node packages/mcp-payments/.github/scripts/deprecate-legacy.mjs "${ARGS[@]}"
+            node .github/scripts/deprecate-legacy.mjs "${ARGS[@]}"
             exit 0
           fi
 
@@ -52,7 +52,7 @@ jobs:
             trap 'rm -f "$NPMRC"' EXIT
             chmod 600 "$NPMRC"
             printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$NPMRC"
-            NPM_CONFIG_USERCONFIG="$NPMRC" node packages/mcp-payments/.github/scripts/deprecate-legacy.mjs --execute "${ARGS[@]}"
+            NPM_CONFIG_USERCONFIG="$NPMRC" node .github/scripts/deprecate-legacy.mjs --execute "${ARGS[@]}"
           else
             echo "::error::NPM_TOKEN is required to run npm deprecate on @getonlane/mcp-auth."
             exit 1

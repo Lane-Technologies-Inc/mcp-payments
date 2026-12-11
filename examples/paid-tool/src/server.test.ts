@@ -3,13 +3,13 @@ import {create} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
 import {Client, StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {FixedPrice, computeProofHash, exportPublicJwks, generateLaneKeyPair, type CallerIdentity, type LaneKeyPair, type ProofEvidence} from '@getonlane/mcp-payments';
-import {HandoffStatus, PaymentReceiptStatusValue} from '../../../src/definitions.js';
-import {verifyCartMandateJws} from '../../../src/mandates/cart-mandate.js';
-import {verifyDeliveryAttestationJws, verifyOrderConfirmationJws} from '../../../src/mandates/receipts.js';
-import {CartMandate, computeCartHash, decodeCartMandateJws} from '../../../src/mandates/cart-mandate.js';
-import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../../../src/mandates/receipts.js';
-import {openPaymentMandateFromClaims} from '../../../src/mandates/open-payment-mandate.js';
-import {signPaymentReceiptJws, signSdJwtMandate} from '../../../fixtures/sd-jwt.fixture.js';
+import {HandoffStatus, PaymentReceiptStatusValue} from '../../../packages/mcp-payments/src/definitions.js';
+import {verifyCartMandateJws} from '../../../packages/mcp-payments/src/mandates/cart-mandate.js';
+import {verifyDeliveryAttestationJws, verifyOrderConfirmationJws} from '../../../packages/mcp-payments/src/mandates/receipts.js';
+import {CartMandate, computeCartHash, decodeCartMandateJws} from '../../../packages/mcp-payments/src/mandates/cart-mandate.js';
+import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../../../packages/mcp-payments/src/mandates/receipts.js';
+import {openPaymentMandateFromClaims} from '../../../packages/mcp-payments/src/mandates/open-payment-mandate.js';
+import {signPaymentReceiptJws, signSdJwtMandate} from '../../../packages/mcp-payments/fixtures/sd-jwt.fixture.js';
 import {
   BillingService,
   CheckoutService,
@@ -21,12 +21,12 @@ import {
   type RequirePaymentRequest,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {SigningRequiredSchema, type SignedMandate as ProtoSignedMandate} from '@getonlane/mcp-payments-proto/common/v1';
-import {Checkout, type CheckoutSession} from '../../../src/checkout/checkout.js';
-import {authorizedFields, requiredFields} from '../../../src/checkout/handoff.js';
-import {BasePrice, lineItemFromWire} from '../../../src/catalog/prices.js';
-import {definitionOf} from '../../../src/catalog/products.js';
-import {instantFromUnixSeconds} from '../../../src/lib/instant.js';
-import {stableJson} from '../../../src/lib/json.js';
+import {Checkout, type CheckoutSession} from '../../../packages/mcp-payments/src/checkout/checkout.js';
+import {authorizedFields, requiredFields} from '../../../packages/mcp-payments/src/checkout/handoff.js';
+import {BasePrice, lineItemFromWire} from '../../../packages/mcp-payments/src/catalog/prices.js';
+import {definitionOf} from '../../../packages/mcp-payments/src/catalog/products.js';
+import {instantFromUnixSeconds} from '../../../packages/mcp-payments/src/lib/instant.js';
+import {stableJson} from '../../../packages/mcp-payments/src/lib/json.js';
 import {
   CheckoutSessionStatus,
   CheckoutState,
@@ -34,8 +34,8 @@ import {
   instantToProto,
   mandateKindCodec,
   type SignableMandateKind,
-} from '../../../src/lib/proto.js';
-import {laneMock, laneProcessorRoutes, type LaneMockRegistrar, type ProcessorCall} from '../../../fixtures/lane-mock.fixture.js';
+} from '../../../packages/mcp-payments/src/lib/proto.js';
+import {laneMock, laneProcessorRoutes, type LaneMockRegistrar, type ProcessorCall} from '../../../packages/mcp-payments/fixtures/lane-mock.fixture.js';
 import {createPaidToolServer} from './server.js';
 
 const signingRequired = (checkoutId: string, mandates: readonly {kind: SignableMandateKind; jwtType: string; claims: Readonly<Record<string, unknown>>}[]) =>

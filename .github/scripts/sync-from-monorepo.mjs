@@ -42,6 +42,25 @@ const HYGIENE_SKIP_FILES = new Set([
   'packages/mcp-payments/src/lib/stage-public.test.ts',
 ]);
 const ROOT_COPIED_DOCS = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'LICENSE', '.gitignore'];
+const ROOT_ONLY_PRIMARY_FILES = ['CLAUDE.md', '.gitignore', 'tsconfig.examples.json'];
+const HOISTED_PRIMARY_DIRS = ['examples', 'templates'];
+const WORKSPACE_TSCONFIG_EXAMPLES = {
+  extends: './packages/mcp-payments/tsconfig.json',
+  compilerOptions: {
+    noEmit: false,
+    declaration: false,
+    declarationMap: false,
+    rootDir: '.',
+    outDir: '.examples-dist',
+    baseUrl: '.',
+    paths: {
+      '@getonlane/mcp-payments': ['./packages/mcp-payments/src/index.ts'],
+      '@getonlane/mcp-payments/conformance': ['./packages/mcp-payments/src/conformance.ts'],
+    },
+  },
+  include: ['examples/**/*.ts', 'templates/**/*.ts'],
+  exclude: ['**/*.test.ts'],
+};
 const WORKSPACE_ROOT_PACKAGE_JSON = {
   name: 'mcp-payments-workspace',
   private: true,
@@ -51,6 +70,7 @@ const WORKSPACE_ROOT_PACKAGE_JSON = {
     node: '>=22.14.0',
   },
   scripts: {
+    dev: 'node examples/paid-tool/run-dev.mjs',
     build:
       'pnpm --filter @getonlane/mcp-payments-proto run build:dist && pnpm --filter @getonlane/mcp-payments run build:dist',
     typecheck:
@@ -238,11 +258,97 @@ export function stageFromMonorepo({
   return {stagedDir: absOut, hygiene};
 }
 
-/**
- * Stages a multi-package pnpm workspace (`packages/mcp-payments-proto` and
- * `packages/mcp-payments`) from `sourceRepo` into `outDir`, hoisting public
- * GitHub workflows and root documentation while preserving package paths.
- */
+function readOptionalText(filePath) {
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function rewriteFileText(filePath, replacements) {
+  const original = readOptionalText(filePath);
+  if (original === null) return;
+  let next = original;
+  for (const [pattern, replacement] of replacements) {
+    next = next.replaceAll(pattern, replacement);
+  }
+  if (next !== original) {
+    writeFileSync(filePath, next, 'utf8');
+  }
+}
+
+function rewriteHoistedWorkspaceFiles(absOut, cleanPrimary) {
+  for (const dirName of HOISTED_PRIMARY_DIRS) {
+    const hoistedDir = join(absOut, dirName);
+    let files;
+    try {
+      files = walkFiles(hoistedDir);
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') continue;
+      throw err;
+    }
+    for (const rel of files) {
+      if (!rel.endsWith('.test.ts')) continue;
+      rewriteFileText(join(hoistedDir, rel), [
+        ["from '../../../src/", `from '../../../${cleanPrimary}/src/`],
+        ["from '../../../fixtures/", `from '../../../${cleanPrimary}/fixtures/`],
+      ]);
+    }
+  }
+
+  const primaryDir = join(absOut, cleanPrimary);
+  rewriteFileText(join(primaryDir, 'src/transport/auth.test.ts'), [
+    ["from '../../examples/", "from '../../../../examples/"],
+  ]);
+  rewriteFileText(join(primaryDir, 'bin/mcp-payments-conformance.test.ts'), [
+    ["from '../examples/", "from '../../../examples/"],
+  ]);
+
+  const primaryTsconfigPath = join(primaryDir, 'tsconfig.json');
+  const rawPrimaryTsconfig = readOptionalText(primaryTsconfigPath);
+  if (rawPrimaryTsconfig !== null) {
+    const tsconfig = JSON.parse(rawPrimaryTsconfig);
+    if (tsconfig.compilerOptions && typeof tsconfig.compilerOptions === 'object') {
+      tsconfig.compilerOptions.rootDir = '../..';
+    }
+    if (Array.isArray(tsconfig.include)) {
+      tsconfig.include = tsconfig.include.map((entry) => {
+        if (entry === '.github/scripts/**/*.test.ts') return '../../.github/scripts/**/*.test.ts';
+        if (entry === 'templates/**/*.test.ts') return '../../templates/**/*.test.ts';
+        return entry;
+      });
+    }
+    writeFileSync(primaryTsconfigPath, `${JSON.stringify(tsconfig, null, 2)}\n`, 'utf8');
+  }
+
+  const primaryPkgPath = join(primaryDir, 'package.json');
+  const rawPrimaryPkg = readOptionalText(primaryPkgPath);
+  if (rawPrimaryPkg !== null) {
+    const pkg = JSON.parse(rawPrimaryPkg);
+    if (pkg.scripts && typeof pkg.scripts === 'object') {
+      if (pkg.scripts.dev) pkg.scripts.dev = 'node ../../examples/paid-tool/run-dev.mjs';
+      if (pkg.scripts.typecheck) pkg.scripts.typecheck = 'tsc --noEmit && tsc -p ../../tsconfig.examples.json --noEmit';
+      if (pkg.scripts['typecheck:examples']) pkg.scripts['typecheck:examples'] = 'tsc -p ../../tsconfig.examples.json --noEmit';
+      if (pkg.scripts['version:bump']) pkg.scripts['version:bump'] = 'node ../../.github/scripts/bump-version.mjs';
+      if (pkg.scripts['deprecate:legacy']) pkg.scripts['deprecate:legacy'] = 'node ../../.github/scripts/deprecate-legacy.mjs';
+      writeFileSync(primaryPkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+    }
+  }
+
+  const protoPkgPath = join(absOut, 'packages/mcp-payments-proto/package.json');
+  const rawProtoPkg = readOptionalText(protoPkgPath);
+  if (rawProtoPkg !== null) {
+    const pkg = JSON.parse(rawProtoPkg);
+    if (pkg.scripts && typeof pkg.scripts === 'object') {
+      if (pkg.scripts['proto:check']) pkg.scripts['proto:check'] = 'node ../../.github/scripts/proto-check.mjs';
+      if (pkg.scripts['proto:breaking']) pkg.scripts['proto:breaking'] = 'node ../../.github/scripts/proto-breaking.mjs';
+      writeFileSync(protoPkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+    }
+  }
+}
+
 export function stageWorkspaceFromMonorepo({
   sourceRepo,
   packages = DEFAULT_WORKSPACE_PACKAGES,
@@ -296,6 +402,24 @@ export function stageWorkspaceFromMonorepo({
     rmSync(primaryReleaseConfig, {force: true});
   }
 
+  for (const pkgSubdir of cleanPackages) {
+    const pkgDir = join(absOut, pkgSubdir);
+    const pkgScripts = join(pkgDir, '.github/scripts');
+    if (existsSync(pkgScripts)) {
+      mkdirSync(join(absOut, '.github/scripts'), {recursive: true});
+      cpSync(pkgScripts, join(absOut, '.github/scripts'), {recursive: true});
+    }
+    rmSync(join(pkgDir, '.github'), {recursive: true, force: true});
+  }
+
+  for (const dirName of HOISTED_PRIMARY_DIRS) {
+    const srcDir = join(primaryDir, dirName);
+    if (existsSync(srcDir)) {
+      cpSync(srcDir, join(absOut, dirName), {recursive: true});
+      rmSync(srcDir, {recursive: true, force: true});
+    }
+  }
+
   for (const doc of ROOT_COPIED_DOCS) {
     const srcDoc = join(primaryDir, doc);
     if (existsSync(srcDoc)) {
@@ -303,8 +427,32 @@ export function stageWorkspaceFromMonorepo({
     }
   }
 
+  for (const rootOnlyFile of ROOT_ONLY_PRIMARY_FILES) {
+    rmSync(join(primaryDir, rootOnlyFile), {force: true});
+  }
+
+  rewriteHoistedWorkspaceFiles(absOut, cleanPrimary);
+
+  const primaryPkgPath = join(primaryDir, 'package.json');
+  const rawPrimaryPkg = readOptionalText(primaryPkgPath);
+  const primaryPkg = rawPrimaryPkg !== null ? JSON.parse(rawPrimaryPkg) : {};
+  const rootDevDependencies = {
+    ...(primaryPkg.name ? {[primaryPkg.name]: 'workspace:*'} : {}),
+    ...(primaryPkg.dependencies ?? {}),
+    ...(primaryPkg.devDependencies ?? {}),
+  };
+  const rootPackageJson = {
+    ...WORKSPACE_ROOT_PACKAGE_JSON,
+    ...(Object.keys(rootDevDependencies).length > 0 ? {devDependencies: rootDevDependencies} : {}),
+  };
+
   writeFileSync(join(absOut, 'pnpm-workspace.yaml'), WORKSPACE_YAML, 'utf8');
-  writeFileSync(join(absOut, 'package.json'), `${JSON.stringify(WORKSPACE_ROOT_PACKAGE_JSON, null, 2)}\n`, 'utf8');
+  writeFileSync(join(absOut, 'package.json'), `${JSON.stringify(rootPackageJson, null, 2)}\n`, 'utf8');
+  writeFileSync(
+    join(absOut, 'tsconfig.examples.json'),
+    `${JSON.stringify(WORKSPACE_TSCONFIG_EXAMPLES, null, 2)}\n`,
+    'utf8',
+  );
 
   const hygiene = verifyHygiene ? verifyStagedTreeHygiene(absOut) : {ok: true, findings: [], fileCount: 0};
   if (verifyHygiene && !hygiene.ok) {

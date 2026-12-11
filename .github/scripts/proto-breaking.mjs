@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import {execFileSync, spawnSync} from 'node:child_process';
-import {copyFileSync, mkdtempSync, rmSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const scriptRoot = fileURLToPath(new URL('../..', import.meta.url));
+const root = existsSync(join(scriptRoot, 'buf.yaml'))
+  ? scriptRoot
+  : join(scriptRoot, 'packages', 'mcp-payments-proto');
 const ref = process.argv.find((a) => a.startsWith('--against='))?.slice('--against='.length) ?? 'origin/main';
 const git = (args, opts = {}) => execFileSync('git', args, {cwd: root, maxBuffer: 64 * 1024 * 1024, ...opts});
 

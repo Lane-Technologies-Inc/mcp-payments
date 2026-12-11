@@ -102,6 +102,10 @@ jobs:
             --subdir= \
             --include=packages/mcp-payments \
             --include=packages/mcp-payments-proto \
+            --include=examples \
+            --include=templates \
+            --remap=examples/=packages/mcp-payments/examples/ \
+            --remap=templates/=packages/mcp-payments/templates/ \
             --public-repo-slug="$PUBLIC_REPO" \
             --branch="$BRANCH" \
             --patch-out=/tmp/mirror-patches \

@@ -1,12 +1,15 @@
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {exportJWK} from 'jose';
 import {describe, expect, it} from 'vitest';
 import {generateLaneKeyPair} from '../src/index.js';
-import {createCustomProcessor} from '../examples/custom-processor/src/server.js';
+import {createCustomProcessor} from '../../../examples/custom-processor/src/server.js';
 import {runConformanceCli} from './mcp-payments-conformance.mjs';
 
-const PROVIDER_JSON_PATH = join(__dirname, '../examples/custom-processor/provider.json');
+const LOCAL_PROVIDER_JSON_PATH = join(__dirname, '../examples/custom-processor/provider.json');
+const PROVIDER_JSON_PATH = existsSync(LOCAL_PROVIDER_JSON_PATH)
+  ? LOCAL_PROVIDER_JSON_PATH
+  : join(__dirname, '../../../examples/custom-processor/provider.json');
 
 describe('mcp-payments-conformance CLI', () => {
   it('prints usage and exits 0 for --help, lists checks for --list, and exits 1 when target is omitted', async () => {

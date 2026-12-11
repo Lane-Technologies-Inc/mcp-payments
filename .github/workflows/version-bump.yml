@@ -59,7 +59,7 @@ jobs:
           if [ "$INCLUDE_PROTO" = "true" ]; then
             ARGS+=(--include-proto)
           fi
-          REPORT=$(node packages/mcp-payments/.github/scripts/bump-version.mjs "${ARGS[@]}")
+          REPORT=$(node .github/scripts/bump-version.mjs "${ARGS[@]}")
           echo "$REPORT"
           HAS_CHANGES=$(node -e "const r = JSON.parse(process.argv[1]); console.log((r.hasChanges || r.protoHasChanges) ? 'true' : 'false');" "$REPORT")
           NEXT_VERSION=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.nextVersion);" "$REPORT")
@@ -98,14 +98,14 @@ jobs:
             packages/mcp-payments/package.json \
             packages/mcp-payments/src/definitions.ts \
             packages/mcp-payments/CHANGELOG.md \
-            packages/mcp-payments/templates \
+            templates \
             packages/mcp-payments-proto/package.json \
             CHANGELOG.md || true
           git commit -m "release: v${NEXT_VERSION}"
           git push --force-with-lease origin "$BRANCH"
 
           TITLE="release: v${NEXT_VERSION}"
-          BODY="Automated ${BUMP_LEVEL} version bump prepared by \`packages/mcp-payments/.github/scripts/bump-version.mjs\`.\n\nMerging this PR triggers \`.github/workflows/release.yml\` to publish \`@getonlane/mcp-payments-proto@${NEXT_PROTO_VERSION}\` and \`@getonlane/mcp-payments@${NEXT_VERSION}\` (npm)."
+          BODY="Automated ${BUMP_LEVEL} version bump prepared by \`.github/scripts/bump-version.mjs\`.\n\nMerging this PR triggers \`.github/workflows/release.yml\` to publish \`@getonlane/mcp-payments-proto@${NEXT_PROTO_VERSION}\` and \`@getonlane/mcp-payments@${NEXT_VERSION}\` (npm)."
           if gh pr view "$BRANCH" >/dev/null 2>&1; then
             gh pr edit "$BRANCH" --title "$TITLE" --body "$(printf '%b' "$BODY")"
           else

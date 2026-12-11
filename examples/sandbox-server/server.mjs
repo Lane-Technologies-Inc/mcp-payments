@@ -7,7 +7,7 @@ import {
   createLanePayments,
   FixedPrice,
   MerchantConfig,
-} from '../../dist/index.js';
+} from '@getonlane/mcp-payments';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 4200);

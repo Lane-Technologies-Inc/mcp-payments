@@ -4,6 +4,19 @@ AP2 payments for any MCP server. The merchant signs a cart, the buyer signs an
 open payment mandate in a wallet, the processor holds and bills within it, and
 the merchant emits billing events and closes the checkout.
 
+```bash
+npm install @getonlane/mcp-payments
+```
+
+## Repository structure
+
+| Path | Contents |
+| --- | --- |
+| [`examples/`](./examples/) | Runnable examples: [`paid-tool`](./examples/paid-tool/), [`mcp-use-paid-tool`](./examples/mcp-use-paid-tool/), [`sandbox-server`](./examples/sandbox-server/), and [`custom-processor`](./examples/custom-processor/) |
+| [`templates/`](./templates/) | Ready-to-copy starter projects: [`mcp-use-server`](./templates/mcp-use-server/) and [`multi-service-processor`](./templates/multi-service-processor/) |
+| [`packages/mcp-payments/src/`](./packages/mcp-payments/src/) | `@getonlane/mcp-payments` merchant SDK and conformance harness (`bin/`, `src/`) |
+| [`packages/mcp-payments-proto/`](./packages/mcp-payments-proto/) | `@getonlane/mcp-payments-proto` wire contract (`.proto` schemas in `proto/` and generated TypeScript stubs in `src/`) |
+
 - Every config takes one API key of a processor. The processor is any
   provider entry that you pass (section 8), Lane Pay by default, and it fixes
   the store, the issuer keys and its host. The wallets are the entries that

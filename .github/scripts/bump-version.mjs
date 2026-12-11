@@ -4,7 +4,10 @@ import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const DEFAULT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const SCRIPT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const DEFAULT_ROOT = existsSync(join(SCRIPT_ROOT, 'packages/mcp-payments/package.json'))
+  ? join(SCRIPT_ROOT, 'packages/mcp-payments')
+  : SCRIPT_ROOT;
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const CONVENTIONAL_RE = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$/;
 const IGNORED_SUBJECT_RE = /^(?:release(?:\([^)]+\))?:|sync:|Merge\b)/i;
@@ -225,7 +228,15 @@ function loadCommitFiles(repoRoot, shas) {
 
 export function collectCommits(repoRoot, pkgRelPath, sinceRef, subPaths = ['src', 'bin', 'examples', 'templates', 'package.json']) {
   const range = sinceRef ? `${sinceRef}..HEAD` : 'HEAD';
-  const pathSpecs = pkgRelPath === '.' ? subPaths : subPaths.map(p => `${pkgRelPath}/${p}`);
+  const isHoistedSdk =
+    pkgRelPath === 'packages/mcp-payments' &&
+    existsSync(join(repoRoot, 'pnpm-workspace.yaml')) &&
+    !existsSync(join(repoRoot, 'packages/mcp-payments/examples'));
+  const pathSpecs = pkgRelPath === '.' ? [...subPaths] : subPaths.map(p => `${pkgRelPath}/${p}`);
+  if (isHoistedSdk) {
+    if (subPaths.includes('examples')) pathSpecs.push('examples');
+    if (subPaths.includes('templates')) pathSpecs.push('templates');
+  }
   const existingPaths = pathSpecs.filter(p => existsSync(join(repoRoot, p)));
   if (!existingPaths.length) return [];
 
@@ -251,6 +262,7 @@ export function collectCommits(repoRoot, pkgRelPath, sinceRef, subPaths = ['src'
   if (pkgRelPath === '.' || !parsed.length) return parsed;
 
   const prefix = `${pkgRelPath}/`;
+  const hoistedPrefixes = isHoistedSdk ? ['examples/', 'templates/'] : [];
   const filesBySha = loadCommitFiles(
     repoRoot,
     parsed.map(c => c.sha),
@@ -258,8 +270,12 @@ export function collectCommits(repoRoot, pkgRelPath, sinceRef, subPaths = ['src'
 
   return parsed.map(commit => {
     const allFiles = filesBySha.get(commit.sha) ?? [];
-    const pkgFiles = allFiles.filter(f => f.startsWith(prefix));
-    const runtimePkgFiles = pkgFiles.filter(f => !NON_RUNTIME_FILE_RE.test(f.slice(prefix.length)));
+    const pkgFiles = allFiles.filter(
+      f => f.startsWith(prefix) || hoistedPrefixes.some(hp => f.startsWith(hp)),
+    );
+    const runtimePkgFiles = pkgFiles.filter(
+      f => !NON_RUNTIME_FILE_RE.test(f.startsWith(prefix) ? f.slice(prefix.length) : f),
+    );
     const hasPkgScope = Boolean(commit.scope && PKG_SCOPE_RE.test(commit.scope));
     const mostlyPkg = allFiles.length > 0 && pkgFiles.length / allFiles.length >= 0.5;
     return {
@@ -280,24 +296,33 @@ function readOptionalFile(filePath) {
 }
 
 function updateTemplateVersions(pkgRoot, nextVersion, depName = NPM_PKG) {
-  const templatesDir = join(pkgRoot, 'templates');
-  let entries;
-  try {
-    entries = readdirSync(templatesDir, {withFileTypes: true});
-  } catch (err) {
-    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return;
-    throw err;
+  const candidateDirs = [join(pkgRoot, 'templates')];
+  if (existsSync(join(pkgRoot, '../../pnpm-workspace.yaml'))) {
+    candidateDirs.push(join(pkgRoot, '../../templates'));
   }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(templatesDir, entry.name);
-    const tplPkg = join(dir, 'package.json');
-    const rawPkg = readOptionalFile(tplPkg);
-    if (rawPkg !== null) {
-      const parsed = JSON.parse(rawPkg);
-      if (parsed.dependencies?.[depName]) {
-        parsed.dependencies[depName] = `^${nextVersion}`;
-        writeFileSync(tplPkg, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+  const seen = new Set();
+  for (const dirCandidate of candidateDirs) {
+    const templatesDir = resolve(dirCandidate);
+    if (seen.has(templatesDir)) continue;
+    seen.add(templatesDir);
+    let entries;
+    try {
+      entries = readdirSync(templatesDir, {withFileTypes: true});
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') continue;
+      throw err;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(templatesDir, entry.name);
+      const tplPkg = join(dir, 'package.json');
+      const rawPkg = readOptionalFile(tplPkg);
+      if (rawPkg !== null) {
+        const parsed = JSON.parse(rawPkg);
+        if (parsed.dependencies?.[depName]) {
+          parsed.dependencies[depName] = `^${nextVersion}`;
+          writeFileSync(tplPkg, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+        }
       }
     }
   }

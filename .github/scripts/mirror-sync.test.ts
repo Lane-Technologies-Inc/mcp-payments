@@ -288,15 +288,19 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
     }
   });
 
-  it('stages both packages/mcp-payments and packages/mcp-payments-proto into a 2-package workspace with root workflows', () => {
+  it('stages both packages/mcp-payments and packages/mcp-payments-proto into a 2-package workspace with root workflows, examples, templates, and scripts', () => {
     const monorepo = initTempGitRepo('lane-mono-ws-');
     const outDir = mkdtempSync(join(tmpdir(), 'lane-staged-ws-'));
     try {
-      mkdirSync(join(monorepo, 'packages/mcp-payments/src'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/src/transport'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/bin'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/src'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/src'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/.github/workflows'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/.github/scripts'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments-proto/src'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments-proto/.github/scripts'), {recursive: true});
       mkdirSync(join(monorepo, 'apps/internal'), {recursive: true});
       writeFileSync(join(monorepo, 'apps/internal/private.txt'), 'private');
       writeFileSync(
@@ -305,13 +309,48 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       );
       writeFileSync(join(monorepo, 'packages/mcp-payments/.github/release.yml'), 'changelog:\n  categories: []\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/.github/scripts/helper.mjs'), 'export const OK = true;\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments-proto/.github/scripts/proto-check.mjs'), 'export const PROTO = true;\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/examples/README.md'), '# Examples\n');
+      writeFileSync(
+        join(monorepo, 'packages/mcp-payments/examples/paid-tool/src/server.test.ts'),
+        "import {X} from '../../../src/index.js';\nimport {Y} from '../../../fixtures/f.js';\nexport {X, Y};\n",
+      );
+      writeFileSync(join(monorepo, 'packages/mcp-payments/templates/README.md'), '# Templates\n');
+      writeFileSync(
+        join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/src/server.ts'),
+        "import {createLanePayments} from '@getonlane/mcp-payments';\nexport {createLanePayments};\n",
+      );
+      writeFileSync(
+        join(monorepo, 'packages/mcp-payments/src/transport/auth.test.ts'),
+        "import {createCustomProcessor} from '../../examples/custom-processor/src/server.js';\nexport {createCustomProcessor};\n",
+      );
+      writeFileSync(
+        join(monorepo, 'packages/mcp-payments/bin/mcp-payments-conformance.test.ts'),
+        "import {createCustomProcessor} from '../examples/custom-processor/src/server.js';\nexport {createCustomProcessor};\n",
+      );
       writeFileSync(
         join(monorepo, 'packages/mcp-payments/package.json'),
         JSON.stringify(
           {
             name: '@getonlane/mcp-payments',
             version: '0.1.0',
+            scripts: {
+              dev: 'node examples/paid-tool/run-dev.mjs',
+              typecheck: 'tsc --noEmit && tsc -p tsconfig.examples.json --noEmit',
+              'version:bump': 'node .github/scripts/bump-version.mjs',
+            },
             dependencies: {'@getonlane/mcp-payments-proto': 'workspace:*'},
+          },
+          null,
+          2,
+        ),
+      );
+      writeFileSync(
+        join(monorepo, 'packages/mcp-payments/tsconfig.json'),
+        JSON.stringify(
+          {
+            compilerOptions: {rootDir: '.'},
+            include: ['src', '.github/scripts/**/*.test.ts', 'templates/**/*.test.ts'],
           },
           null,
           2,
@@ -322,10 +361,20 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
         "export const LANE_USER_AGENT = 'lane-mcp-payments/0.1.0';\n",
       );
       writeFileSync(join(monorepo, 'packages/mcp-payments/README.md'), '# SDK\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/CLAUDE.md'), '# CLAUDE\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/tsconfig.examples.json'), '{}\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/turbo.json'), '{"tasks":{}}\n');
       writeFileSync(
         join(monorepo, 'packages/mcp-payments-proto/package.json'),
-        JSON.stringify({name: '@getonlane/mcp-payments-proto', version: '0.1.0'}, null, 2),
+        JSON.stringify(
+          {
+            name: '@getonlane/mcp-payments-proto',
+            version: '0.1.0',
+            scripts: {'proto:check': 'node .github/scripts/proto-check.mjs'},
+          },
+          null,
+          2,
+        ),
       );
       writeFileSync(join(monorepo, 'packages/mcp-payments-proto/proto/sample.proto'), 'syntax = "proto3";\n');
 
@@ -341,46 +390,80 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       expect(existsSync(join(outDir, 'pnpm-workspace.yaml'))).toBe(true);
       expect(existsSync(join(outDir, 'package.json'))).toBe(true);
       expect(existsSync(join(outDir, 'README.md'))).toBe(true);
+      expect(existsSync(join(outDir, 'CLAUDE.md'))).toBe(true);
+      expect(existsSync(join(outDir, 'tsconfig.examples.json'))).toBe(true);
+      expect(existsSync(join(outDir, 'examples/README.md'))).toBe(true);
+      expect(existsSync(join(outDir, 'templates/README.md'))).toBe(true);
       expect(existsSync(join(outDir, '.github/workflows/ci.yml'))).toBe(true);
       expect(existsSync(join(outDir, '.github/release.yml'))).toBe(true);
-      expect(existsSync(join(outDir, 'packages/mcp-payments/.github/workflows'))).toBe(false);
-      expect(existsSync(join(outDir, 'packages/mcp-payments/.github/scripts/helper.mjs'))).toBe(true);
+      expect(existsSync(join(outDir, '.github/scripts/helper.mjs'))).toBe(true);
+      expect(existsSync(join(outDir, '.github/scripts/proto-check.mjs'))).toBe(true);
+      expect(existsSync(join(outDir, 'packages/mcp-payments/.github'))).toBe(false);
+      expect(existsSync(join(outDir, 'packages/mcp-payments-proto/.github'))).toBe(false);
+      expect(existsSync(join(outDir, 'packages/mcp-payments/examples'))).toBe(false);
+      expect(existsSync(join(outDir, 'packages/mcp-payments/templates'))).toBe(false);
+      expect(existsSync(join(outDir, 'packages/mcp-payments/CLAUDE.md'))).toBe(false);
+      expect(existsSync(join(outDir, 'packages/mcp-payments/tsconfig.examples.json'))).toBe(false);
       expect(existsSync(join(outDir, 'packages/mcp-payments/turbo.json'))).toBe(false);
       expect(existsSync(join(outDir, 'packages/mcp-payments-proto/package.json'))).toBe(true);
       expect(existsSync(join(outDir, 'packages/mcp-payments-proto/proto/sample.proto'))).toBe(true);
       expect(existsSync(join(outDir, 'apps/internal/private.txt'))).toBe(false);
+
+      expect(readFileSync(join(outDir, 'examples/paid-tool/src/server.test.ts'), 'utf8')).toContain(
+        "../../../packages/mcp-payments/src/index.js",
+      );
+      expect(readFileSync(join(outDir, 'packages/mcp-payments/src/transport/auth.test.ts'), 'utf8')).toContain(
+        "../../../../examples/custom-processor/src/server.js",
+      );
+      expect(readFileSync(join(outDir, 'packages/mcp-payments/bin/mcp-payments-conformance.test.ts'), 'utf8')).toContain(
+        "../../../examples/custom-processor/src/server.js",
+      );
+      const stagedSdkPkg = JSON.parse(readFileSync(join(outDir, 'packages/mcp-payments/package.json'), 'utf8'));
+      expect(stagedSdkPkg.scripts.typecheck).toBe('tsc --noEmit && tsc -p ../../tsconfig.examples.json --noEmit');
+      const stagedProtoPkg = JSON.parse(readFileSync(join(outDir, 'packages/mcp-payments-proto/package.json'), 'utf8'));
+      expect(stagedProtoPkg.scripts['proto:check']).toBe('node ../../.github/scripts/proto-check.mjs');
     } finally {
       rmSync(monorepo, {recursive: true, force: true});
       rmSync(outDir, {recursive: true, force: true});
     }
   });
 
-  it('reverse-mirrors only included workspace package paths without touching monorepo root files', () => {
+  it('reverse-mirrors included workspace package paths and remapped top-level examples/templates without touching monorepo root files', () => {
     const publicRepo = initTempGitRepo('lane-pub-ws-');
     const monorepo = initTempGitRepo('lane-mono-ws-target-');
     try {
       mkdirSync(join(publicRepo, 'packages/mcp-payments/src'), {recursive: true});
       mkdirSync(join(publicRepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
+      mkdirSync(join(publicRepo, 'examples/paid-tool'), {recursive: true});
+      mkdirSync(join(publicRepo, 'templates/mcp-use-server'), {recursive: true});
       writeFileSync(join(publicRepo, 'package.json'), '{"name":"public-root"}\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 1;\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\n');
+      writeFileSync(join(publicRepo, 'examples/paid-tool/README.md'), '# Demo\n');
+      writeFileSync(join(publicRepo, 'templates/mcp-use-server/README.md'), '# Template\n');
       git(publicRepo, ['add', '-A']);
       git(publicRepo, ['commit', '-m', 'chore: base']);
       const baseSha = git(publicRepo, ['rev-parse', 'HEAD']);
 
       mkdirSync(join(monorepo, 'packages/mcp-payments/src'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server'), {recursive: true});
       writeFileSync(join(monorepo, 'package.json'), '{"name":"monorepo-root"}\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 1;\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/README.md'), '# Demo\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/README.md'), '# Template\n');
       git(monorepo, ['add', '-A']);
       git(monorepo, ['commit', '-m', 'chore: mono base']);
 
       writeFileSync(join(publicRepo, 'package.json'), '{"name":"public-root-changed"}\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 2;\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\npackage test;\n');
+      writeFileSync(join(publicRepo, 'examples/paid-tool/README.md'), '# Demo updated\n');
+      writeFileSync(join(publicRepo, 'templates/mcp-use-server/README.md'), '# Template updated\n');
       git(publicRepo, ['add', '-A']);
-      git(publicRepo, ['commit', '-m', 'feat: update sdk and proto']);
+      git(publicRepo, ['commit', '-m', 'feat: update sdk, proto, examples, and templates']);
       const headSha = git(publicRepo, ['rev-parse', 'HEAD']);
 
       const res = mirrorCommitsToMonorepo({
@@ -388,13 +471,19 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
         monorepoDir: monorepo,
         rangeSpec: `${baseSha}..${headSha}`,
         subdir: '',
-        includePaths: ['packages/mcp-payments', 'packages/mcp-payments-proto'],
+        includePaths: ['packages/mcp-payments', 'packages/mcp-payments-proto', 'examples', 'templates'],
+        pathRemaps: [
+          ['examples/', 'packages/mcp-payments/examples/'],
+          ['templates/', 'packages/mcp-payments/templates/'],
+        ],
       });
 
       expect(res.status).toBe('applied');
       expect(readFileSync(join(monorepo, 'package.json'), 'utf8')).toBe('{"name":"monorepo-root"}\n');
       expect(readFileSync(join(monorepo, 'packages/mcp-payments/src/a.ts'), 'utf8')).toContain('A = 2');
       expect(readFileSync(join(monorepo, 'packages/mcp-payments-proto/proto/p.proto'), 'utf8')).toContain('package test');
+      expect(readFileSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/README.md'), 'utf8')).toContain('Demo updated');
+      expect(readFileSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/README.md'), 'utf8')).toContain('Template updated');
     } finally {
       rmSync(publicRepo, {recursive: true, force: true});
       rmSync(monorepo, {recursive: true, force: true});

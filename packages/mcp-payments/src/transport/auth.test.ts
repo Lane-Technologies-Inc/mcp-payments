@@ -4,7 +4,7 @@ import {API_VERSION} from '../definitions.js';
 import {createLanePayments, defineProvider, generateLaneKeyPair, LANE_PROCESSOR, type Provider, type ServiceAuthConfig} from '../index.js';
 import {runConformance} from '../conformance.js';
 import {channelFor, LaneManagedApiError, processorClients} from './connect.js';
-import {createCustomProcessor, type CustomProcessorAuthConfig} from '../../examples/custom-processor/src/server.js';
+import {createCustomProcessor, type CustomProcessorAuthConfig} from '../../../../examples/custom-processor/src/server.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const ACTOR = {type: {case: 'merchant' as const, value: {}}};

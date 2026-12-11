@@ -2,6 +2,7 @@ export const DEFAULT_MIRROR_EXCLUDES: readonly string[];
 
 export function shouldMirrorPublicCommit(commitMessage: string): boolean;
 export function stampPatchWithTrailer(patchText: string, publicRepoSlug: string, sha: string): string;
+export function remapPatchPaths(patchText: string, pathRemaps: readonly (readonly [string, string])[]): string;
 export function collectMirrorableCommits(
   publicRepoDir: string,
   rangeSpec: string,
@@ -17,6 +18,7 @@ export function mirrorCommitsToMonorepo(options: {
   publicRepoSlug?: string;
   branchName?: string;
   includePaths?: readonly string[];
+  pathRemaps?: readonly (readonly [string, string])[];
   excludes?: readonly string[];
   patchOutDir?: string;
 }): {

@@ -1,10 +1,10 @@
 import {AttributionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {SignJWT} from 'jose';
 import {describe, expect, it} from 'vitest';
-import {VariablePrice, computeProofHash, defineProvider, generateLaneKeyPair} from '../../../src/index.js';
+import {VariablePrice, computeProofHash, defineProvider, generateLaneKeyPair} from '../../../packages/mcp-payments/src/index.js';
 import {runConformance, runServiceConformance} from '@getonlane/mcp-payments/conformance';
-import {computeCartHash} from '../../../src/mandates/cart-mandate.js';
-import {channelFor, processorClients} from '../../../src/transport/connect.js';
+import {computeCartHash} from '../../../packages/mcp-payments/src/mandates/cart-mandate.js';
+import {channelFor, processorClients} from '../../../packages/mcp-payments/src/transport/connect.js';
 import {createCustomProcessor} from './server.js';
 
 const KEY = 'sk_test_custom_processor';

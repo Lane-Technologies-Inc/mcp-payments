@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {create, fromBinary, fromJson, toBinary, toJson} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
@@ -87,6 +87,10 @@ describe('@getonlane/mcp-payments-proto', () => {
   it('passes buf lint and proto:check', () => {
     const env = {...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`};
     execFileSync(join(bin, 'buf'), ['lint'], {cwd: root, env, stdio: 'pipe'});
-    execFileSync(process.execPath, [join(root, '.github/scripts/proto-check.mjs')], {cwd: root, env, stdio: 'pipe'});
+    const localProtoCheck = join(root, '.github/scripts/proto-check.mjs');
+    const protoCheck = existsSync(localProtoCheck)
+      ? localProtoCheck
+      : join(root, '../../.github/scripts/proto-check.mjs');
+    execFileSync(process.execPath, [protoCheck], {cwd: root, env, stdio: 'pipe'});
   });
 });

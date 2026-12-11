@@ -70,8 +70,8 @@
     "test": "vitest run --passWithNoTests",
     "proto:lint": "buf lint",
     "proto:generate": "buf generate",
-    "proto:check": "node .github/scripts/proto-check.mjs",
-    "proto:breaking": "node .github/scripts/proto-breaking.mjs",
+    "proto:check": "node ../../.github/scripts/proto-check.mjs",
+    "proto:breaking": "node ../../.github/scripts/proto-breaking.mjs",
     "prepack": "node --run build:dist",
     "prepublishOnly": "node --run build:dist"
   },

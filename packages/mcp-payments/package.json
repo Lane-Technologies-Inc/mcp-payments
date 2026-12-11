@@ -45,16 +45,16 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "dev": "node examples/paid-tool/run-dev.mjs",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json --noEmit",
-    "typecheck:examples": "tsc -p tsconfig.examples.json --noEmit",
+    "dev": "node ../../examples/paid-tool/run-dev.mjs",
+    "typecheck": "tsc --noEmit && tsc -p ../../tsconfig.examples.json --noEmit",
+    "typecheck:examples": "tsc -p ../../tsconfig.examples.json --noEmit",
     "build": "node --run build:dist",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "smoke": "node bin/mcp-payments-conformance.mjs --smoke",
     "build:dist": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\" && tsc -p tsconfig.build.json",
-    "version:bump": "node .github/scripts/bump-version.mjs",
-    "deprecate:legacy": "node .github/scripts/deprecate-legacy.mjs",
+    "version:bump": "node ../../.github/scripts/bump-version.mjs",
+    "deprecate:legacy": "node ../../.github/scripts/deprecate-legacy.mjs",
     "prepublishOnly": "node --run build:dist",
     "prepack": "node --run build:dist"
   },

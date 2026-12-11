@@ -1,0 +1,26 @@
+{
+  "extends": "./packages/mcp-payments/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": false,
+    "declarationMap": false,
+    "rootDir": ".",
+    "outDir": ".examples-dist",
+    "baseUrl": ".",
+    "paths": {
+      "@getonlane/mcp-payments": [
+        "./packages/mcp-payments/src/index.ts"
+      ],
+      "@getonlane/mcp-payments/conformance": [
+        "./packages/mcp-payments/src/conformance.ts"
+      ]
+    }
+  },
+  "include": [
+    "examples/**/*.ts",
+    "templates/**/*.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts"
+  ]
+}

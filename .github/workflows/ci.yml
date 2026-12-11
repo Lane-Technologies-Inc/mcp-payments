@@ -41,7 +41,7 @@ jobs:
       - name: Verify staged public hygiene gate
         run: |
           node -e "
-            import('./packages/mcp-payments/.github/scripts/sync-from-monorepo.mjs').then(({verifyStagedTreeHygiene}) => {
+            import('./.github/scripts/sync-from-monorepo.mjs').then(({verifyStagedTreeHygiene}) => {
               const res = verifyStagedTreeHygiene('.');
               if (!res.ok) {
                 console.error(res.findings.join('\n'));

@@ -7,9 +7,9 @@ import {
   ProcessorSessionService,
   WalletService,
 } from '@getonlane/mcp-payments-proto';
-import {defineProvider, generateLaneKeyPair} from '../../../src/index.js';
+import {defineProvider, generateLaneKeyPair} from '../../../packages/mcp-payments/src/index.js';
 import {runConformance, runServiceConformance} from '@getonlane/mcp-payments/conformance';
-import {channelFor, processorClients} from '../../../src/transport/connect.js';
+import {channelFor, processorClients} from '../../../packages/mcp-payments/src/transport/connect.js';
 import {createSinglePortServer} from './single-port.js';
 import {REVERSE_PROXY_ROUTES, createSplitServiceRouters} from './split-processes.js';
 

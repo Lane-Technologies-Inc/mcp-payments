@@ -5,7 +5,10 @@ import {tmpdir} from 'node:os';
 import {delimiter, join, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
+const scriptRoot = fileURLToPath(new URL('../..', import.meta.url));
+const root = existsSync(join(scriptRoot, 'buf.yaml'))
+  ? scriptRoot
+  : join(scriptRoot, 'packages', 'mcp-payments-proto');
 const bin = join(root, 'node_modules', '.bin');
 const current = join(root, 'src', 'gen');
 

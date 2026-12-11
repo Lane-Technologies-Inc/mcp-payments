@@ -57,10 +57,6 @@ export function shouldMirrorPublicCommit(commitMessage) {
   return true;
 }
 
-/**
- * Injects `Mirrored-From-Public: <slug>@<sha>` cleanly into the commit message
- * section of a `git format-patch` mbox patch (just before the `---` separator).
- */
 export function stampPatchWithTrailer(patchText, publicRepoSlug, sha) {
   const trailer = `${MIRRORED_FROM_PUBLIC_TRAILER} ${publicRepoSlug}@${sha}`;
   if (patchText.includes(trailer)) return patchText;
@@ -69,6 +65,38 @@ export function stampPatchWithTrailer(patchText, publicRepoSlug, sha) {
   const head = patchText.slice(0, sepIdx).trimEnd();
   const tail = patchText.slice(sepIdx);
   return `${head}\n\n${trailer}${tail}`;
+}
+
+export function remapPatchPaths(patchText, pathRemaps) {
+  if (!pathRemaps || pathRemaps.length === 0) return patchText;
+  const normalized = pathRemaps
+    .map(([from, to]) => [from.replace(/^\/+/, ''), to.replace(/^\/+/, '')])
+    .filter(([from]) => Boolean(from));
+  if (normalized.length === 0) return patchText;
+  const remap = (p) => {
+    for (const [from, to] of normalized) {
+      if (p === from || p.startsWith(from)) {
+        return `${to}${p.slice(from.length)}`;
+      }
+    }
+    return p;
+  };
+  return patchText
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('diff --git a/')) {
+        const m = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line);
+        if (m) return `diff --git a/${remap(m[1])} b/${remap(m[2])}`;
+      }
+      if (line.startsWith('--- a/')) return `--- a/${remap(line.slice(6))}`;
+      if (line.startsWith('+++ b/')) return `+++ b/${remap(line.slice(6))}`;
+      if (line.startsWith('rename from ')) return `rename from ${remap(line.slice(12))}`;
+      if (line.startsWith('rename to ')) return `rename to ${remap(line.slice(10))}`;
+      if (line.startsWith('copy from ')) return `copy from ${remap(line.slice(10))}`;
+      if (line.startsWith('copy to ')) return `copy to ${remap(line.slice(8))}`;
+      return line;
+    })
+    .join('\n');
 }
 
 const SAFE_RANGE_RE = /^[A-Za-z0-9._/^~:@-]+(?:\.\.\.?[A-Za-z0-9._/^~:@-]+)?$/;
@@ -96,10 +124,6 @@ export function collectMirrorableCommits(publicRepoDir, rangeSpec) {
   return {included, skipped};
 }
 
-/**
- * Generates filtered patches for every mirrorable commit in `rangeSpec` and
- * applies them into `monorepoDir` under `subdir` via `git am --3way --directory=<subdir>`.
- */
 export function mirrorCommitsToMonorepo({
   publicRepoDir,
   monorepoDir,
@@ -108,6 +132,7 @@ export function mirrorCommitsToMonorepo({
   publicRepoSlug = 'Lane-Technologies-Inc/mcp-payments',
   branchName,
   includePaths = [],
+  pathRemaps = [],
   excludes = DEFAULT_MIRROR_EXCLUDES,
   patchOutDir,
 }) {
@@ -166,7 +191,7 @@ export function mirrorCommitsToMonorepo({
         skipped.push({sha: commit.sha, subject: commit.subject, reason: 'excluded-paths-only'});
         continue;
       }
-      const stamped = stampPatchWithTrailer(rawPatch, publicRepoSlug, commit.sha);
+      const stamped = remapPatchPaths(stampPatchWithTrailer(rawPatch, publicRepoSlug, commit.sha), pathRemaps);
       const outName = `${String(i + 1).padStart(4, '0')}-${commit.sha.slice(0, 12)}.patch`;
       const outPath = join(workPatchDir, outName);
       writeFileSync(outPath, stamped, 'utf8');
@@ -237,12 +262,20 @@ function main(argv) {
   const patchOutDir = getArg('patch-out');
   const asJson = argv.includes('--json');
   const includePaths = argv.filter((a) => a.startsWith('--include=')).map((a) => a.slice('--include='.length));
+  const pathRemaps = argv
+    .filter((a) => a.startsWith('--remap='))
+    .map((a) => {
+      const pair = a.slice('--remap='.length);
+      const eq = pair.indexOf('=');
+      if (eq <= 0) throw new Error(`invalid --remap value: ${pair}`);
+      return [pair.slice(0, eq), pair.slice(eq + 1)];
+    });
   const excludesRaw = argv.filter((a) => a.startsWith('--exclude=')).map((a) => a.slice('--exclude='.length));
   const excludes = excludesRaw.length > 0 ? excludesRaw : DEFAULT_MIRROR_EXCLUDES;
 
   if (!monorepoDir || !rangeSpec) {
     console.error(
-      'Usage: node .github/scripts/mirror-to-monorepo.mjs --monorepo=<dir> --range=<before>..<after> [--public-repo=.] [--subdir=packages/mcp-payments] [--include=...] [--branch=...] [--patch-out=...] [--json]',
+      'Usage: node .github/scripts/mirror-to-monorepo.mjs --monorepo=<dir> --range=<before>..<after> [--public-repo=.] [--subdir=packages/mcp-payments] [--include=...] [--remap=from=to] [--branch=...] [--patch-out=...] [--json]',
     );
     process.exit(1);
   }
@@ -255,6 +288,7 @@ function main(argv) {
     publicRepoSlug,
     branchName,
     includePaths,
+    pathRemaps,
     excludes,
     patchOutDir,
   });

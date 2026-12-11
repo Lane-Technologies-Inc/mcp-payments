@@ -3,7 +3,7 @@
   "compilerOptions": {
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "rootDir": ".",
+    "rootDir": "../..",
     "outDir": "dist",
     "lib": [
       "ES2022",
@@ -13,15 +13,19 @@
       "node"
     ],
     "paths": {
-      "@getonlane/mcp-payments": ["./src/index.ts"],
-      "@getonlane/mcp-payments/conformance": ["./src/conformance.ts"]
+      "@getonlane/mcp-payments": [
+        "./src/index.ts"
+      ],
+      "@getonlane/mcp-payments/conformance": [
+        "./src/conformance.ts"
+      ]
     }
   },
   "include": [
     "src",
     "fixtures",
     "bin/**/*.test.ts",
-    ".github/scripts/**/*.test.ts",
-    "templates/**/*.test.ts"
+    "../../.github/scripts/**/*.test.ts",
+    "../../templates/**/*.test.ts"
   ]
 }
