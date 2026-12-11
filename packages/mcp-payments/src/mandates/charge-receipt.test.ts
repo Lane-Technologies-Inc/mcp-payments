@@ -13,7 +13,7 @@ const claims = {
   iat: nowSec,
   checkout_id: 'chk_1',
   payment_mandate_id: 'pm_1',
-  product_id: 'p1',
+  line_item_id: 'p1',
   amount_cents: 300,
   idempotency_key: 'k1',
 };
@@ -56,7 +56,7 @@ describe('ChargeReceipt', () => {
         checkout_id: 'chk_1',
         cart_hash: 'sha256:' + 'a'.repeat(64),
         tool_call: {tool_name: 'run', args_hash: 'sha256:' + 'b'.repeat(64)},
-        products: [],
+        line_items: [],
         maximum_total_cents: 300,
         currency: 'USD',
         accepted_processors: ['https://pay.example/client.json'],

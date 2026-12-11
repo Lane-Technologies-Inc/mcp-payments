@@ -18,7 +18,7 @@ import type {
   OrderLineTotalSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {discountCentsFor} from '../catalog/cart.js';
-import {addDecimalQuantities, parsePositiveDecimal, type CartMandateProduct} from '../catalog/prices.js';
+import {addDecimalQuantities, parsePositiveDecimal, type LineItem} from '../catalog/prices.js';
 import {
   ALLOWED_SIG_ALGS,
   MAX_BILLING_UNIT_LENGTH,
@@ -214,10 +214,10 @@ export async function verifyPaymentReceiptJws(
   return PaymentReceiptMandate.verifyJws(jws, verifyKey, options);
 }
 
-/** Final settled summary for one billable line of the signed cart at close. */
+/** Final settled summary for one billable line of the signed cart (or unattached budget-only charges) at close. */
 export type OrderLineTotal = {
-  /** A non-discount `product_id` from `CartMandate.products`. */
-  readonly product_id: string;
+  /** A non-discount `id` from `CartMandate.line_items`; omitted for unattached budget-only checkout charges. */
+  readonly line_item_id?: string;
   /** Gross billed amount before discounts, in integer cents (`>= 0`). */
   readonly gross_cents: number;
   /** Total negative discount cents applied to this line (`<= 0`; `0` when none). */
@@ -276,7 +276,9 @@ export function validateOrderRollup(input: {
   let sum = 0;
   for (const [i, line] of line_totals.entries()) {
     if (typeof line !== 'object' || line === null) return `line_totals[${i}] must be an object`;
-    if (typeof line.product_id !== 'string' || line.product_id.trim() === '') return `line_totals[${i}].product_id must be a non-empty string`;
+    if (line.line_item_id !== undefined && (typeof line.line_item_id !== 'string' || line.line_item_id.trim() === '')) {
+      return `line_totals[${i}].line_item_id must be a non-empty string when present`;
+    }
     if (!Number.isSafeInteger(line.gross_cents) || line.gross_cents < 0) return `line_totals[${i}].gross_cents must be a non-negative integer`;
     if (!Number.isSafeInteger(line.discount_cents) || line.discount_cents > 0) return `line_totals[${i}].discount_cents must be zero or negative`;
     if (!Number.isSafeInteger(line.amount_cents) || line.amount_cents < 0) return `line_totals[${i}].amount_cents must be a non-negative integer`;
@@ -311,23 +313,23 @@ export function validateOrderRollup(input: {
 }
 
 /**
- * Computes the canonical final settlement rollup for `products` and recorded `receipts`: one `OrderLineTotal` per
- * billable cart line (reconciling fixed lines, variable charges, discounts, and metered unit sums) plus
- * `final_total_cents` and `charges_hash`.
+ * Computes the canonical final settlement rollup for `lineItems` and recorded `receipts`: one `OrderLineTotal` per
+ * billable cart line (reconciling fixed lines, variable charges, discounts, and metered unit sums) or an unattached
+ * entry for budget-only checkout charges, plus `final_total_cents` and `charges_hash`.
  */
 export function computeOrderRollup(
-  products: readonly CartMandateProduct[],
+  lineItems: readonly LineItem[],
   receipts: readonly ChargeReceipt[],
 ): OrderSettlementRollup {
-  const byProduct = new Map<string, ChargeReceipt[]>();
+  const byLine = new Map<string | undefined, ChargeReceipt[]>();
   for (const r of receipts) {
-    const list = byProduct.get(r.product_id) ?? [];
+    const list = byLine.get(r.line_item_id) ?? [];
     list.push(r);
-    byProduct.set(r.product_id, list);
+    byLine.set(r.line_item_id, list);
   }
   const lineTotals: OrderLineTotal[] = [];
-  const accounted = new Set<string>();
-  const rollupFromReceipts = (productId: string, list: readonly ChargeReceipt[]): OrderLineTotal => {
+  const accounted = new Set<string | undefined>();
+  const rollupFromReceipts = (lineItemId: string | undefined, list: readonly ChargeReceipt[]): OrderLineTotal => {
     const amountCents = list.reduce((s, r) => s + r.amount_cents, 0);
     const discountCents = list.reduce((s, r) => s + (r.discount_cents ?? 0), 0);
     const grossCents = amountCents - discountCents;
@@ -336,7 +338,7 @@ export function computeOrderRollup(
     const sharedUnit = units && units.size === 1 ? [...units][0]! : undefined;
     const totalUnits = sharedUnit ? addDecimalQuantities(list.map((r) => r.usage!.quantity)) : undefined;
     return {
-      product_id: productId,
+      ...(lineItemId !== undefined ? {line_item_id: lineItemId} : {}),
       gross_cents: grossCents,
       discount_cents: discountCents,
       amount_cents: amountCents,
@@ -345,19 +347,19 @@ export function computeOrderRollup(
       charge_receipt_ids: list.map((r) => r.id),
     };
   };
-  for (const line of products) {
-    accounted.add(line.product_id);
+  for (const line of lineItems) {
+    accounted.add(line.id);
     if (line.price.type === 'discount') continue;
-    const list = byProduct.get(line.product_id) ?? [];
+    const list = byLine.get(line.id) ?? [];
     if (line.price.type === 'fixed') {
       if (list.length > 0) {
-        lineTotals.push(rollupFromReceipts(line.product_id, list));
+        lineTotals.push(rollupFromReceipts(line.id, list));
       } else {
         const gross = line.price.dueNowCents;
-        const discount = discountCentsFor(products, line.product_id);
+        const discount = discountCentsFor(lineItems, line.id);
         const amount = Math.max(0, gross + discount);
         lineTotals.push({
-          product_id: line.product_id,
+          line_item_id: line.id,
           gross_cents: gross,
           discount_cents: amount - gross,
           amount_cents: amount,
@@ -366,13 +368,13 @@ export function computeOrderRollup(
         });
       }
     } else if (line.price.type === 'variable') {
-      lineTotals.push(rollupFromReceipts(line.product_id, list));
+      lineTotals.push(rollupFromReceipts(line.id, list));
     } else {
       const gross = line.price.dueNowCents;
-      const discount = discountCentsFor(products, line.product_id);
+      const discount = discountCentsFor(lineItems, line.id);
       const amount = Math.max(0, gross + discount);
       lineTotals.push({
-        product_id: line.product_id,
+        line_item_id: line.id,
         gross_cents: gross,
         discount_cents: amount - gross,
         amount_cents: amount,
@@ -381,9 +383,9 @@ export function computeOrderRollup(
       });
     }
   }
-  for (const [productId, list] of byProduct) {
-    if (!accounted.has(productId)) {
-      lineTotals.push(rollupFromReceipts(productId, list));
+  for (const [lineItemId, list] of byLine) {
+    if (!accounted.has(lineItemId)) {
+      lineTotals.push(rollupFromReceipts(lineItemId, list));
     }
   }
   const final_total_cents = lineTotals.reduce((s, l) => s + l.amount_cents, 0);
@@ -393,7 +395,7 @@ export function computeOrderRollup(
 
 /** Converts an `OrderLineTotal` to the proto `OrderLineTotal` init shape. */
 export const orderLineTotalToProto = (line: OrderLineTotal): MessageInitShape<typeof OrderLineTotalSchema> => ({
-  productId: line.product_id,
+  ...(line.line_item_id !== undefined ? {lineItemId: line.line_item_id} : {}),
   grossCents: centsToProto(line.gross_cents, 'line_total.gross_cents'),
   discountCents: centsToProto(line.discount_cents, 'line_total.discount_cents'),
   amountCents: centsToProto(line.amount_cents, 'line_total.amount_cents'),
@@ -405,7 +407,7 @@ export const orderLineTotalToProto = (line: OrderLineTotal): MessageInitShape<ty
 
 /** Reads a proto `OrderLineTotal` into an `OrderLineTotal`. */
 export const orderLineTotalFromProto = (line: ProtoOrderLineTotal, field = 'line_total'): OrderLineTotal => ({
-  product_id: line.productId,
+  ...(line.lineItemId !== undefined ? {line_item_id: line.lineItemId} : {}),
   gross_cents: centsFromProto(line.grossCents, `${field}.gross_cents`),
   discount_cents: centsFromProto(line.discountCents, `${field}.discount_cents`),
   amount_cents: centsFromProto(line.amountCents, `${field}.amount_cents`),
@@ -741,9 +743,9 @@ export const CHARGE_USAGE = {
 
 /**
  * The signed claims of a charge receipt: the merchant (`iss`), the receipt id (`jti`), the time in Unix seconds
- * (`iat`), the checkout, the payment mandate the charge attaches to, the line, the amount in integer cents, the
- * idempotency key, optional structured `usage` and negative `discount_cents`, and an optional reason and the key of
- * the charge it `follows`.
+ * (`iat`), the checkout, the payment mandate the charge attaches to, the optional line item id (omitted for
+ * budget-only checkouts), the amount in integer cents, the idempotency key, optional structured `usage` and negative
+ * `discount_cents`, and an optional reason and the key of the charge it `follows`.
  */
 export type ChargeReceiptClaims = {
   iss: string;
@@ -751,7 +753,7 @@ export type ChargeReceiptClaims = {
   iat: number;
   checkout_id: string;
   payment_mandate_id: string;
-  product_id: string;
+  line_item_id?: string;
   amount_cents: number;
   idempotency_key: string;
   reason?: string;
@@ -760,13 +762,16 @@ export type ChargeReceiptClaims = {
   discount_cents?: number;
 };
 
-const TEXT = ['iss', 'jti', 'checkout_id', 'payment_mandate_id', 'product_id', 'idempotency_key'] as const;
+const TEXT = ['iss', 'jti', 'checkout_id', 'payment_mandate_id', 'idempotency_key'] as const;
 
 function chargeReceiptClaims(raw: Record<string, unknown>): ChargeReceiptClaims {
   const refuse = (what: string): never => {
     throw new TypeError(`charge receipt ${what}`);
   };
   for (const k of TEXT) if (typeof raw[k] !== 'string' || raw[k].trim() === '') refuse(`needs a non-empty string ${k}`);
+  if (raw.line_item_id !== undefined && (typeof raw.line_item_id !== 'string' || raw.line_item_id.trim() === '')) {
+    refuse('line_item_id must be a non-empty string when present');
+  }
   if (!Number.isSafeInteger(raw.iat)) refuse('needs iat in integer Unix seconds');
   if (!Number.isSafeInteger(raw.amount_cents) || (raw.amount_cents as number) < 0) refuse('needs amount_cents in integer cents of zero or more');
   for (const k of ['reason', 'follows'] as const) if (raw[k] !== undefined && typeof raw[k] !== 'string') refuse(`${k} must be a string`);
@@ -784,7 +789,7 @@ function pick(c: ChargeReceiptClaims): ChargeReceiptClaims {
     iat: c.iat,
     checkout_id: c.checkout_id,
     payment_mandate_id: c.payment_mandate_id,
-    product_id: c.product_id,
+    ...(c.line_item_id !== undefined ? {line_item_id: c.line_item_id} : {}),
     amount_cents: c.amount_cents,
     idempotency_key: c.idempotency_key,
     ...(c.reason !== undefined ? {reason: c.reason} : {}),
@@ -809,8 +814,8 @@ export class ChargeReceipt {
   readonly checkout_id: string;
   /** The `jti` of the payment mandate the charge attaches to; the processor bills under its live replacement. */
   readonly payment_mandate_id: string;
-  /** A `product_id` of a line on the frozen cart. */
-  readonly product_id: string;
+  /** An `id` of a line item on the frozen cart; omitted for budget-only checkouts without line items. */
+  declare readonly line_item_id?: string;
   readonly amount_cents: number;
   /** The merchant key the processor deduplicates the charge by. */
   readonly idempotency_key: string;
@@ -831,7 +836,7 @@ export class ChargeReceipt {
     this.iat = c.iat;
     this.checkout_id = c.checkout_id;
     this.payment_mandate_id = c.payment_mandate_id;
-    this.product_id = c.product_id;
+    if (c.line_item_id !== undefined) (this as {line_item_id?: string}).line_item_id = c.line_item_id;
     this.amount_cents = c.amount_cents;
     this.idempotency_key = c.idempotency_key;
     if (c.reason !== undefined) (this as {reason?: string}).reason = c.reason;
@@ -863,7 +868,7 @@ export class ChargeReceipt {
       checkoutId: this.checkout_id,
       paymentMandateId: this.payment_mandate_id,
       idempotencyKey: this.idempotency_key,
-      productId: this.product_id,
+      ...(this.line_item_id !== undefined ? {lineItemId: this.line_item_id} : {}),
       amountCents: BigInt(this.amount_cents),
       reason: this.reason,
       follows: this.follows,

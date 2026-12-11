@@ -11,9 +11,9 @@ const REQUIRED = {
   'mandate.expired': ['checkout_id', 'cart_id', 'cart_hash', 'expired_at'],
   'mandate.cancelled': ['checkout_id', 'cart_id', 'cart_hash', 'cancelled_by', 'cancelled_at'],
   'mandate.reauthorized': ['checkout_id', 'cart_id', 'cart_hash', 'payment_mandate_id', 'supersedes_payment_mandate_id', 'maximum_total_cents', 'currency', 'reauthorized_at'],
-  'subscription.paused': ['checkout_id', 'product_id', 'payment_mandate_id', 'paid_through', 'paused_at'],
-  'subscription.resumed': ['checkout_id', 'product_id', 'payment_mandate_id', 'paid_through', 'resumed_at'],
-  'subscription.cancelled': ['checkout_id', 'product_id', 'payment_mandate_id', 'cancelled_by', 'paid_through', 'cancelled_at'],
+  'subscription.paused': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'paused_at'],
+  'subscription.resumed': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'resumed_at'],
+  'subscription.cancelled': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'cancelled_by', 'paid_through', 'cancelled_at'],
   'telemetry.events': ['batch_id', 'window_start', 'window_end', 'events', 'dropped_count'],
 } as const;
 

@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 import {FixedPrice, LaneManagedApiError, computeProofHash, createLanePayments, generateLaneKeyPair} from '../index.js';
 import {BillingService, CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
 import {SigningRequiredSchema} from '@getonlane/mcp-payments-proto/common/v1';
-import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
+import {CartMandate} from '../mandates/cart-mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../mandates/receipts.js';
 import {stableJson} from '../lib/json.js';
 import {mandateKindCodec, type SignableMandateKind} from '../lib/proto.js';
@@ -31,23 +31,12 @@ function rehashed(claims: Record<string, unknown>): Record<string, unknown> {
   const c = new CartMandate(claims as ConstructorParameters<typeof CartMandate>[0]);
   return {
     ...claims,
-    cart_hash: computeCartHash({
-      resource: c.iss,
-      checkoutId: c.checkout_id,
-      sessionOwner: c.sub,
-      toolCall: c.tool_call,
-      products: c.products,
-      maximumTotalCents: c.maximum_total_cents,
-      ...(c.requested_buyer_fields ? {requestedBuyerFields: c.requested_buyer_fields} : {}),
-      ...(c.extensions ? {extensions: c.extensions} : {}),
-      ...(c.mandate_links ? {mandateLinks: c.mandate_links} : {}),
-      acceptedProcessors: c.accepted_processors,
-    }),
+    cart_hash: c.computedCartHash(),
   };
 }
 
 function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): Prepared {
-  const products = [{product_id: 'p_1', product_version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
+  const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
   const m = new CartMandate({
     iss: RESOURCE.href,
     sub: req.caller!.sub,
@@ -57,22 +46,23 @@ function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): 
     checkout_id: CHECKOUT,
     cart_hash: 'sha256:0',
     tool_call: {tool_name: req.tool, args_hash: req.argsHash},
-    products,
+    line_items: lineItems,
     maximum_total_cents: 500,
+    predicted_budget_cents: 500,
     currency: 'USD',
     accepted_processors: [PROCESSOR],
   });
   return {kind: 'cart', jwtType: m.jwtType, claims: rehashed(m.toJwtClaims())};
 }
 
-function receiptOf(req: {checkoutId: string; productId: string; idempotencyKey?: string; amountCents?: bigint}): Prepared {
+function receiptOf(req: {checkoutId: string; lineItemId?: string; idempotencyKey?: string; amountCents?: bigint}): Prepared {
   const m = new ChargeReceipt({
     iss: RESOURCE.href,
     jti: `rcp_${req.idempotencyKey}`,
     iat: NOW,
     checkout_id: req.checkoutId,
     payment_mandate_id: 'pm_1',
-    product_id: req.productId,
+    ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
     amount_cents: Number(req.amountCents ?? 0n),
     idempotency_key: req.idempotencyKey ?? '',
   });
@@ -162,20 +152,20 @@ type Rpc = 'requirePayment' | 'emitCharge' | 'emitChargeOnCart' | 'emitCharges' 
 
 const CALLS: Record<Rpc, (actor: ReturnType<ReturnType<typeof createLanePayments>['as']>) => Promise<unknown>> = {
   requirePayment: (a) => a.requirePayment({tool: 'buy_widget', cartId: 'cart_prep', args: {sku: 'w1'}, productId: 'p_1', price: new FixedPrice({amount_cents: 500})}),
-  emitCharge: (a) => a.emitCharge({checkoutId: CHECKOUT, productId: 'p_1', amountCents: 250, idempotencyKey: 'k_one'}),
+  emitCharge: (a) => a.emitCharge({checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 250, idempotencyKey: 'k_one'}),
   emitChargeOnCart: (a) =>
     a.emitCharge({
       cartId: 'cart_prep',
-      productId: 'p_1',
+      lineItemId: 'p_1',
       idempotencyKey: 'k_cart',
       tool: 'buy_widget',
       args: {sku: 'w1'},
-      products: [{productId: 'p_1', price: new FixedPrice({amount_cents: 500})}],
+      lineItems: [{productId: 'p_1', price: new FixedPrice({amount_cents: 500})}],
     }),
   emitCharges: (a) =>
     a.emitCharges([
-      {checkoutId: CHECKOUT, productId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
-      {checkoutId: CHECKOUT, productId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
+      {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
+      {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
     ]),
   closeCheckout: (a) => a.closeCheckout({checkoutId: CHECKOUT, orderId: 'ord_1', proofHash: PROOF}),
   updateCheckoutReceipt: (a) => a.updateCheckoutReceipt({checkoutId: CHECKOUT, proofHash: PROOF}),
@@ -194,7 +184,8 @@ const VALUE_TAMPER: Record<Rpc, [string, Tamper]> = {
       claims: rehashed({
         ...m.claims,
         maximum_total_cents: 1,
-        products: [{...(m.claims.products as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
+        predicted_budget_cents: 1,
+        line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
       }),
     })),
   ],
@@ -205,7 +196,8 @@ const VALUE_TAMPER: Record<Rpc, [string, Tamper]> = {
       claims: rehashed({
         ...m.claims,
         maximum_total_cents: 1,
-        products: [{...(m.claims.products as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
+        predicted_budget_cents: 1,
+        line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
       }),
     })),
   ],
@@ -234,7 +226,7 @@ const TAMPERS: [string, RegExp, (rpc: Rpc) => Tamper][] = [
   ],
   ['a repeated mandate kind', /repeats/, () => (a) => ({...a, mandates: [...a.mandates, a.mandates[0]!]})],
   ['a claim that the mandate does not define', /claims/, () => claim({admin: true})],
-  ['a value of the call', /products\[0\]\.price|amount_cents|order_id|proof_hash/, (rpc) => VALUE_TAMPER[rpc][1]],
+  ['a value of the call', /line_items\[0\]\.price|amount_cents|order_id|proof_hash/, (rpc) => VALUE_TAMPER[rpc][1]],
 ];
 
 const RPCS: Rpc[] = ['requirePayment', 'emitCharge', 'emitChargeOnCart', 'emitCharges', 'closeCheckout', 'updateCheckoutReceipt'];
@@ -271,7 +263,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
 
   it.each([
     ['emitCharge', claim({amount_cents: 'many'})],
-    ['requirePayment', first((m) => ({...m, claims: {...m.claims, products: [{...(m.claims.products as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: -1}}]}}))],
+    ['requirePayment', first((m) => ({...m, claims: {...m.claims, line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: -1}}]}}))],
   ] as [Rpc, Tamper][])('refuses %s claims that do not form the mandate', async (rpc, tamper) => {
     const {hook, outcome} = await attempt(rpc, tamper);
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/do not form a/)});

@@ -20,7 +20,7 @@ const receipt = new ChargeReceipt({
   iat: 1_795_000_000,
   checkout_id: 'chk_err_1',
   payment_mandate_id: 'pm_1',
-  product_id: 'p_1',
+  line_item_id: 'p_1',
   amount_cents: 250,
   idempotency_key: 'k_err_1',
 });
@@ -38,7 +38,7 @@ async function emitAgainst(mandates: readonly WireMandate[], signer: SignerConfi
   });
   const lane = createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_errors'}, resource: RESOURCE, signer, fetchImpl: server.fetch});
   try {
-    return await lane.as(CALLER).emitCharge({checkoutId: 'chk_err_1', productId: 'p_1', amountCents: 250, idempotencyKey: 'k_err_1'});
+    return await lane.as(CALLER).emitCharge({checkoutId: 'chk_err_1', lineItemId: 'p_1', amountCents: 250, idempotencyKey: 'k_err_1'});
   } finally {
   }
 }
@@ -86,12 +86,12 @@ describe('missing optional proto3 response messages fail closed with 502 interna
     const lane = createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_missing'}, resource: RESOURCE, fetchImpl: server.fetch});
     const actor = lane.as(CALLER);
 
-    await expect(actor.emitCharge({checkoutId: 'chk_1', productId: 'p_1', amountCents: 100})).rejects.toMatchObject({
+    await expect(actor.emitCharge({checkoutId: 'chk_1', lineItemId: 'p_1', amountCents: 100})).rejects.toMatchObject({
       name: 'LaneManagedApiError',
       status: 502,
       code: 'internal',
     });
-    await expect(actor.emitSubscription({checkoutId: 'chk_1', productId: 'p_1'})).rejects.toMatchObject({
+    await expect(actor.emitSubscription({checkoutId: 'chk_1', lineItemId: 'p_1'})).rejects.toMatchObject({
       name: 'LaneManagedApiError',
       status: 502,
       code: 'internal',

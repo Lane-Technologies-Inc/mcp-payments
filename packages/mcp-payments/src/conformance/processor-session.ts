@@ -40,6 +40,8 @@ export async function runProcessorSessionChecks(ctx: ConformanceContext): Promis
           checkoutSessionStatusCodec.fromProto(after.outcome.value.session.status, 'session.status') === 'cancelled',
         'session was not cancelled after CancelSession',
       );
+      const updateMissing = await rpc.processorSession.updateSessionPricing({checkoutId: `chk_conf_missing_${run}`, requestedBudgetCents: 1000n});
+      expectThat(updateMissing.outcome.case === 'refusal', `UpdateSessionPricing for unknown checkout answered ${caseOf(updateMissing)}`);
       const missing = await rpc.processorSession.getSession({checkoutId: `chk_conf_missing_${run}`});
       expectThat(missing.outcome.case === 'read' && missing.outcome.value.session === undefined, `GetSession for unknown checkout answered ${caseOf(missing)}`);
     }),
@@ -85,20 +87,32 @@ export async function runProcessorSessionChecks(ctx: ConformanceContext): Promis
       const badTotalRes = await rpc.processorSession.createSession({checkoutId: badTotalCheckoutId, cartMandateJws: badTotal.jws});
       expectThat(caseOf(badTotalRes) === 'refusal:invalid_request', `mismatched maximum_total_cents answered ${caseOf(badTotalRes)}`);
 
+      const zeroBudgetCheckoutId = `chk_conf_zero_budget_${run}`;
+      const zeroBudget = await signedCartMandate(merchantKey, {
+        checkoutId: zeroBudgetCheckoutId,
+        resource: merchantResource,
+        processorIssuer,
+        lineItems: [],
+        maximumTotalCents: 0,
+        predictedBudgetCents: 0,
+      });
+      const zeroBudgetRes = await rpc.processorSession.createSession({checkoutId: zeroBudgetCheckoutId, cartMandateJws: zeroBudget.jws});
+      expectThat(caseOf(zeroBudgetRes) === 'refusal:invalid_request', `zero-budget empty cart answered ${caseOf(zeroBudgetRes)}`);
+
       const orphanDiscountCheckoutId = `chk_conf_disc_${run}`;
       const orphanDiscount = await signedCartMandate(merchantKey, {
         checkoutId: orphanDiscountCheckoutId,
         resource: merchantResource,
         processorIssuer,
         maximumTotalCents: 100,
-        products: [
-          {product_id: 'item', product_version: 1, title: 'Item', quantity: 1, price: new FixedPrice({amount_cents: 200})},
+        lineItems: [
+          {id: 'item', version: 1, title: 'Item', quantity: 1, price: new FixedPrice({amount_cents: 200})},
           {
-            product_id: 'promo',
-            product_version: 1,
+            id: 'promo',
+            version: 1,
             title: 'Orphan Promo',
             quantity: 1,
-            applies_to_product_id: 'missing-target',
+            applies_to_id: 'missing-target',
             price: new DiscountPrice({amount_cents: -100}),
           },
         ],

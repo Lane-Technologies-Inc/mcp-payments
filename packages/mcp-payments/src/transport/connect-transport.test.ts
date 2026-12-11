@@ -247,7 +247,7 @@ describe('the error of a service client', () => {
       unary: () => Promise.reject(new ConnectError('slow', Code.DeadlineExceeded)),
       stream: () => Promise.reject(new Error('no stream')),
     });
-    for (const call of [() => rpc.billing.emitCharge({checkoutId: 'chk', productId: 'p'}), () => rpc.processorSession.getSession({checkoutId: 'chk'})]) {
+    for (const call of [() => rpc.billing.emitCharge({checkoutId: 'chk', lineItemId: 'p'}), () => rpc.processorSession.getSession({checkoutId: 'chk'})]) {
       await expect(call()).rejects.toMatchObject({name: 'LaneManagedApiError', code: 'deadline_exceeded', status: 504});
     }
     expect(Object.keys(rpc).sort()).toEqual([
@@ -266,6 +266,6 @@ describe('the error of a service client', () => {
       'wallet',
     ]);
     expect(CheckoutService.methods.map((m) => m.localName).every((n) => typeof (rpc.checkout as Record<string, unknown>)[n] === 'function')).toBe(true);
-    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(14);
+    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(15);
   });
 });

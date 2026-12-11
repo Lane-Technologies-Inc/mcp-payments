@@ -4,7 +4,7 @@
  */
 
 import type {Transport} from '@connectrpc/connect';
-import {VariablePrice, type CartMandateProduct} from '../catalog/prices.js';
+import {VariablePrice, type LineItem} from '../catalog/prices.js';
 import {CURRENCY} from '../definitions.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
 import {refusalCodeCodec} from '../lib/proto.js';
@@ -112,22 +112,28 @@ export async function signedCartMandate(
     processorIssuer: string;
     quoteCents?: number;
     maximumTotalCents?: number;
+    predictedBudgetCents?: number;
+    description?: string;
     cartHashOverride?: string;
-    products?: readonly CartMandateProduct[];
+    lineItems?: readonly LineItem[];
   },
 ): Promise<{cart: CartMandate; jws: string}> {
   const now = Math.floor(Date.now() / 1000);
   const quoteCents = input.quoteCents ?? 500;
-  const products: readonly CartMandateProduct[] = input.products ?? [
-    {
-      product_id: 'conformance-usage',
-      product_version: 1,
-      title: 'Conformance usage',
-      quantity: 1,
-      price: new VariablePrice({billing_terms: 'per unit', quote_cents: quoteCents}),
-    },
-  ];
+  const lineItems: readonly LineItem[] =
+    input.lineItems !== undefined
+      ? input.lineItems
+      : [
+          {
+            id: 'conformance-usage',
+            version: 1,
+            title: 'Conformance usage',
+            quantity: 1,
+            price: new VariablePrice({billing_terms: 'per unit', quote_cents: quoteCents}),
+          },
+        ];
   const maximumTotalCents = input.maximumTotalCents ?? quoteCents;
+  const predictedBudgetCents = input.predictedBudgetCents ?? maximumTotalCents;
   const toolCall = {tool_name: 'conformance_tool', args_hash: ARGS_HASH};
   const cartHash =
     input.cartHashOverride ??
@@ -136,8 +142,10 @@ export async function signedCartMandate(
       checkoutId: input.checkoutId,
       sessionOwner: CALLER.sub,
       toolCall,
-      products,
+      lineItems,
       maximumTotalCents,
+      predictedBudgetCents,
+      ...(input.description !== undefined ? {description: input.description} : {}),
       acceptedProcessors: [input.processorIssuer],
     });
   const cart = new CartMandate({
@@ -149,8 +157,10 @@ export async function signedCartMandate(
     checkout_id: input.checkoutId,
     cart_hash: cartHash,
     tool_call: toolCall,
-    products,
+    line_items: lineItems,
     maximum_total_cents: maximumTotalCents,
+    predicted_budget_cents: predictedBudgetCents,
+    ...(input.description !== undefined ? {description: input.description} : {}),
     currency: CURRENCY,
     accepted_processors: [input.processorIssuer],
   });

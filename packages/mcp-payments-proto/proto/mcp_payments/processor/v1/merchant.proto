@@ -61,6 +61,10 @@ service CheckoutService {
   rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse);
   rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse);
   rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse);
+  // Submit or adjust variable line item prices (or a budget-only checkout's
+  // predicted total or budget ceiling) on an authorized checkout without
+  // emitting a billing event.
+  rpc UpdateCheckoutPricing(UpdateCheckoutPricingRequest) returns (UpdateCheckoutPricingResponse);
 }
 
 // Merchant-facing metered charges and recurring subscriptions.

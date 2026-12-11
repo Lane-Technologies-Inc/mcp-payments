@@ -1,25 +1,25 @@
 import {createHash} from 'node:crypto';
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
-import {ActorSchema, CartLinePriceSchema, CartLineSchema, SavedCardSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import {ActorSchema, LineItemPriceSchema, LineItemSchema, SavedCardSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {
   BuyerInfoSchema,
-  CartLineInputSchema,
   CheckoutSchema,
   CheckoutSessionSchema,
   CheckoutState as ProtoCheckoutState,
   DisputeEvidenceReceiptSchema,
+  LineItemDefinitionSchema,
+  LineItemInputSchema,
   MandateGraphSchema,
   PaymentAuthorizedSchema,
   PaymentMethodOptionSchema,
   PaymentRequiredSchema,
-  ProductDefinitionSchema,
   ProductRecordSchema,
   ProofEvidenceSchema,
   SubmitDisputeEvidenceRequestSchema,
   UpdateProductRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {BasePrice, CART_LINE, FixedPrice, RecurringPrice, VariablePrice, type CartMandateProduct} from '../catalog/prices.js';
+import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
 import {defineProduct, definitionFields, definitionOf, lineOf, patchFields, patchOf, productFields, productOf} from '../catalog/products.js';
 import {Checkout, type CheckoutData as CheckoutRecord, type CheckoutSession} from '../checkout/checkout.js';
 import {
@@ -85,7 +85,7 @@ describe('proof evidence', () => {
   });
 });
 
-describe('prices and cart lines', () => {
+describe('prices and line items', () => {
   it.each([
     ['fixed', new FixedPrice({amount_cents: 1500})],
     ['variable without a quote', new VariablePrice({billing_terms: '$0.20 per GPU minute'})],
@@ -93,42 +93,42 @@ describe('prices and cart lines', () => {
     ['recurring', new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', quote_cents: 2700})],
     ['recurring without a quote', new RecurringPrice({amount_cents: 100, frequency: 'ANNUALLY'})],
   ])('round trips a %s price to its own price class', (_name, price) => {
-    const back = BasePrice.fromProto(wire(CartLinePriceSchema, price.toProto()), 'price');
+    const back = BasePrice.fromProto(wire(LineItemPriceSchema, price.toProto()), 'price');
     expect(back).toBeInstanceOf(price.constructor);
     expect(back).toEqual(price);
     expect([back.quotedCents, back.dueNowCents]).toEqual([price.quotedCents, price.dueNowCents]);
   });
 
   it('refuses a price with no member, unsafe cents and a price that its class refuses', () => {
-    expect(() => BasePrice.fromProto(wire(CartLinePriceSchema, {}), 'price')).toThrow(WireError);
+    expect(() => BasePrice.fromProto(wire(LineItemPriceSchema, {}), 'price')).toThrow(WireError);
     expect(() => BasePrice.fromProto(undefined, 'price')).toThrow(/price/);
-    expect(() => BasePrice.fromProto(wire(CartLinePriceSchema, {type: {case: 'fixed', value: {amountCents: 2n ** 60n}}}), 'price')).toThrow(WireError);
-    expect(() => BasePrice.fromProto(wire(CartLinePriceSchema, {type: {case: 'fixed', value: {amountCents: -1n}}}), 'price')).toThrow(RangeError);
-    expect(() => BasePrice.fromProto(wire(CartLinePriceSchema, {type: {case: 'recurring', value: {amountCents: 5n}}}), 'price')).toThrow(/frequency/);
+    expect(() => BasePrice.fromProto(wire(LineItemPriceSchema, {type: {case: 'fixed', value: {amountCents: 2n ** 60n}}}), 'price')).toThrow(WireError);
+    expect(() => BasePrice.fromProto(wire(LineItemPriceSchema, {type: {case: 'fixed', value: {amountCents: -1n}}}), 'price')).toThrow(RangeError);
+    expect(() => BasePrice.fromProto(wire(LineItemPriceSchema, {type: {case: 'recurring', value: {amountCents: 5n}}}), 'price')).toThrow(/frequency/);
   });
 
-  it('round trips a cart line with extensions and a description', () => {
-    const line: CartMandateProduct = {
-      product_id: 'report',
-      product_version: 2,
+  it('round trips a line item with extensions and a description', () => {
+    const line: LineItem = {
+      id: 'report',
+      version: 2,
       title: 'Market report',
       description: 'EU edition',
       extensions: {'com.acme/v1': {region: 'eu', pages: 40, tags: ['a', 'b']}},
       quantity: 3,
       price: new FixedPrice({amount_cents: 4500}),
     };
-    expect(CART_LINE.fromProto(wire(CartLineSchema, CART_LINE.toProto(line)), 'products')).toEqual(line);
+    expect(LINE_ITEM.fromProto(wire(LineItemSchema, LINE_ITEM.toProto(line)), 'line_items')).toEqual(line);
     const bare = {...line, description: undefined, extensions: undefined};
-    expect(CART_LINE.fromProto(wire(CartLineSchema, CART_LINE.toProto(bare)), 'products')).toEqual({...line, description: undefined, extensions: undefined});
+    expect(LINE_ITEM.fromProto(wire(LineItemSchema, LINE_ITEM.toProto(bare)), 'line_items')).toEqual({...line, description: undefined, extensions: undefined});
   });
 
-  it('reads a line input with a catalog id or an inline product, and refuses one with neither', () => {
+  it('reads a line input with a catalog id or an inline item, and refuses one with neither', () => {
     const price = {type: {case: 'fixed' as const, value: {amountCents: 10n}}};
-    const read = (init: MessageInitShape<typeof CartLineInputSchema>, field: string) => lineOf(wire(CartLineInputSchema, init), field);
-    expect(read({productRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'products[0]')).toEqual({productId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
-    expect(read({productRef: {case: 'product', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').product).toEqual({id: 'adhoc', title: 'Ad hoc'});
-    expect(() => read({price}, 'line')).toThrow(/exactly one of product_id and product/);
-    expect(() => read({productRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line.price needs exactly one/);
+    const read = (init: MessageInitShape<typeof LineItemInputSchema>, field: string) => lineOf(wire(LineItemInputSchema, init), field);
+    expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({productId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
+    expect(read({itemRef: {case: 'item', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').item).toEqual({id: 'adhoc', title: 'Ad hoc'});
+    expect(() => read({price}, 'line')).toThrow(/exactly one of product_id and item/);
+    expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line.price needs exactly one/);
   });
 });
 
@@ -155,9 +155,9 @@ describe('products', () => {
     expect(productOf(wire(ProductRecordSchema, productFields(bare)))).toEqual(bare);
   });
 
-  it('round trips an inline product definition without metadata', () => {
+  it('round trips an inline line item definition without metadata', () => {
     const {metadata: _metadata, ...rest} = product;
-    expect(definitionOf(wire(ProductDefinitionSchema, definitionFields(product)))).toEqual(rest);
+    expect(definitionOf(wire(LineItemDefinitionSchema, definitionFields(product)))).toEqual(rest);
   });
 
   it('round trips a patch with only the fields that it sets', () => {
@@ -220,7 +220,7 @@ describe('sessions, handoffs and the authorized answer', () => {
     payment_method: {card_id: 'card_91', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030, is_default: true},
     payment_mandate_jws: 'eyJ.pm',
     payment_receipt_jws: 'eyJ.receipt',
-    subscriptions: [{product_id: 'pro-plan', status: SubscriptionStatus.Active, paid_through: LATER}, {product_id: 'x', status: SubscriptionStatus.Paused}],
+    subscriptions: [{line_item_id: 'pro-plan', status: SubscriptionStatus.Active, paid_through: LATER}, {line_item_id: 'x', status: SubscriptionStatus.Paused}],
   };
 
   it('round trips a card on file', () => {
@@ -242,8 +242,9 @@ describe('sessions, handoffs and the authorized answer', () => {
     merchant_mcp_url: 'https://research.acme.example/mcp',
     tool: 'buy_report',
     checkout_id: 'chk_1',
-    products: [{product_id: 'report', product_version: 1, title: 'Report', quantity: 1, price: new FixedPrice({amount_cents: 1500})}],
+    line_items: [{id: 'report', version: 1, title: 'Report', quantity: 1, price: new FixedPrice({amount_cents: 1500})}],
     maximum_total_cents: 1500,
+    predicted_budget_cents: 1500,
     currency: 'USD',
     requested_buyer_fields: ['email'],
     accepted_processors: [{processor_client_id: 'https://pay.example/meta.json', name: 'Pay'}, {processor_client_id: 'https://other.example'}],
@@ -279,7 +280,7 @@ describe('sessions, handoffs and the authorized answer', () => {
 
   it('round trips the authorized answer, and an absent buyer as null', () => {
     const checkout: CheckoutRecord = {checkoutId: 'chk_1', version: 2, state: CheckoutState.Authorized, updatedAt: INSTANT, cartMandateJws: 'j', cartId: 'c'};
-    const answer = {checkout, session, products: handoff.products!, buyer: null, customerId: 'cus_1'};
+    const answer = {checkout, session, lineItems: handoff.line_items!, buyer: null, customerId: 'cus_1'};
     const back = authorizedOf(wire(PaymentAuthorizedSchema, authorizedFields(answer)));
     expect({...back, checkout: {...back.checkout}}).toEqual(answer);
   });
@@ -303,7 +304,7 @@ describe('actors, flat metadata, mandates and disputes', () => {
   it('round trips a mandate graph with claims, links, created_at and the signed charge receipts in order', async () => {
     const key = await generateLaneKeyPair();
     const receipt = (jti: string, follows?: string) =>
-      new ChargeReceipt({iss: 'https://m.example/mcp', jti, iat: 1_790_000_010, checkout_id: 'chk_1', payment_mandate_id: 'pm_1', product_id: 'p', amount_cents: 5, idempotency_key: jti, ...(follows ? {follows} : {})});
+      new ChargeReceipt({iss: 'https://m.example/mcp', jti, iat: 1_790_000_010, checkout_id: 'chk_1', payment_mandate_id: 'pm_1', line_item_id: 'p', amount_cents: 5, idempotency_key: jti, ...(follows ? {follows} : {})});
     const signed = async (r: ChargeReceipt) => new ChargeReceipt(r.toJwtClaims(), await signJws(key, r));
     const graph = {
       chargeReceipts: [await signed(receipt('rcp_a')), await signed(receipt('rcp_b', 'rcp_a'))],

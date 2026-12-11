@@ -55,6 +55,7 @@ function acmeProcessor(tool: () => string) {
                 tool: req.tool,
                 checkout_id: 'chk_acme_1',
                 maximum_total_cents: 500,
+                predicted_budget_cents: 500,
                 currency: 'USD',
                 accepted_processors: [{processor_client_id: ACME_PROCESSOR.keys!.issuer, name: 'Acme Pay'}],
                 supported_payment_methods: [{method: 'wallet', name: 'Wallet', description: 'Approve', tool: tool(), arguments: {checkout_id: 'chk_acme_1'}}],

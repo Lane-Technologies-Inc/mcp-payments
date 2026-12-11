@@ -23,7 +23,7 @@ import {
 import {SigningRequiredSchema, type SignedMandate as ProtoSignedMandate} from '@getonlane/mcp-payments-proto/common/v1';
 import {Checkout, type CheckoutSession} from '../../../src/checkout/checkout.js';
 import {authorizedFields, requiredFields} from '../../../src/checkout/handoff.js';
-import {BasePrice, CART_LINE, cartLineFromWire} from '../../../src/catalog/prices.js';
+import {BasePrice, lineItemFromWire} from '../../../src/catalog/prices.js';
 import {definitionOf} from '../../../src/catalog/products.js';
 import {instantFromUnixSeconds} from '../../../src/lib/instant.js';
 import {stableJson} from '../../../src/lib/json.js';
@@ -72,7 +72,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
   const byCartId = new Map<string, CheckoutRecord>();
   const closes: Array<{checkoutId: string; orderConfirmationJws: string; deliveryAttestationJws?: string}> = [];
   const evidence: ProcessorCall[] = [];
-  const charges: Array<{checkoutId: string; productId: string; amountCents: number}> = [];
+  const charges: Array<{checkoutId: string; lineItemId?: string; amountCents: number}> = [];
   let seq = 0;
 
   const checkoutRoutes = (router: LaneMockRegistrar) => {
@@ -105,7 +105,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
               authorizedFields({
                 checkout,
                 session: existing.bundle,
-                products: cm.products,
+                lineItems: cm.line_items,
                 buyer: pmClaims.buyer ?? null,
               }),
             ),
@@ -113,22 +113,22 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         };
       }
 
-      const product = req.product ? definitionOf(req.product) : null;
-      if (!product) throw new Error('expected inline product definition');
+      const item = req.item ? definitionOf(req.item) : null;
+      if (!item) throw new Error('expected inline line item definition');
       const price = BasePrice.fromProto(req.price, 'price');
-      const line = cartLineFromWire({
-        product_id: product.id,
-        product_version: product.version ?? 1,
-        title: product.title,
-        description: product.description,
+      const line = lineItemFromWire({
+        id: item.id,
+        version: item.version ?? 1,
+        title: item.title,
+        description: item.description,
         quantity: req.quantity ?? 1,
         price,
-        extensions: product.extensions,
+        extensions: item.extensions,
       });
       const requiredBuyerFields = [
         ...new Set([
           ...req.requiredBuyerFields.map((f, i) => buyerFieldCodec.fromProto(f, `required_buyer_fields[${i}]`)),
-          ...(product.fulfillment?.requiredBuyerFields ?? []),
+          ...(item.fulfillment?.requiredBuyerFields ?? []),
         ]),
       ];
 
@@ -148,7 +148,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           checkoutId,
           sessionOwner: req.caller!.sub,
           environment: 'sandbox',
-          products: [line],
+          lineItems: [line],
           maximumTotalCents: maxTotal,
           toolCall,
           acceptedProcessors: [PROCESSOR_CLIENT],
@@ -166,7 +166,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           environment: 'sandbox',
           currency: 'USD',
           maximum_total_cents: maxTotal,
-          products: [line],
+          line_items: [line],
           tool_call: toolCall,
           accepted_processors: [PROCESSOR_CLIENT],
           ...(requiredBuyerFields.length ? {requested_buyer_fields: requiredBuyerFields} : {}),
@@ -208,8 +208,9 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
               checkout_id: cm.checkout_id,
               tool: req.tool,
               maximum_total_cents: cm.maximum_total_cents,
+              predicted_budget_cents: cm.predicted_budget_cents,
               currency: cm.currency,
-              products: cm.products,
+              line_items: cm.line_items,
               ...(cm.requested_buyer_fields ? {requested_buyer_fields: cm.requested_buyer_fields} : {}),
               accepted_processors: [{processor_client_id: PROCESSOR_CLIENT, name: 'Lane Pay'}],
               supported_payment_methods: [
@@ -236,7 +237,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
     };
 
     const openCheckout = (req: OpenCheckoutRequest) => {
-      const line = req.products[0]!;
+      const line = req.lineItems[0]!;
       return requirePayment(
         create(RequirePaymentRequestSchema, {
           cartId: req.cartId,
@@ -244,7 +245,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           tool: req.tool ?? '',
           argsHash: req.argsHash ?? '',
           contractHash: req.contractHash,
-          product: line.productRef.case === 'product' ? line.productRef.value : undefined,
+          item: line.itemRef.case === 'item' ? line.itemRef.value : undefined,
           price: line.price,
           quantity: line.quantity,
           requiredBuyerFields: req.requiredBuyerFields,
@@ -258,7 +259,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
       emitCharge: async (req) => {
         const record = checkouts.get(req.checkoutId);
         if (!record) throw new Error(`unknown checkout ${req.checkoutId}`);
-        const line = decodeCartMandateJws(record.cartMandateJws).products.find((p) => p.product_id === req.productId)!;
+        const line = decodeCartMandateJws(record.cartMandateJws).line_items.find((p) => p.id === req.lineItemId)!;
         const amount = req.amountCents === undefined ? (line.price as FixedPrice).amount_cents : Number(req.amountCents);
         const pmClaims = openPaymentMandateFromClaims(JSON.parse(Buffer.from(record.bundle.payment_mandate_jws!.split('.')[1]!, 'base64url').toString('utf8')));
         const unsigned = new ChargeReceipt({
@@ -268,14 +269,14 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           checkout_id: record.checkoutId,
           payment_mandate_id: pmClaims.jti,
           idempotency_key: req.idempotencyKey!,
-          product_id: req.productId,
+          ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
           amount_cents: amount,
         });
         const signed = readSigned(req.signedMandates).find((m) => m.kind === 'charge_receipt');
         if (!signed) {
           return {outcome: {case: 'signingRequired' as const, value: signingRequired(record.checkoutId, [{kind: 'charge_receipt', jwtType: unsigned.jwtType, claims: unsigned.toJwtClaims()}])}};
         }
-        charges.push({checkoutId: record.checkoutId, productId: req.productId, amountCents: amount});
+        charges.push({checkoutId: record.checkoutId, lineItemId: req.lineItemId, amountCents: amount});
         return {outcome: {case: 'recorded' as const, value: {duplicate: false, chargeReceipt: ChargeReceipt.fromJws(signed.jws).toProto()}}};
       },
     });
@@ -693,7 +694,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
 
     expect(await screen(['NVDA', 'AAPL'])).toBe('NVDA: momentum neutral\nAAPL: momentum neutral');
     expect(await screen(['MSFT'])).toBe('MSFT: momentum neutral');
-    expect(outbound.charges).toEqual([25, 25, 25].map((amountCents) => ({checkoutId: handoff.checkout_id, productId: 'screened-ticker', amountCents})));
+    expect(outbound.charges).toEqual([25, 25, 25].map((amountCents) => ({checkoutId: handoff.checkout_id, lineItemId: 'screened-ticker', amountCents})));
     expect(outbound.closes).toEqual([]);
     await agent.close();
   });

@@ -27,6 +27,7 @@ const EXPECTED_PASSED = [
   'processor.cart_immutability',
   'processor.wallet_approval_and_charge',
   'processor.subscription_lifecycle',
+  'processor.budget_only_and_reauthorization',
   'buyer_vault.round_trip',
   'processor_dispute.validation',
   'wallet.decline_and_tamper',

@@ -115,7 +115,7 @@ export const SERVICE_IDS = Object.freeze({
   wallet: PROCESSOR_SERVICES.wallet.typeName,
 });
 
-/** Static specs for the 33 protocol conformance checks in execution order. */
+/** Static specs for the 34 protocol conformance checks in execution order. */
 export const STATIC_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze([
   ...CONFORMANCE_SERVICES.map((s) =>
     Object.freeze({
@@ -226,6 +226,12 @@ export const STATIC_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze
     domain: 'payment_processor' as const,
     services: Object.freeze([SERVICE_IDS.processorSession, SERVICE_IDS.processorBilling, SERVICE_IDS.wallet]),
     description: 'ProcessorBillingService starts a recurring subscription on a recurring cart line, refuses non-recurring lines, and cancels.',
+  }),
+  Object.freeze({
+    name: 'processor.budget_only_and_reauthorization',
+    domain: 'payment_processor' as const,
+    services: Object.freeze([SERVICE_IDS.processorSession, SERVICE_IDS.processorBilling, SERVICE_IDS.wallet]),
+    description: 'Budget-only checkouts without line items, variable line item price adjustments via UpdateSessionPricing without billing, wallet reauthorization handshake, unattached capture, and close.',
   }),
   Object.freeze({
     name: 'buyer_vault.round_trip',

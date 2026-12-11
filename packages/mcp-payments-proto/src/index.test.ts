@@ -50,10 +50,10 @@ describe('@getonlane/mcp-payments-proto', () => {
     expect(Object.keys(pkg.dependencies)).toEqual(['@bufbuild/protobuf']);
   });
 
-  it('defines 13 focused services and 50 unary RPCs', () => {
+  it('defines 13 focused services and 52 unary RPCs', () => {
     expect(ALL_SERVICES).toHaveLength(13);
     const totalRpcs = ALL_SERVICES.reduce((sum, s) => sum + s.methods.length, 0);
-    expect(totalRpcs).toBe(50);
+    expect(totalRpcs).toBe(52);
   });
 
   it('round-trips protobuf binary and JSON serialization', () => {

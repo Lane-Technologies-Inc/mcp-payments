@@ -35,7 +35,7 @@ describe('runConformance and runServiceConformance', () => {
     expect(CONFORMANCE_SERVICES).toHaveLength(13);
 
     const all = listConformanceChecks();
-    expect(all).toHaveLength(33);
+    expect(all).toHaveLength(34);
     expect(listConformanceChecks({services: ['BuyerVaultService']}).map((c) => c.name)).toEqual([
       'rpcs.BuyerVaultService',
       'unauthenticated',

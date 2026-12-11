@@ -6,18 +6,18 @@
 import {createHash} from 'node:crypto';
 import type {JsonObject, MessageInitShape} from '@bufbuild/protobuf';
 import type {Transport} from '@connectrpc/connect';
-import type {CartLinePriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import type {LineItemPriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import type {
   AddCartLineRequest,
-  CartLineInput,
-  CartLineInputSchema,
   CatalogSyncResult as ProtoCatalogSyncResult,
   CreateProductRequest,
   CreateProductRequestSchema,
   Fulfillment as ProtoFulfillment,
   FulfillmentSchema,
-  ProductDefinition,
-  ProductDefinitionSchema,
+  LineItemDefinition,
+  LineItemDefinitionSchema,
+  LineItemInput as ProtoLineItemInput,
+  LineItemInputSchema,
   ProductMetadataSchema,
   ProductRecord,
   ProductUpload,
@@ -34,7 +34,7 @@ import {
   type CatalogSyncMode,
 } from '../lib/proto.js';
 import {LaneManagedApiError, answerOf, processorClients, type ProcessorClients} from '../transport/connect.js';
-import {BasePrice, DiscountPrice, type CartLinePrice, type CartMandateProduct} from './prices.js';
+import {BasePrice, DiscountPrice, type LineItem, type LineItemPrice} from './prices.js';
 
 /**
  * Merchant-private string values of a product, for example an internal SKU. A cart mandate does not carry them, and
@@ -181,22 +181,37 @@ export function isDiscountProduct(product: unknown): product is DiscountProduct 
   return product instanceof DiscountProduct;
 }
 
-/** Multi-product line item populated strictly from the library's owned `Product` primitive. */
-export type ProductLineInput = {
+/** One checkout or cart line item: a catalog product id, an inline `Product`/`DiscountProduct`, or an ad-hoc line item definition. */
+export type LineItemInput = {
+  /** Catalog product identifier to resolve from `CatalogService`. */
   productId?: string;
-  product?: string | Product | ProductInput;
+  /** Inline `Product`, `ProductInput`, `DiscountProduct`, or catalog product id string. */
+  item?: string | Product | ProductInput | DiscountProduct;
+  /** Ad-hoc line item identifier when not referencing a catalog product or passing `item`. */
+  id?: string;
+  /** Ad-hoc line item title shown in buyer approval UI (defaults to `id` when `extensions` is provided). */
+  title?: string;
+  /** Optional ad-hoc line item description. */
+  description?: string;
+  /** Monotonic version for an ad-hoc line item (defaults to `1`). */
+  version?: number;
+  /** Fulfillment requirements for an ad-hoc line item. */
+  fulfillment?: ProductFulfillment;
+  /** Quantity of this line item (defaults to `1`). */
   quantity?: number;
-  price: CartLinePrice;
+  /** Price rule for this line item (`FixedPrice`, `VariablePrice`, `RecurringPrice`, or `DiscountPrice`). */
+  price: LineItemPrice;
+  /** Free-form structured JSON data extensions attached to this line item. */
   extensions?: JsonExtensions;
 };
 
 /**
- * A cart line after the engine resolved its product: the `Product` and the `CartMandateProduct` snapshot that the
- * cart mandate signs. The engine's product resolver produces it.
+ * A line item after the engine resolved it: the `Product` definition and the `LineItem` snapshot that the
+ * cart mandate signs. The engine's line item resolver produces it.
  */
-export type ResolvedProductLine = {
+export type ResolvedLineItem = {
   product: Product;
-  snapshot: CartMandateProduct;
+  snapshot: LineItem;
 };
 
 /**
@@ -351,8 +366,8 @@ export function patchOf(p: Omit<ProtoProductPatch, 'productId' | '$typeName' | '
   };
 }
 
-/** Converts an inline product or product input to the proto `ProductDefinition` init shape without `metadata`. */
-export function definitionFields(input: Product | ProductInput): MessageInitShape<typeof ProductDefinitionSchema> {
+/** Converts an inline product or line item definition to the proto `LineItemDefinition` init shape without `metadata`. */
+export function definitionFields(input: Product | ProductInput): MessageInitShape<typeof LineItemDefinitionSchema> {
   const p = defineProduct(input);
   return {
     id: p.id,
@@ -361,12 +376,12 @@ export function definitionFields(input: Product | ProductInput): MessageInitShap
     ...(p.description !== undefined ? {description: p.description} : {}),
     ...(p.extensions ? {extensions: jsonObject(p.extensions, 'extensions')} : {}),
     fulfillment: fulfillmentToProto(p.fulfillment),
-    ...(isDiscountProduct(p) ? {appliesToProductId: p.appliesToProductId} : {}),
+    ...(isDiscountProduct(p) ? {appliesToId: p.appliesToProductId} : {}),
   };
 }
 
-/** Reads a `ProductInput` (or `DiscountProduct`) from a proto `ProductDefinition`. */
-export function definitionOf(p: ProductDefinition, field = 'product'): ProductInput | DiscountProduct {
+/** Reads a `ProductInput` (or `DiscountProduct`) from a proto `LineItemDefinition`. */
+export function definitionOf(p: LineItemDefinition, field = 'item'): ProductInput | DiscountProduct {
   const base: ProductInput = {
     id: p.id,
     ...(p.version !== undefined ? {version: p.version} : {}),
@@ -375,64 +390,84 @@ export function definitionOf(p: ProductDefinition, field = 'product'): ProductIn
     ...(p.extensions !== undefined ? {extensions: p.extensions as JsonExtensions} : {}),
     ...(p.fulfillment !== undefined ? {fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`)} : {}),
   };
-  return p.appliesToProductId !== undefined ? new DiscountProduct({...base, appliesToProductId: p.appliesToProductId}) : base;
+  return p.appliesToId !== undefined ? new DiscountProduct({...base, appliesToProductId: p.appliesToId}) : base;
 }
 
-/** Verifies that an inline product and price respect the `DiscountProduct` <-> `DiscountPrice` attachment invariant. */
-export function assertLineProductPrice(product: string | Product | ProductInput | undefined, price: CartLinePrice): void {
-  if (product === undefined || typeof product === 'string') return;
-  if (price instanceof DiscountPrice && !isDiscountProduct(product)) {
-    throw new TypeError(`DiscountPrice can only be attached to a DiscountProduct (got product "${product.id}")`);
+/** Verifies that an inline line item and price respect the `DiscountProduct` <-> `DiscountPrice` attachment invariant. */
+export function assertLineItemPrice(item: string | Product | ProductInput | undefined, price: LineItemPrice): void {
+  if (item === undefined || typeof item === 'string') return;
+  if (price instanceof DiscountPrice && !isDiscountProduct(item)) {
+    throw new TypeError(`DiscountPrice can only be attached to a DiscountProduct (got item "${item.id}")`);
   }
-  if (isDiscountProduct(product) && !(price instanceof DiscountPrice)) {
-    throw new TypeError(`DiscountProduct "${product.id}" requires a DiscountPrice`);
+  if (isDiscountProduct(item) && !(price instanceof DiscountPrice)) {
+    throw new TypeError(`DiscountProduct "${item.id}" requires a DiscountPrice`);
   }
+}
+
+function inlineItemOf(l: LineItemInput): string | Product | ProductInput | DiscountProduct | undefined {
+  if (l.productId !== undefined && (l.item !== undefined || l.id !== undefined)) {
+    throw new TypeError('line item cannot specify both productId and an inline item');
+  }
+  if (l.item !== undefined && l.id !== undefined) {
+    throw new TypeError('line item cannot specify both item and id');
+  }
+  if (l.item !== undefined) return l.item;
+  if (l.id === undefined) return undefined;
+  return {
+    id: l.id,
+    ...(l.title !== undefined ? {title: l.title} : {}),
+    ...(l.description !== undefined ? {description: l.description} : {}),
+    ...(l.version !== undefined ? {version: l.version} : {}),
+    ...(l.fulfillment !== undefined ? {fulfillment: l.fulfillment} : {}),
+    ...(l.extensions !== undefined ? {extensions: l.extensions} : {}),
+  };
 }
 
 /**
- * Converts a product selector (`productId` or `product`) to the proto `product_ref` oneof init shape, or `undefined`
+ * Converts a line item selector (`productId` or `item`) to the proto `item_ref` oneof init shape, or `undefined`
  * when neither is named.
  */
-export function productRef(
+export function itemRef(
   productId: string | undefined,
-  product: string | Product | ProductInput | undefined,
-): MessageInitShape<typeof CartLineInputSchema>['productRef'] {
+  item: string | Product | ProductInput | undefined,
+): MessageInitShape<typeof LineItemInputSchema>['itemRef'] {
   if (productId !== undefined) return {case: 'productId', value: productId};
-  if (typeof product === 'string') return {case: 'productId', value: product};
-  return product === undefined ? undefined : {case: 'product', value: definitionFields(product)};
+  if (typeof item === 'string') return {case: 'productId', value: item};
+  return item === undefined ? undefined : {case: 'item', value: definitionFields(item)};
 }
 
-/** Converts one product line input to the shared proto `CartLineInput` / `AddCartLineRequest` line fields. */
-export function lineFields(l: ProductLineInput): {
-  productRef?: MessageInitShape<typeof CartLineInputSchema>['productRef'];
+/** Converts one line item input to the shared proto `LineItemInput` / `AddCartLineRequest` line fields. */
+export function lineFields(l: LineItemInput): {
+  itemRef?: MessageInitShape<typeof LineItemInputSchema>['itemRef'];
   quantity?: number;
-  price: MessageInitShape<typeof CartLinePriceSchema>;
+  price: MessageInitShape<typeof LineItemPriceSchema>;
   extensions?: JsonObject;
 } {
-  assertLineProductPrice(l.product, l.price);
+  const inline = inlineItemOf(l);
+  assertLineItemPrice(inline, l.price);
   return {
-    productRef: productRef(l.productId, l.product),
+    itemRef: itemRef(l.productId, inline),
     ...(l.quantity !== undefined ? {quantity: l.quantity} : {}),
     price: l.price.toProto(),
     ...(l.extensions ? {extensions: jsonObject(l.extensions, 'extensions')} : {}),
   };
 }
 
-/** The fields that proto `CartLineInput` and `AddCartLineRequest` share. */
-type ProtoLineFields = Pick<CartLineInput | AddCartLineRequest, 'productRef' | 'quantity' | 'price' | 'extensions'>;
+/** The fields that proto `LineItemInput` and `AddCartLineRequest` share. */
+type ProtoLineFields = Pick<ProtoLineItemInput | AddCartLineRequest, 'itemRef' | 'quantity' | 'price' | 'extensions'>;
 
 /**
- * Reads one proto cart line input into a `ProductLineInput`. Throws `WireError` when the product or price is absent
+ * Reads one proto line item input into a `LineItemInput`. Throws `WireError` when the item reference or price is absent
  * or malformed.
  */
-export function lineOf(line: ProtoLineFields, field: string): ProductLineInput {
-  const ref = line.productRef;
-  if (ref.case === undefined) throw new WireError(`${field} needs exactly one of product_id and product`);
+export function lineOf(line: ProtoLineFields, field: string): LineItemInput {
+  const ref = line.itemRef;
+  if (ref.case === undefined) throw new WireError(`${field} needs exactly one of product_id and item`);
   const price = BasePrice.fromProto(line.price, `${field}.price`);
-  const product = ref.case === 'product' ? definitionOf(ref.value, `${field}.product`) : undefined;
-  if (product !== undefined) assertLineProductPrice(product, price);
+  const item = ref.case === 'item' ? definitionOf(ref.value, `${field}.item`) : undefined;
+  if (item !== undefined) assertLineItemPrice(item, price);
   return {
-    ...(ref.case === 'productId' ? {productId: ref.value} : {product}),
+    ...(ref.case === 'productId' ? {productId: ref.value} : {item}),
     ...(line.quantity !== undefined ? {quantity: line.quantity} : {}),
     price,
     ...(line.extensions ? {extensions: line.extensions as JsonExtensions} : {}),

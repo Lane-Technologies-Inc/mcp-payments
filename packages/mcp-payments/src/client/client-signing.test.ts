@@ -69,14 +69,14 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
         const signed = readSigned(req.signedMandates);
         const cart = signed.find((m) => m.kind === 'cart');
         if (!cart) {
-          const products = [{product_id: 'p_1', product_version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
+          const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
           const toolCall = {tool_name: req.tool, args_hash: req.argsHash};
           const cartHash = computeCartHash({
             resource: RESOURCE.href,
             checkoutId: 'chk_sig_1',
             sessionOwner: req.caller!.sub,
             environment: 'sandbox',
-            products,
+            lineItems,
             maximumTotalCents: 500,
             toolCall,
             acceptedProcessors: [PROCESSOR],
@@ -93,7 +93,7 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
             environment: 'sandbox',
             currency: 'USD',
             maximum_total_cents: 500,
-            products,
+            line_items: lineItems,
             tool_call: toolCall,
             accepted_processors: [PROCESSOR],
           });
@@ -118,8 +118,9 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
                 checkout_id: verified.checkout_id,
                 tool: req.tool,
                 maximum_total_cents: verified.maximum_total_cents,
+                predicted_budget_cents: verified.predicted_budget_cents,
                 currency: verified.currency,
-                products: verified.products,
+                line_items: verified.line_items,
                 accepted_processors: [{processor_client_id: PROCESSOR, name: 'Lane Pay'}],
                 supported_payment_methods: [
                   {
@@ -264,7 +265,7 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
             iat: NOW + 5,
             checkout_id: req.checkoutId,
             payment_mandate_id: 'pm_1',
-            product_id: req.productId,
+            ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
             amount_cents: Number(req.amountCents ?? 100n),
             idempotency_key: req.idempotencyKey ?? 'k',
           });
@@ -298,7 +299,7 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
                 iat: NOW + 6,
                 checkout_id: item.checkoutId,
                 payment_mandate_id: 'pm_1',
-                product_id: item.productId,
+                ...(item.lineItemId !== undefined ? {line_item_id: item.lineItemId} : {}),
                 amount_cents: Number(item.amountCents ?? 100n),
                 idempotency_key: item.idempotencyKey,
               });
@@ -359,7 +360,7 @@ describe('thin client SigningRequired flow over Connect', () => {
 
       const chg = await actor.emitCharge({
         checkoutId: 'chk_sig_1',
-        productId: 'p_1',
+        lineItemId: 'p_1',
         amountCents: 250,
         idempotencyKey: 'k_single',
       });
@@ -368,8 +369,8 @@ describe('thin client SigningRequired flow over Connect', () => {
       expect(chg.receipt.amount_cents).toBe(250);
 
       const batch = await actor.emitCharges([
-        {checkoutId: 'chk_sig_1', productId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
-        {checkoutId: 'chk_sig_1', productId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
+        {checkoutId: 'chk_sig_1', lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
+        {checkoutId: 'chk_sig_1', lineItemId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
       ]);
       expect(batch.map((r) => (r.status === RecordStatus.Recorded ? r.receipt.amount_cents : null))).toEqual([100, 150]);
       expect(receivedJws.charge_receipt).toHaveLength(3);
@@ -457,7 +458,7 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
     await lane.as(CALLER).requirePayment({tool: 'buy', cartId: 'c1', args: {}, productId: 'p_1', price: new FixedPrice({amount_cents: 500})});
     await lane.as(CALLER).openCheckout({cartId: 'c2'});
-    await lane.as(CALLER).emitCharge({cartId: 'c3', productId: 'p_1', amountCents: 500});
+    await lane.as(CALLER).emitCharge({cartId: 'c3', lineItemId: 'p_1', amountCents: 500});
     expect(seen).toEqual({
       requirePayment: RESOURCE.href,
       openCheckout: RESOURCE.href,

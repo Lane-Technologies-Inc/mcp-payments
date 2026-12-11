@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/common/v1/common.proto.
  */
 export const file_mcp_payments_common_v1_common: GenFile = /*@__PURE__*/
-  fileDesc("CiNtY3BfcGF5bWVudHMvY29tbW9uL3YxL2NvbW1vbi5wcm90bxIWbWNwX3BheW1lbnRzLmNvbW1vbi52MSJNCgdSZWZ1c2FsEjEKBGNvZGUYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlEg8KB21lc3NhZ2UYAiABKAkiKAoGQ2FsbGVyEgsKA3N1YhgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkiDwoNTWVyY2hhbnRBY3RvciJ8CgVBY3RvchIwCgZjYWxsZXIYASABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlckgAEjkKCG1lcmNoYW50GAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5NZXJjaGFudEFjdG9ySABCBgoEdHlwZSLfAQoJU2F2ZWRDYXJkEg8KB2NhcmRfaWQYASABKAkSDQoFYnJhbmQYAiABKAkSDQoFbGFzdDQYAyABKAkSEQoJZXhwX21vbnRoGAQgASgFEhAKCGV4cF95ZWFyGAUgASgFEhIKBWxhYmVsGAYgASgJSACIAQESFwoKaXNfZGVmYXVsdBgHIAEoCEgBiAEBEiAKE2F1dG9fY2hhcmdlX2FsbG93ZWQYCCABKAhIAogBAUIICgZfbGFiZWxCDQoLX2lzX2RlZmF1bHRCFgoUX2F1dG9fY2hhcmdlX2FsbG93ZWQidQoPVW5zaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEhAKCGp3dF90eXBlGAIgASgJEh0KFWNhbm9uaWNhbF9jbGFpbXNfanNvbhgDIAEoDCJPCg1TaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEgsKA2p3cxgCIAEoCSJ2Cg9TaWduaW5nUmVxdWlyZWQSOQoIbWFuZGF0ZXMYASADKAsyJy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlVuc2lnbmVkTWFuZGF0ZRIYCgtjaGVja291dF9pZBgCIAEoCUgAiAEBQg4KDF9jaGVja291dF9pZCIiCgpGaXhlZFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyJYCghVbml0UmF0ZRIMCgR1bml0GAEgASgJEhgKEHVuaXRfcHJpY2VfY2VudHMYAiABKAMSFgoJcGVyX3VuaXRzGAMgASgDSACIAQFCDAoKX3Blcl91bml0cyKPAQoLQ2hhcmdlVXNhZ2USEAoIcXVhbnRpdHkYASABKAkSDAoEdW5pdBgCIAEoCRIwCgxwZXJpb2Rfc3RhcnQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnBlcmlvZF9lbmQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIoABCg1WYXJpYWJsZVByaWNlEhUKDWJpbGxpbmdfdGVybXMYASABKAkSGAoLcXVvdGVfY2VudHMYAiABKANIAIgBARIuCgRyYXRlGAMgASgLMiAubWNwX3BheW1lbnRzLmNvbW1vbi52MS5Vbml0UmF0ZUIOCgxfcXVvdGVfY2VudHMikAEKDlJlY3VycmluZ1ByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAxI+CglmcmVxdWVuY3kYAiABKA4yKy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlY3VycmVuY2VGcmVxdWVuY3kSGAoLcXVvdGVfY2VudHMYAyABKANIAIgBAUIOCgxfcXVvdGVfY2VudHMiJQoNRGlzY291bnRQcmljZRIUCgxhbW91bnRfY2VudHMYASABKAMi/wEKDUNhcnRMaW5lUHJpY2USMwoFZml4ZWQYASABKAsyIi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkZpeGVkUHJpY2VIABI5Cgh2YXJpYWJsZRgCIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuVmFyaWFibGVQcmljZUgAEjsKCXJlY3VycmluZxgDIAEoCzImLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVjdXJyaW5nUHJpY2VIABI5CghkaXNjb3VudBgEIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuRGlzY291bnRQcmljZUgAQgYKBHR5cGUirwIKCENhcnRMaW5lEhIKCnByb2R1Y3RfaWQYASABKAkSFwoPcHJvZHVjdF92ZXJzaW9uGAIgASgFEg0KBXRpdGxlGAMgASgJEhgKC2Rlc2NyaXB0aW9uGAQgASgJSACIAQESKwoKZXh0ZW5zaW9ucxgGIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEAoIcXVhbnRpdHkYByABKAUSNAoFcHJpY2UYCCABKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhcnRMaW5lUHJpY2USIgoVYXBwbGllc190b19wcm9kdWN0X2lkGAkgASgJSAGIAQFCDgoMX2Rlc2NyaXB0aW9uQhgKFl9hcHBsaWVzX3RvX3Byb2R1Y3RfaWRKBAgFEAZSBGtpbmQqmQgKC1JlZnVzYWxDb2RlEhwKGFJFRlVTQUxfQ09ERV9VTlNQRUNJRklFRBAAEisKJ1JFRlVTQUxfQ09ERV9BUDJfQ0FMTEVSX1VOQVVUSEVOVElDQVRFRBABEiMKH1JFRlVTQUxfQ09ERV9BUDJfT1dORVJfTUlTTUFUQ0gQAhIkCiBSRUZVU0FMX0NPREVfQVAyX01BTkRBVEVfTUlTU0lORxADEiwKKFJFRlVTQUxfQ09ERV9BUDJfUEFZTUVOVF9SRUNFSVBUX01JU1NJTkcQBBIsCihSRUZVU0FMX0NPREVfQVAyX1BBWU1FTlRfUkVDRUlQVF9JTlZBTElEEAUSKwonUkVGVVNBTF9DT0RFX0FQMl9QUk9DRVNTT1JfTk9UX0FDQ0VQVEVEEAYSKAokUkVGVVNBTF9DT0RFX0FQMl9QUk9EVUNUX1VOQVZBSUxBQkxFEAcSHwobUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0VNUFRZEAgSIAocUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0ZST1pFThAJEigKJFJFRlVTQUxfQ09ERV9BUDJfQ0FSVF9MSU5FU19DT05GTElDVBAKEisKJ1JFRlVTQUxfQ09ERV9BUDJfRVZFTlRfQURNSVNTSU9OX0ZBSUxFRBALEicKI1JFRlVTQUxfQ09ERV9BUDJfQ0FSVF9IQVNIX01JU01BVENIEA0SKgomUkVGVVNBTF9DT0RFX0FQMl9UT09MX1JFVklTSU9OX0NIQU5HRUQQDhInCiNSRUZVU0FMX0NPREVfQVAyX0FSR1NfSEFTSF9NSVNNQVRDSBAPEiUKIVJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9SRVBMQVlFRBAQEiQKIFJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9FWFBJUkVEEBESKQolUkVGVVNBTF9DT0RFX0FQMl9FTlZJUk9OTUVOVF9NSVNNQVRDSBASEikKJVJFRlVTQUxfQ09ERV9BUDJfQlVZRVJfRklFTERTX01JU1NJTkcQExIsCihSRUZVU0FMX0NPREVfQVAyX0JVWUVSX0lERU5USVRZX01JU01BVENIEBQSJAogUkVGVVNBTF9DT0RFX0FQMl9DSEVDS09VVF9DTE9TRUQQFRIjCh9SRUZVU0FMX0NPREVfQVAyX0NIQVJHRV9JTlZBTElEEBYSHwobUkVGVVNBTF9DT0RFX1NUT1JFX0NPTkZMSUNUEBcSIAocUkVGVVNBTF9DT0RFX0lOVkFMSURfUkVRVUVTVBAYEhoKFlJFRlVTQUxfQ09ERV9OT1RfRk9VTkQQGSIECAwQDCooUkVGVVNBTF9DT0RFX0FQMl9FVkVOVF9BRE1JU1NJT05fVElNRU9VVCrPAQoKQnV5ZXJGaWVsZBIbChdCVVlFUl9GSUVMRF9VTlNQRUNJRklFRBAAEhUKEUJVWUVSX0ZJRUxEX0VNQUlMEAESFQoRQlVZRVJfRklFTERfUEhPTkUQAhIUChBCVVlFUl9GSUVMRF9OQU1FEAMSIAocQlVZRVJfRklFTERfU0hJUFBJTkdfQUREUkVTUxAEEh8KG0JVWUVSX0ZJRUxEX0JJTExJTkdfQUREUkVTUxAFEh0KGUJVWUVSX0ZJRUxEX0RBVEVfT0ZfQklSVEgQBiqvAQoLTWFuZGF0ZUtpbmQSHAoYTUFOREFURV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRTUFOREFURV9LSU5EX0NBUlQQARIfChtNQU5EQVRFX0tJTkRfQ0hBUkdFX1JFQ0VJUFQQAhIjCh9NQU5EQVRFX0tJTkRfT1JERVJfQ09ORklSTUFUSU9OEAMSJQohTUFOREFURV9LSU5EX0RFTElWRVJZX0FUVEVTVEFUSU9OEAQqiAIKE1JlY3VycmVuY2VGcmVxdWVuY3kSJAogUkVDVVJSRU5DRV9GUkVRVUVOQ1lfVU5TUEVDSUZJRUQQABIeChpSRUNVUlJFTkNFX0ZSRVFVRU5DWV9EQUlMWRABEh8KG1JFQ1VSUkVOQ0VfRlJFUVVFTkNZX1dFRUtMWRACEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0JJV0VFS0xZEAMSIAocUkVDVVJSRU5DRV9GUkVRVUVOQ1lfTU9OVEhMWRAEEiIKHlJFQ1VSUkVOQ0VfRlJFUVVFTkNZX1FVQVJURVJMWRAFEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0FOTlVBTExZEAZiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("CiNtY3BfcGF5bWVudHMvY29tbW9uL3YxL2NvbW1vbi5wcm90bxIWbWNwX3BheW1lbnRzLmNvbW1vbi52MSJNCgdSZWZ1c2FsEjEKBGNvZGUYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlEg8KB21lc3NhZ2UYAiABKAkiKAoGQ2FsbGVyEgsKA3N1YhgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkiDwoNTWVyY2hhbnRBY3RvciJ8CgVBY3RvchIwCgZjYWxsZXIYASABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlckgAEjkKCG1lcmNoYW50GAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5NZXJjaGFudEFjdG9ySABCBgoEdHlwZSLfAQoJU2F2ZWRDYXJkEg8KB2NhcmRfaWQYASABKAkSDQoFYnJhbmQYAiABKAkSDQoFbGFzdDQYAyABKAkSEQoJZXhwX21vbnRoGAQgASgFEhAKCGV4cF95ZWFyGAUgASgFEhIKBWxhYmVsGAYgASgJSACIAQESFwoKaXNfZGVmYXVsdBgHIAEoCEgBiAEBEiAKE2F1dG9fY2hhcmdlX2FsbG93ZWQYCCABKAhIAogBAUIICgZfbGFiZWxCDQoLX2lzX2RlZmF1bHRCFgoUX2F1dG9fY2hhcmdlX2FsbG93ZWQidQoPVW5zaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEhAKCGp3dF90eXBlGAIgASgJEh0KFWNhbm9uaWNhbF9jbGFpbXNfanNvbhgDIAEoDCJPCg1TaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEgsKA2p3cxgCIAEoCSJ2Cg9TaWduaW5nUmVxdWlyZWQSOQoIbWFuZGF0ZXMYASADKAsyJy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlVuc2lnbmVkTWFuZGF0ZRIYCgtjaGVja291dF9pZBgCIAEoCUgAiAEBQg4KDF9jaGVja291dF9pZCIiCgpGaXhlZFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyJYCghVbml0UmF0ZRIMCgR1bml0GAEgASgJEhgKEHVuaXRfcHJpY2VfY2VudHMYAiABKAMSFgoJcGVyX3VuaXRzGAMgASgDSACIAQFCDAoKX3Blcl91bml0cyKPAQoLQ2hhcmdlVXNhZ2USEAoIcXVhbnRpdHkYASABKAkSDAoEdW5pdBgCIAEoCRIwCgxwZXJpb2Rfc3RhcnQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnBlcmlvZF9lbmQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIrIBCg1WYXJpYWJsZVByaWNlEhUKDWJpbGxpbmdfdGVybXMYASABKAkSGAoLcXVvdGVfY2VudHMYAiABKANIAIgBARIuCgRyYXRlGAMgASgLMiAubWNwX3BheW1lbnRzLmNvbW1vbi52MS5Vbml0UmF0ZRIcCg9lc3RpbWF0ZWRfdW5pdHMYBCABKAlIAYgBAUIOCgxfcXVvdGVfY2VudHNCEgoQX2VzdGltYXRlZF91bml0cyKQAQoOUmVjdXJyaW5nUHJpY2USFAoMYW1vdW50X2NlbnRzGAEgASgDEj4KCWZyZXF1ZW5jeRgCIAEoDjIrLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVjdXJyZW5jZUZyZXF1ZW5jeRIYCgtxdW90ZV9jZW50cxgDIAEoA0gAiAEBQg4KDF9xdW90ZV9jZW50cyIlCg1EaXNjb3VudFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyL/AQoNTGluZUl0ZW1QcmljZRIzCgVmaXhlZBgBIAEoCzIiLm1jcF9wYXltZW50cy5jb21tb24udjEuRml4ZWRQcmljZUgAEjkKCHZhcmlhYmxlGAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5WYXJpYWJsZVByaWNlSAASOwoJcmVjdXJyaW5nGAMgASgLMiYubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWN1cnJpbmdQcmljZUgAEjkKCGRpc2NvdW50GAQgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5EaXNjb3VudFByaWNlSABCBgoEdHlwZSKPAgoITGluZUl0ZW0SCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRINCgV0aXRsZRgDIAEoCRIYCgtkZXNjcmlwdGlvbhgEIAEoCUgAiAEBEisKCmV4dGVuc2lvbnMYBiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCHF1YW50aXR5GAcgASgFEjQKBXByaWNlGAggASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5MaW5lSXRlbVByaWNlEhoKDWFwcGxpZXNfdG9faWQYCSABKAlIAYgBAUIOCgxfZGVzY3JpcHRpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgFEAZSBGtpbmQqmQgKC1JlZnVzYWxDb2RlEhwKGFJFRlVTQUxfQ09ERV9VTlNQRUNJRklFRBAAEisKJ1JFRlVTQUxfQ09ERV9BUDJfQ0FMTEVSX1VOQVVUSEVOVElDQVRFRBABEiMKH1JFRlVTQUxfQ09ERV9BUDJfT1dORVJfTUlTTUFUQ0gQAhIkCiBSRUZVU0FMX0NPREVfQVAyX01BTkRBVEVfTUlTU0lORxADEiwKKFJFRlVTQUxfQ09ERV9BUDJfUEFZTUVOVF9SRUNFSVBUX01JU1NJTkcQBBIsCihSRUZVU0FMX0NPREVfQVAyX1BBWU1FTlRfUkVDRUlQVF9JTlZBTElEEAUSKwonUkVGVVNBTF9DT0RFX0FQMl9QUk9DRVNTT1JfTk9UX0FDQ0VQVEVEEAYSKAokUkVGVVNBTF9DT0RFX0FQMl9QUk9EVUNUX1VOQVZBSUxBQkxFEAcSHwobUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0VNUFRZEAgSIAocUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0ZST1pFThAJEigKJFJFRlVTQUxfQ09ERV9BUDJfQ0FSVF9MSU5FU19DT05GTElDVBAKEisKJ1JFRlVTQUxfQ09ERV9BUDJfRVZFTlRfQURNSVNTSU9OX0ZBSUxFRBALEicKI1JFRlVTQUxfQ09ERV9BUDJfQ0FSVF9IQVNIX01JU01BVENIEA0SKgomUkVGVVNBTF9DT0RFX0FQMl9UT09MX1JFVklTSU9OX0NIQU5HRUQQDhInCiNSRUZVU0FMX0NPREVfQVAyX0FSR1NfSEFTSF9NSVNNQVRDSBAPEiUKIVJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9SRVBMQVlFRBAQEiQKIFJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9FWFBJUkVEEBESKQolUkVGVVNBTF9DT0RFX0FQMl9FTlZJUk9OTUVOVF9NSVNNQVRDSBASEikKJVJFRlVTQUxfQ09ERV9BUDJfQlVZRVJfRklFTERTX01JU1NJTkcQExIsCihSRUZVU0FMX0NPREVfQVAyX0JVWUVSX0lERU5USVRZX01JU01BVENIEBQSJAogUkVGVVNBTF9DT0RFX0FQMl9DSEVDS09VVF9DTE9TRUQQFRIjCh9SRUZVU0FMX0NPREVfQVAyX0NIQVJHRV9JTlZBTElEEBYSHwobUkVGVVNBTF9DT0RFX1NUT1JFX0NPTkZMSUNUEBcSIAocUkVGVVNBTF9DT0RFX0lOVkFMSURfUkVRVUVTVBAYEhoKFlJFRlVTQUxfQ09ERV9OT1RfRk9VTkQQGSIECAwQDCooUkVGVVNBTF9DT0RFX0FQMl9FVkVOVF9BRE1JU1NJT05fVElNRU9VVCrPAQoKQnV5ZXJGaWVsZBIbChdCVVlFUl9GSUVMRF9VTlNQRUNJRklFRBAAEhUKEUJVWUVSX0ZJRUxEX0VNQUlMEAESFQoRQlVZRVJfRklFTERfUEhPTkUQAhIUChBCVVlFUl9GSUVMRF9OQU1FEAMSIAocQlVZRVJfRklFTERfU0hJUFBJTkdfQUREUkVTUxAEEh8KG0JVWUVSX0ZJRUxEX0JJTExJTkdfQUREUkVTUxAFEh0KGUJVWUVSX0ZJRUxEX0RBVEVfT0ZfQklSVEgQBiqvAQoLTWFuZGF0ZUtpbmQSHAoYTUFOREFURV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRTUFOREFURV9LSU5EX0NBUlQQARIfChtNQU5EQVRFX0tJTkRfQ0hBUkdFX1JFQ0VJUFQQAhIjCh9NQU5EQVRFX0tJTkRfT1JERVJfQ09ORklSTUFUSU9OEAMSJQohTUFOREFURV9LSU5EX0RFTElWRVJZX0FUVEVTVEFUSU9OEAQqiAIKE1JlY3VycmVuY2VGcmVxdWVuY3kSJAogUkVDVVJSRU5DRV9GUkVRVUVOQ1lfVU5TUEVDSUZJRUQQABIeChpSRUNVUlJFTkNFX0ZSRVFVRU5DWV9EQUlMWRABEh8KG1JFQ1VSUkVOQ0VfRlJFUVVFTkNZX1dFRUtMWRACEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0JJV0VFS0xZEAMSIAocUkVDVVJSRU5DRV9GUkVRVUVOQ1lfTU9OVEhMWRAEEiIKHlJFQ1VSUkVOQ0VfRlJFUVVFTkNZX1FVQVJURVJMWRAFEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0FOTlVBTExZEAZiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * The refusal of a request. A business refusal is an answer, not an error:
@@ -381,8 +381,8 @@ export const ChargeUsageSchema: GenMessage<ChargeUsage> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 10);
 
 /**
- * A line whose amount the merchant learns only when it bills, for example
- * usage.
+ * A line item whose amount the merchant learns only when it bills, for example
+ * usage or a dynamic bid/fee.
  *
  * @generated from message mcp_payments.common.v1.VariablePrice
  */
@@ -396,8 +396,9 @@ export type VariablePrice = Message<"mcp_payments.common.v1.VariablePrice"> & {
   billingTerms: string;
 
   /**
-   * The estimate of the merchant of what the line will bill, in integer cents.
-   * It counts toward the cart budget; absent counts as 0. It caps no charge.
+   * The estimate of the merchant of what the line item will bill, in integer
+   * cents. It counts toward the predicted budget; absent derives from
+   * `rate * estimated_units` when both are set, else 0. It caps no charge.
    *
    * @generated from field: optional int64 quote_cents = 2;
    */
@@ -405,13 +406,23 @@ export type VariablePrice = Message<"mcp_payments.common.v1.VariablePrice"> & {
 
   /**
    * Optional machine-checkable unit rate. When set, every charge on this line
-   * must declare matching `ChargeUsage.unit`, and both engine and processor
-   * verify billed cents against `quantity * unit_price_cents / per_units`
-   * (after any remaining cart discount targeting this line).
+   * item must declare matching `ChargeUsage.unit`, and both engine and
+   * processor verify billed cents against `quantity * unit_price_cents / per_units`
+   * (after any remaining cart discount targeting this line item).
    *
    * @generated from field: mcp_payments.common.v1.UnitRate rate = 3;
    */
   rate?: UnitRate | undefined;
+
+  /**
+   * Optional estimated unit quantity (positive decimal string, e.g. "10" or
+   * "2.5") paired with `rate`. When `quote_cents` is absent, contributes
+   * `round(estimated_units * unit_price_cents / per_units)` to
+   * `predicted_budget_cents`.
+   *
+   * @generated from field: optional string estimated_units = 4;
+   */
+  estimatedUnits?: string | undefined;
 };
 
 /**
@@ -422,14 +433,14 @@ export const VariablePriceSchema: GenMessage<VariablePrice> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 11);
 
 /**
- * A line that the processor bills each period through a subscription.
+ * A line item that the processor bills each period through a subscription.
  *
  * @generated from message mcp_payments.common.v1.RecurringPrice
  */
 export type RecurringPrice = Message<"mcp_payments.common.v1.RecurringPrice"> & {
   /**
-   * The amount of one period for the whole line and its `quantity`, in integer
-   * cents; not a unit price.
+   * The amount of one period for the whole line item and its `quantity`, in
+   * integer cents; not a unit price.
    *
    * @generated from field: int64 amount_cents = 1;
    */
@@ -441,9 +452,9 @@ export type RecurringPrice = Message<"mcp_payments.common.v1.RecurringPrice"> & 
   frequency: RecurrenceFrequency;
 
   /**
-   * The estimate of the merchant of what the line will bill over its expected
-   * term, in integer cents. It counts toward the cart budget; absent counts as
-   * one period, `amount_cents`. It limits no period.
+   * The estimate of the merchant of what the line item will bill over its
+   * expected term, in integer cents. It counts toward the predicted budget;
+   * absent counts as one period, `amount_cents`. It limits no period.
    *
    * @generated from field: optional int64 quote_cents = 3;
    */
@@ -459,13 +470,13 @@ export const RecurringPriceSchema: GenMessage<RecurringPrice> = /*@__PURE__*/
 
 /**
  * A negative price adjustment for a discount or promotion. May only be
- * attached to a `DiscountProduct` (`applies_to_product_id` set).
+ * attached to a discount line item (`applies_to_id` set).
  *
  * @generated from message mcp_payments.common.v1.DiscountPrice
  */
 export type DiscountPrice = Message<"mcp_payments.common.v1.DiscountPrice"> & {
   /**
-   * The negative amount of the whole discount line for its `quantity`, in
+   * The negative amount of the whole discount line item for its `quantity`, in
    * integer cents (strictly negative, <= -1); not a unit price.
    *
    * @generated from field: int64 amount_cents = 1;
@@ -481,11 +492,11 @@ export const DiscountPriceSchema: GenMessage<DiscountPrice> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 13);
 
 /**
- * @generated from message mcp_payments.common.v1.CartLinePrice
+ * @generated from message mcp_payments.common.v1.LineItemPrice
  */
-export type CartLinePrice = Message<"mcp_payments.common.v1.CartLinePrice"> & {
+export type LineItemPrice = Message<"mcp_payments.common.v1.LineItemPrice"> & {
   /**
-   * @generated from oneof mcp_payments.common.v1.CartLinePrice.type
+   * @generated from oneof mcp_payments.common.v1.LineItemPrice.type
    */
   type: {
     /**
@@ -515,28 +526,29 @@ export type CartLinePrice = Message<"mcp_payments.common.v1.CartLinePrice"> & {
 };
 
 /**
- * Describes the message mcp_payments.common.v1.CartLinePrice.
- * Use `create(CartLinePriceSchema)` to create a new message.
+ * Describes the message mcp_payments.common.v1.LineItemPrice.
+ * Use `create(LineItemPriceSchema)` to create a new message.
  */
-export const CartLinePriceSchema: GenMessage<CartLinePrice> = /*@__PURE__*/
+export const LineItemPriceSchema: GenMessage<LineItemPrice> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 14);
 
 /**
- * A buyer-facing product line of the signed cart. It never carries the private
- * `metadata` of the product.
+ * A buyer-facing line item of the signed cart mandate (a product, service fee,
+ * variable usage item, recurring plan, or discount). It never carries private
+ * merchant `metadata`.
  *
- * @generated from message mcp_payments.common.v1.CartLine
+ * @generated from message mcp_payments.common.v1.LineItem
  */
-export type CartLine = Message<"mcp_payments.common.v1.CartLine"> & {
+export type LineItem = Message<"mcp_payments.common.v1.LineItem"> & {
   /**
-   * @generated from field: string product_id = 1;
+   * @generated from field: string id = 1;
    */
-  productId: string;
+  id: string;
 
   /**
-   * @generated from field: int32 product_version = 2;
+   * @generated from field: int32 version = 2;
    */
-  productVersion: number;
+  version: number;
 
   /**
    * The title the approval page shows.
@@ -566,25 +578,25 @@ export type CartLine = Message<"mcp_payments.common.v1.CartLine"> & {
   quantity: number;
 
   /**
-   * @generated from field: mcp_payments.common.v1.CartLinePrice price = 8;
+   * @generated from field: mcp_payments.common.v1.LineItemPrice price = 8;
    */
-  price?: CartLinePrice | undefined;
+  price?: LineItemPrice | undefined;
 
   /**
-   * Set exclusively on discount lines (`DiscountProduct` + `DiscountPrice`):
-   * the `product_id` of the target product in the cart that this discount
-   * applies to.
+   * Set exclusively on discount line items (`DiscountProduct` +
+   * `DiscountPrice`): the `id` of the target line item in the cart that this
+   * discount applies to.
    *
-   * @generated from field: optional string applies_to_product_id = 9;
+   * @generated from field: optional string applies_to_id = 9;
    */
-  appliesToProductId?: string | undefined;
+  appliesToId?: string | undefined;
 };
 
 /**
- * Describes the message mcp_payments.common.v1.CartLine.
- * Use `create(CartLineSchema)` to create a new message.
+ * Describes the message mcp_payments.common.v1.LineItem.
+ * Use `create(LineItemSchema)` to create a new message.
  */
-export const CartLineSchema: GenMessage<CartLine> = /*@__PURE__*/
+export const LineItemSchema: GenMessage<LineItem> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 15);
 
 /**

@@ -22,12 +22,12 @@ import {
 } from './harness.js';
 import {SERVICE_IDS, type ConformanceCheck} from './specs.js';
 
-const line = (productId: string, price: FixedPrice | VariablePrice) =>
-  lineFields({product: {id: productId, title: 'Conformance line'}, price});
+const line = (lineItemId: string, price: FixedPrice | VariablePrice) =>
+  lineFields({item: {id: lineItemId, title: 'Conformance line'}, price});
 
-const linesOf = (res: Outcome): readonly {product_id: string; quantity: number}[] => {
+const linesOf = (res: Outcome): readonly {id: string; quantity: number}[] => {
   expectThat(res.outcome.case === 'cart', `the cart rpc answered ${caseOf(res)}`);
-  return Cart.fromProto(res.outcome.value as ProtoCart).products;
+  return Cart.fromProto(res.outcome.value as ProtoCart).lineItems;
 };
 
 /** Runs `CatalogService` and `CartService` conformance checks (`catalog.round_trip` and `cart.*`). */
@@ -65,7 +65,7 @@ export async function runMerchantCatalogCartChecks(ctx: ConformanceContext): Pro
         expectThat(linesOf(await rpc.cart.addCartLine({cartId, caller: CALLER, ...line('a', new FixedPrice({amount_cents: 100}))})).length === 1, 'AddCartLine did not answer one line');
         expectThat(linesOf(await rpc.cart.addCartLine({cartId, caller: CALLER, ...line('b', new FixedPrice({amount_cents: 200}))})).length === 2, 'AddCartLine did not answer two lines');
         expectThat(linesOf(await rpc.cart.getCart({cartId, caller: CALLER})).length === 2, 'GetCart did not answer the two lines');
-        expectThat(linesOf(await rpc.cart.removeCartLine({cartId, caller: CALLER, productId: 'a'})).map((l) => l.product_id).join() === 'b', 'RemoveCartLine did not remove the line');
+        expectThat(linesOf(await rpc.cart.removeCartLine({cartId, caller: CALLER, lineItemId: 'a'})).map((l) => l.id).join() === 'b', 'RemoveCartLine did not remove the line');
         expectThat(linesOf(await rpc.cart.clearCart({cartId, caller: CALLER})).length === 0, 'ClearCart did not empty the cart');
       }),
     );
@@ -97,17 +97,17 @@ export async function runMerchantCatalogCartChecks(ctx: ConformanceContext): Pro
         const withPromo = await rpc.cart.addCartLine({
           cartId,
           caller: CALLER,
-          ...lineFields({product: promo, price: new DiscountPrice({amount_cents: -50})}),
+          ...lineFields({item: promo, price: new DiscountPrice({amount_cents: -50})}),
         });
         expectThat(withPromo.outcome.case === 'cart', `adding DiscountProduct answered ${caseOf(withPromo)}`);
         if (withPromo.outcome.case === 'cart') {
           const cart = Cart.fromProto(withPromo.outcome.value);
-          expectThat(cart.quotedCents === 150, `expected discounted quotedCents 150, got ${cart.quotedCents}`);
+          expectThat(cart.predictedBudgetCents === 150, `expected discounted predictedBudgetCents 150, got ${cart.predictedBudgetCents}`);
         }
         const invalidAttach = await rpc.cart.addCartLine({
           cartId,
           caller: CALLER,
-          productRef: {case: 'product', value: {id: 'plain-bad', title: 'Plain'}},
+          itemRef: {case: 'item', value: {id: 'plain-bad', title: 'Plain'}},
           price: {type: {case: 'discount', value: {amountCents: -50n}}},
           currency: CURRENCY,
         });

@@ -4,11 +4,11 @@
  */
 
 import {Cart} from '../catalog/cart.js';
-import type {CartLinePrice} from '../catalog/prices.js';
+import type {LineItemPrice} from '../catalog/prices.js';
 import {CURRENCY} from '../definitions.js';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions} from '../lib/json.js';
 import {buyerFieldCodec, type BuyerField} from '../lib/proto.js';
-import {CartMandate, computeCartHash} from './cart-mandate.js';
+import {CartMandate, verifyCartMandateIntegrity} from './cart-mandate.js';
 import {normalizeReceiptMetadata, type ReceiptMetadata} from './mandate.js';
 import {
   CHARGE_USAGE,
@@ -51,7 +51,7 @@ export function chargeReceiptMismatch(
   call: {
     issuers: readonly string[];
     checkoutId: string;
-    productId: string;
+    lineItemId?: string;
     idempotencyKey: string;
     amountCents?: number;
     usage?: ChargeUsageInput;
@@ -62,7 +62,7 @@ export function chargeReceiptMismatch(
 ): string | undefined {
   return mismatch(prepared, (c: ChargeReceiptClaims) => new ChargeReceipt(c), call.issuers, {
     checkout_id: call.checkoutId,
-    product_id: call.productId,
+    line_item_id: call.lineItemId || undefined,
     idempotency_key: call.idempotencyKey,
     reason: call.reason || undefined,
     follows: call.follows || undefined,
@@ -101,14 +101,14 @@ export function deliveryAttestationMismatch(
   });
 }
 
-/** One cart line that the `RequirePayment` call names: its product id when the call names one, its quantity and its price. */
-export type PreparedCartLine = {productId?: string; quantity: number; price: CartLinePrice};
+/** One line item that the `RequirePayment` call names: its line item id when the call names one, its quantity and its price. */
+export type PreparedCartLine = {lineItemId?: string; quantity: number; price: LineItemPrice};
 
 /**
  * Answers the first field of a prepared cart mandate that does not equal the `RequirePayment` call, or `undefined`:
  * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, the requested
- * buyer fields, the extensions, a `maximum_total_cents` that is the quoted total of the lines, a `cart_hash` over the
- * claims, and the lines when the call names them. Throws `RangeError` for a line price that its class refuses.
+ * buyer fields, the extensions, the predicted and maximum budgets, a valid `cart_hash` over the claims, and the line
+ * items when the call names them. Throws `RangeError` for a line price that its class refuses.
  */
 export function cartMandateMismatch(
   prepared: PreparedMandate,
@@ -119,6 +119,9 @@ export function cartMandateMismatch(
     argsHash: string;
     contractHash?: string;
     lines?: readonly PreparedCartLine[];
+    budgetCents?: number;
+    predictedBudgetCents?: number;
+    description?: string;
     acceptedProcessors?: readonly string[];
     requiredBuyerFields?: readonly BuyerField[];
     cartExtensions?: JsonExtensions;
@@ -169,28 +172,28 @@ export function cartMandateMismatch(
       if (cart.tool_call.tool_name !== call.toolName) return 'tool_call.tool_name';
       if (cart.tool_call.args_hash !== call.argsHash) return 'tool_call.args_hash';
       if (call.contractHash !== undefined && cart.tool_call.contract_hash !== call.contractHash) return 'tool_call.contract_hash';
-      if (new Cart(cart.products.map((product) => ({product}))).quotedCents !== cart.maximum_total_cents) return 'maximum_total_cents';
-      const hash = computeCartHash({
-        resource: cart.iss,
-        checkoutId: cart.checkout_id,
-        sessionOwner: cart.sub,
-        ...(cart.environment !== undefined ? {environment: cart.environment} : {}),
-        toolCall: cart.tool_call,
-        products: cart.products,
-        maximumTotalCents: cart.maximum_total_cents,
-        ...(cart.requested_buyer_fields ? {requestedBuyerFields: cart.requested_buyer_fields} : {}),
-        ...(cart.extensions ? {extensions: cart.extensions} : {}),
-        ...(cart.mandate_links ? {mandateLinks: cart.mandate_links} : {}),
-        acceptedProcessors: cart.accepted_processors,
-      });
-      if (hash !== cart.cart_hash) return 'cart_hash';
+      const linePredicted = new Cart(cart.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+      if (call.budgetCents !== undefined) {
+        if (cart.maximum_total_cents !== call.budgetCents) return 'maximum_total_cents';
+      } else if (cart.line_items.length > 0 && cart.maximum_total_cents !== linePredicted) {
+        return 'maximum_total_cents';
+      }
+      if (call.predictedBudgetCents !== undefined && cart.predicted_budget_cents !== call.predictedBudgetCents) {
+        return 'predicted_budget_cents';
+      }
+      if (call.description !== undefined) {
+        const expectedDesc = call.description.trim() || undefined;
+        if (cart.description !== expectedDesc) return 'description';
+      }
+      const integrity = verifyCartMandateIntegrity(cart);
+      if (!integrity.ok) return integrity.code === 'ap2_cart_hash_mismatch' ? 'cart_hash' : 'claims';
       if (!call.lines) return undefined;
-      if (call.lines.length !== cart.products.length) return 'products';
+      if (call.lines.length !== cart.line_items.length) return 'line_items';
       for (const [i, line] of call.lines.entries()) {
-        const p = cart.products[i]!;
-        if (line.productId !== undefined && p.product_id !== line.productId) return `products[${i}].product_id`;
-        if (p.quantity !== line.quantity) return `products[${i}].quantity`;
-        if (stableJson(p.price) !== stableJson(line.price)) return `products[${i}].price`;
+        const p = cart.line_items[i]!;
+        if (line.lineItemId !== undefined && p.id !== line.lineItemId) return `line_items[${i}].id`;
+        if (p.quantity !== line.quantity) return `line_items[${i}].quantity`;
+        if (stableJson(p.price) !== stableJson(line.price)) return `line_items[${i}].price`;
       }
       return undefined;
     },

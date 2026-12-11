@@ -22,9 +22,9 @@ import {
 } from './harness.js';
 import {SERVICE_IDS, type ConformanceCheck} from './specs.js';
 
-const linesOf = (res: Outcome): readonly {product_id: string; quantity: number}[] => {
+const linesOf = (res: Outcome): readonly {id: string; quantity: number}[] => {
   expectThat(res.outcome.case === 'cart', `the cart rpc answered ${caseOf(res)}`);
-  return Cart.fromProto(res.outcome.value as ProtoCart).products;
+  return Cart.fromProto(res.outcome.value as ProtoCart).lineItems;
 };
 
 /** Runs `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, and `MandateSigningService` checks. */
@@ -40,7 +40,7 @@ export async function runMerchantOperationChecks(ctx: ConformanceContext): Promi
           await rpc.cart.addCartLine({
             cartId,
             caller: CALLER,
-            ...lineFields({product: {id: 'a', title: 'Conformance line'}, price: new FixedPrice({amount_cents: 300})}),
+            ...lineFields({item: {id: 'a', title: 'Conformance line'}, price: new FixedPrice({amount_cents: 300})}),
           }),
         );
         const req = {
@@ -73,10 +73,38 @@ export async function runMerchantOperationChecks(ctx: ConformanceContext): Promi
         expectThat(mandates.outcome.case === 'mandates' && mandates.outcome.value.mandates.length >= 1, `ListCheckoutMandates answered ${caseOf(mandates)}`);
         const graph = await rpc.checkout.getCheckoutMandateGraph({checkoutId});
         expectThat(graph.outcome.case === 'graph', `GetCheckoutMandateGraph answered ${caseOf(graph)}`);
+        const pricingMissing = await rpc.checkout.updateCheckoutPricing({
+          checkoutId: `chk_missing_${run}`,
+          actor: CALLER_ACTOR,
+          budgetCents: 1000n,
+        });
+        expectThat(pricingMissing.outcome.case === 'refusal', `UpdateCheckoutPricing for unknown checkout answered ${caseOf(pricingMissing)}`);
         const cancelled = await rpc.checkout.cancelCheckout({checkoutId, actor: CALLER_ACTOR, reason: 'conformance'});
         expectThat(cancelled.outcome.case === 'cancelled', `CancelCheckout answered ${caseOf(cancelled)}`);
         const missing = await rpc.checkout.getCheckout({checkoutId: `chk_missing_${run}`, actor: CALLER_ACTOR});
         expectThat(missing.outcome.case === 'read' && missing.outcome.value.checkout === undefined, `GetCheckout for missing checkout answered ${caseOf(missing)}`);
+        const budgetReq = {
+          cartId: `conformance-budget-${run}`,
+          caller: CALLER,
+          budgetCents: 2500n,
+          predictedBudgetCents: 1000n,
+          description: 'Conformance budget envelope',
+          ...(resource ? {resource: resource.href} : {}),
+          ...(signer ? {clientSigning: true} : {}),
+        };
+        let budgetOpened = await rpc.checkout.openCheckout(budgetReq);
+        if (signer && budgetOpened.outcome.case === 'signingRequired') {
+          const prepared = parseUnsignedMandates(budgetOpened.outcome.value.mandates, 'conformance.open_budget_checkout');
+          const signedMandates = signedMandatesToProto(await signMandates(prepared, signer));
+          budgetOpened = await rpc.checkout.openCheckout({...budgetReq, signedMandates});
+        }
+        expectThat(budgetOpened.outcome.case === 'paymentRequired', `budget-only OpenCheckout answered ${caseOf(budgetOpened)}`);
+        if (budgetOpened.outcome.case === 'paymentRequired') {
+          expectThat(budgetOpened.outcome.value.lineItems.length === 0, 'budget-only OpenCheckout should have zero line_items');
+          expectThat(budgetOpened.outcome.value.maximumTotalCents === 2500n, `expected maximumTotalCents 2500, got ${budgetOpened.outcome.value.maximumTotalCents}`);
+          expectThat(budgetOpened.outcome.value.predictedBudgetCents === 1000n, `expected predictedBudgetCents 1000, got ${budgetOpened.outcome.value.predictedBudgetCents}`);
+          await rpc.checkout.cancelCheckout({checkoutId: budgetOpened.outcome.value.checkoutId, actor: CALLER_ACTOR, reason: 'conformance'});
+        }
       }),
     );
   }
@@ -88,7 +116,7 @@ export async function runMerchantOperationChecks(ctx: ConformanceContext): Promi
         const emit = await rpc.billing.emitCharge({
           checkoutId: missingId,
           actor: CALLER_ACTOR,
-          productId: 'conformance-usage',
+          lineItemId: 'conformance-usage',
           amountCents: 100n,
           idempotencyKey: `bill_${run}`,
         });
@@ -96,7 +124,7 @@ export async function runMerchantOperationChecks(ctx: ConformanceContext): Promi
         const emptyBatch = await rpc.billing.emitCharges({charges: []});
         expectThat(emptyBatch.outcome.case === 'results' && emptyBatch.outcome.value.results.length === 0, `EmitCharges([]) answered ${caseOf(emptyBatch)}`);
         const batchMissing = await rpc.billing.emitCharges({
-          charges: [{checkoutId: missingId, actor: CALLER_ACTOR, productId: 'conformance-usage', amountCents: 100n, idempotencyKey: `bill_b_${run}`}],
+          charges: [{checkoutId: missingId, actor: CALLER_ACTOR, lineItemId: 'conformance-usage', amountCents: 100n, idempotencyKey: `bill_b_${run}`}],
         });
         expectThat(
           batchMissing.outcome.case === 'results' &&
@@ -107,11 +135,11 @@ export async function runMerchantOperationChecks(ctx: ConformanceContext): Promi
         const sub = await rpc.billing.emitSubscription({
           checkoutId: missingId,
           actor: CALLER_ACTOR,
-          productId: 'conformance-plan',
+          lineItemId: 'conformance-plan',
           idempotencyKey: `sub_${run}`,
         });
         expectThat(sub.outcome.case === 'refusal', `EmitSubscription for unknown checkout answered ${caseOf(sub)}`);
-        const cancelSub = await rpc.billing.cancelSubscription({checkoutId: missingId, actor: CALLER_ACTOR, productId: 'conformance-plan'});
+        const cancelSub = await rpc.billing.cancelSubscription({checkoutId: missingId, actor: CALLER_ACTOR, lineItemId: 'conformance-plan'});
         expectThat(cancelSub.outcome.case === 'refusal', `CancelSubscription for unknown checkout answered ${caseOf(cancelSub)}`);
       }),
     );

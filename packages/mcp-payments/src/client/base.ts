@@ -5,9 +5,9 @@
  */
 
 import {createHash} from 'node:crypto';
-import type {CartLinePrice} from '../catalog/prices.js';
-import type {Product, ProductInput, ProductLineInput} from '../catalog/products.js';
-import {requiredOf, type CheckoutHandoffPayload} from '../checkout/handoff.js';
+import type {LineItemPrice} from '../catalog/prices.js';
+import type {DiscountProduct, LineItemInput, Product, ProductInput} from '../catalog/products.js';
+import {requiredOf, type CheckoutHandoffPayload, type SupportedPaymentMethodDescriptor} from '../checkout/handoff.js';
 import {normalizeCaller, type CallerIdentity, type CheckoutActor} from '../checkout/identities.js';
 import type {McpToolResult} from '../lib/common.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
@@ -220,27 +220,28 @@ export function argsHash(args: unknown): string {
   return createHash('sha256').update(stableJson(args)).digest('hex');
 }
 
-const productIdOf = (productId?: string, product?: string | Product | ProductInput) => productId ?? (typeof product === 'string' ? product : product?.id);
+const lineItemIdOf = (productId?: string, item?: string | Product | ProductInput | DiscountProduct, id?: string) =>
+  productId ?? (typeof item === 'string' ? item : item?.id) ?? id;
 
-/** The lines that a call names: its `products`, or the one line of its `price`; `undefined` when it names none. */
+/** The lines that a call names: its `lineItems`, or the one line of its `price`; `undefined` when it names none. */
 export function callLines(call: {
-  products?: readonly ProductLineInput[];
-  price?: CartLinePrice;
+  lineItems?: readonly LineItemInput[];
+  price?: LineItemPrice;
   productId?: string;
-  product?: string | Product | ProductInput;
+  item?: string | Product | ProductInput | DiscountProduct;
   quantity?: number;
 }): PreparedCartLine[] | undefined {
-  if (call.products?.length) {
-    return call.products.map((l) => ({productId: productIdOf(l.productId, l.product), quantity: l.quantity ?? 1, price: l.price}));
+  if (call.lineItems?.length) {
+    return call.lineItems.map((l) => ({lineItemId: lineItemIdOf(l.productId, l.item, l.id), quantity: l.quantity ?? 1, price: l.price}));
   }
   if (call.price === undefined) return undefined;
-  return [{productId: productIdOf(call.productId, call.product), quantity: call.quantity ?? 1, price: call.price}];
+  return [{lineItemId: lineItemIdOf(call.productId, call.item), quantity: call.quantity ?? 1, price: call.price}];
 }
 
 /**
  * Answers the check of a prepared cart mandate against the merchant's own call: the resource, the caller, the tool
- * call and the lines that it names. A call that names no tool or no arguments expects the empty string that the
- * cart mandate of an unbound checkout signs.
+ * call, budget and predicted budget, and the lines that it names. A call that names no tool or no arguments expects
+ * the empty string that the cart mandate of an unbound checkout signs.
  */
 export function cartCheck(call: {
   resource: string;
@@ -249,6 +250,9 @@ export function cartCheck(call: {
   argsHash?: string;
   contractHash?: string;
   lines?: readonly PreparedCartLine[];
+  budgetCents?: number;
+  predictedBudgetCents?: number;
+  description?: string;
   acceptedProcessors?: readonly string[];
   requiredBuyerFields?: readonly BuyerField[];
   cartExtensions?: JsonExtensions;
@@ -262,6 +266,9 @@ export function cartCheck(call: {
       argsHash: call.argsHash ?? '',
       ...(call.contractHash ? {contractHash: call.contractHash} : {}),
       ...(call.lines ? {lines: call.lines} : {}),
+      ...(call.budgetCents !== undefined ? {budgetCents: call.budgetCents} : {}),
+      ...(call.predictedBudgetCents !== undefined ? {predictedBudgetCents: call.predictedBudgetCents} : {}),
+      ...(call.description !== undefined ? {description: call.description} : {}),
       ...(call.acceptedProcessors ? {acceptedProcessors: call.acceptedProcessors} : {}),
       ...(call.requiredBuyerFields ? {requiredBuyerFields: call.requiredBuyerFields} : {}),
       cartExtensions: call.cartExtensions,
@@ -270,16 +277,27 @@ export function cartCheck(call: {
 }
 
 /**
+ * Checks that every wallet payment method option names the approval tool of a configured wallet of the client.
+ * Throws `WireError` otherwise.
+ */
+export function assertWalletPaymentMethods(
+  methods: readonly SupportedPaymentMethodDescriptor[],
+  wallets: readonly Provider[],
+): void {
+  for (const [i, m] of methods.entries()) {
+    if (m.method === 'wallet' && !wallets.some((w) => w.wallet?.approvalMcpTool === m.tool)) {
+      throw new WireError(`supported_payment_methods[${i}].wallet.tool is not the approval tool of a wallet of this client`);
+    }
+  }
+}
+
+/**
  * Answers the handoff for the agent of a `payment_required` answer, with the tool arguments added back. Throws
  * `WireError` for a wallet option that names the approval tool of no wallet of the client.
  */
 export function handoffOf(p: Parameters<typeof requiredOf>[0], args: unknown, wallets: readonly Provider[]): CheckoutHandoffPayload {
   const {requested_buyer_fields, accepted_processors, supported_payment_methods, next_step, ...head} = requiredOf(p);
-  for (const [i, m] of supported_payment_methods.entries()) {
-    if (m.method === 'wallet' && !wallets.some((w) => w.wallet?.approvalMcpTool === m.tool)) {
-      throw new WireError(`supported_payment_methods[${i}].wallet.tool is not the approval tool of a wallet of this client`);
-    }
-  }
+  assertWalletPaymentMethods(supported_payment_methods, wallets);
   return {
     ...head,
     arguments: args,

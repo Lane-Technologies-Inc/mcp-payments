@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {defineProduct, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type CartLinePrice, type CartMandateProduct} from '../index.js';
+import {defineProduct, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../index.js';
 import {Cart} from '../catalog/cart.js';
 import {CartMandate, computeCartHash, decodeCartMandateJws, verifyCartMandateIntegrity, verifyCartMandateJws} from './cart-mandate.js';
 import {signJws} from './mandate.js';
@@ -9,7 +9,7 @@ const base = {
   checkoutId: 'chk_1',
   sessionOwner: 'usr_1',
   toolCall: {tool_name: 'buy', args_hash: 'sha256:args'},
-  products: [],
+  lineItems: [] as readonly LineItem[],
   maximumTotalCents: 500,
   acceptedProcessors: ['https://pay.lane.test'],
 };
@@ -33,7 +33,7 @@ describe('CartMandate.requested_buyer_fields', () => {
       checkout_id: 'chk_1',
       cart_hash: 'sha256:x',
       tool_call: base.toolCall,
-      products: [],
+      line_items: [],
       maximum_total_cents: 500,
       currency: 'USD' as const,
       accepted_processors: base.acceptedProcessors,
@@ -46,10 +46,10 @@ describe('CartMandate.requested_buyer_fields', () => {
   });
 });
 
-describe('a cart mandate holds price class instances on every path', () => {
+describe('a cart mandate holds price class instances on every path and supports budget-only envelopes', () => {
   const terms = 'Billed per task';
   const fixed = new FixedPrice({amount_cents: 1000});
-  const prices: CartLinePrice[] = [
+  const prices: LineItemPrice[] = [
     fixed,
     new VariablePrice({billing_terms: terms, quote_cents: 200}),
     new VariablePrice({billing_terms: terms}),
@@ -58,16 +58,16 @@ describe('a cart mandate holds price class instances on every path', () => {
   ];
   const product = defineProduct({id: 'p', title: 'P'});
   const lines = prices.map((price) => Cart.line(product, {price}));
-  const init = (products: readonly CartMandateProduct[]) => ({
+  const init = (lineItems: readonly LineItem[]) => ({
     iss: 'https://shop.example/mcp',
     sub: 'usr_1',
     jti: 'cm_1',
     iat: 1_790_000_000,
     exp: 1_790_000_600,
     checkout_id: 'chk_1',
-    cart_hash: computeCartHash({...base, products, maximumTotalCents: 1000 + 200 + 1200 + 300}),
+    cart_hash: computeCartHash({...base, lineItems, maximumTotalCents: 1000 + 200 + 1200 + 300}),
     tool_call: base.toolCall,
-    products,
+    line_items: lineItems,
     maximum_total_cents: 1000 + 200 + 1200 + 300,
     currency: 'USD' as const,
     accepted_processors: base.acceptedProcessors,
@@ -75,9 +75,9 @@ describe('a cart mandate holds price class instances on every path', () => {
   const kinds = [FixedPrice, VariablePrice, VariablePrice, RecurringPrice, RecurringPrice];
 
   it('rebuilds a plain price that the constructor gets', () => {
-    const plain = JSON.parse(JSON.stringify(lines)) as CartMandateProduct[];
+    const plain = JSON.parse(JSON.stringify(lines)) as LineItem[];
     const cart = new CartMandate(init(plain));
-    cart.products.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
+    cart.line_items.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
     expect(cart.dueNowCents).toBe(1000 + 0 + 0 + 300 + 300);
   });
 
@@ -87,10 +87,10 @@ describe('a cart mandate holds price class instances on every path', () => {
     const jws = await signJws(keys, CartMandate.from(signed));
     const payload = Buffer.from(jws.split('.')[1]!, 'base64url').toString('utf8');
     for (const decoded of [decodeCartMandateJws(jws), await verifyCartMandateJws(jws, keys.publicKey, {now: () => 1_790_000_001})]) {
-      decoded.products.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
+      decoded.line_items.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
       expect(JSON.stringify(decoded.toJwtClaims())).toBe(payload);
       expect(JSON.stringify(decoded.toJwtClaims())).toBe(JSON.stringify(signed.toJwtClaims()));
-      expect(computeCartHash({...base, products: decoded.products, maximumTotalCents: decoded.maximum_total_cents})).toBe(signed.cart_hash);
+      expect(computeCartHash({...base, lineItems: decoded.line_items, maximumTotalCents: decoded.maximum_total_cents})).toBe(signed.cart_hash);
       expect(decoded.dueNowCents).toBe(1600);
     }
     expect(payload).not.toMatch(/quotedCents|dueNowCents/);
@@ -106,11 +106,52 @@ describe('a cart mandate holds price class instances on every path', () => {
   it('refuses a malformed price in a JWS with RangeError at decode', () => {
     const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
     const bad = {...JSON.parse(JSON.stringify(lines[0])), price: {type: 'fixed', amount_cents: -1}};
-    const jws = `${b64({alg: 'ES256'})}.${b64({...init([]), products: [bad]})}.c2ln`;
+    const jws = `${b64({alg: 'ES256'})}.${b64({...init([]), line_items: [bad]})}.c2ln`;
     expect(() => decodeCartMandateJws(jws)).toThrow(RangeError);
   });
 
-  it('rejects a signed CartMandate whose cart_hash does not match canonical claims and rejects mismatched maximum_total_cents', async () => {
+  it('validates budget-only CartMandates without line items and enforces predicted and maximum budget bounds', async () => {
+    const keys = await generateLaneKeyPair();
+    const budgetHash = computeCartHash({
+      ...base,
+      lineItems: [],
+      maximumTotalCents: 10_000,
+      predictedBudgetCents: 2_500,
+      description: 'Auction bid envelope',
+    });
+    const budgetCart = new CartMandate({
+      ...init([]),
+      cart_hash: budgetHash,
+      maximum_total_cents: 10_000,
+      predicted_budget_cents: 2_500,
+      description: 'Auction bid envelope',
+    });
+    expect(verifyCartMandateIntegrity(budgetCart)).toEqual({ok: true, cartHash: budgetHash});
+    const jws = await signJws(keys, budgetCart);
+    const verified = await verifyCartMandateJws(jws, keys.publicKey, {now: () => 1_790_000_001});
+    expect(verified.line_items).toEqual([]);
+    expect(verified.maximum_total_cents).toBe(10_000);
+    expect(verified.predicted_budget_cents).toBe(2_500);
+    expect(verified.description).toBe('Auction bid envelope');
+
+    const zeroBudget = new CartMandate({
+      ...init([]),
+      maximum_total_cents: 0,
+      predicted_budget_cents: 0,
+      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 0, predictedBudgetCents: 0}),
+    });
+    expect(verifyCartMandateIntegrity(zeroBudget)).toMatchObject({ok: false, code: 'invalid_request'});
+
+    const overPredicted = new CartMandate({
+      ...init([]),
+      maximum_total_cents: 1000,
+      predicted_budget_cents: 1500,
+      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 1000, predictedBudgetCents: 1500}),
+    });
+    expect(verifyCartMandateIntegrity(overPredicted)).toMatchObject({ok: false, code: 'invalid_request'});
+  });
+
+  it('rejects a signed CartMandate whose cart_hash does not match canonical claims and rejects predicted_budget_cents below line items', async () => {
     const keys = await generateLaneKeyPair();
     const forged = new CartMandate({
       ...init([lines[0]!]),
@@ -127,7 +168,7 @@ describe('a cart mandate holds price class instances on every path', () => {
     const mismatchedTotal = new CartMandate({
       ...init([lines[0]!]),
       maximum_total_cents: 500,
-      cart_hash: computeCartHash({...base, products: [lines[0]!], maximumTotalCents: 500}),
+      cart_hash: computeCartHash({...base, lineItems: [lines[0]!], maximumTotalCents: 500}),
     });
     expect(verifyCartMandateIntegrity(mismatchedTotal)).toMatchObject({ok: false, code: 'invalid_request'});
   });

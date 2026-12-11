@@ -10,6 +10,11 @@ import type {PersistedMandateRecord} from '../mandates/mandate.js';
 import {graphOf, recordOf, type MandateGraph} from '../mandates/receipts.js';
 import {ActorClient, actingOf, answered, callerOf, deriveActor, type Acting, type LaneClient} from './base.js';
 import {emitCharge, emitCharges, type EmitChargeOptions, type EmitChargeResult, type EmitChargesItem} from './charges.js';
+import {
+  updateCheckoutPricing,
+  type UpdateCheckoutPricingOptions,
+  type UpdateCheckoutPricingResult,
+} from './pricing.js';
 import {PaidCheckout, openCheckout, requirePayment, type OpenCheckoutOptions, type RequirePaymentResult} from './require-payment.js';
 import {SessionCart} from './session-cart.js';
 import {
@@ -73,6 +78,14 @@ export abstract class CheckoutClient extends ActorClient {
    */
   async emitCharges(charges: readonly EmitChargesItem[]): Promise<EmitChargeResult[]> {
     return emitCharges(await actingOf(this), charges);
+  }
+
+  /**
+   * Submits or adjusts variable line item prices (or a budget-only checkout's predicted total or budget ceiling) on an
+   * authorized checkout without emitting a billing event.
+   */
+  async updateCheckoutPricing(options: UpdateCheckoutPricingOptions): Promise<UpdateCheckoutPricingResult> {
+    return updateCheckoutPricing(await actingOf(this), options);
   }
 
   /** Starts the subscription of one recurring line. */

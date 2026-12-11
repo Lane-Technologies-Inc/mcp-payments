@@ -1,11 +1,12 @@
 /**
- * @file The cart mandate: the merchant-signed cart of one paid tool call, its hash, and its verify function. The engine builds and signs it in `requirePayment`.
+ * @file The cart mandate: the merchant-signed cart or budget envelope of one paid tool call, its hash, and its verify
+ * function. The engine builds and signs it in `requirePayment`.
  */
 
 import {createHash} from 'node:crypto';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
 import {Cart, cartDiscountRefusal} from '../catalog/cart.js';
-import {cartLineFromWire, type CartMandateProduct} from '../catalog/prices.js';
+import {lineItemFromWire, type LineItem} from '../catalog/prices.js';
 import {ALLOWED_SIG_ALGS, CURRENCY, type PaymentEnvironment} from '../definitions.js';
 import {Ap2CryptoError, decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
@@ -25,7 +26,7 @@ export type CartMandateToolCall = {
 };
 
 /**
- * Deterministic `sha256:<hex>` hash over the canonical economic, product, and
+ * Deterministic `sha256:<hex>` hash over the canonical economic, line-item, budget, and
  * tool-call terms of a paid MCP tool `CartMandate`.
  */
 export function computeCartHash(input: {
@@ -34,8 +35,10 @@ export function computeCartHash(input: {
   sessionOwner: string;
   environment?: PaymentEnvironment;
   toolCall: CartMandateToolCall;
-  products: readonly CartMandateProduct[];
+  lineItems: readonly LineItem[];
   maximumTotalCents: number;
+  predictedBudgetCents?: number;
+  description?: string;
   requestedBuyerFields?: readonly BuyerField[];
   extensions?: JsonExtensions;
   mandateLinks?: readonly MandateLink[];
@@ -44,12 +47,14 @@ export function computeCartHash(input: {
   if (!input.checkoutId) {
     throw new TypeError('computeCartHash requires checkoutId');
   }
+  const predictedBudgetCents = input.predictedBudgetCents ?? input.maximumTotalCents;
   const canonical: Record<string, unknown> = {
     accepted_processors: [...new Set(input.acceptedProcessors)].sort(),
     checkout_id: input.checkoutId,
     currency: CURRENCY,
+    line_items: input.lineItems,
     maximum_total_cents: input.maximumTotalCents,
-    products: input.products,
+    predicted_budget_cents: predictedBudgetCents,
     resource: input.resource,
     session_owner: input.sessionOwner,
     tool_call: {
@@ -59,6 +64,9 @@ export function computeCartHash(input: {
     },
   };
   if (input.environment !== undefined) canonical.environment = input.environment;
+  if (input.description !== undefined && input.description.trim() !== '') {
+    canonical.description = input.description.trim();
+  }
   if (input.requestedBuyerFields !== undefined && input.requestedBuyerFields.length > 0) {
     canonical.requested_buyer_fields = [...new Set(input.requestedBuyerFields)].sort();
   }
@@ -77,10 +85,9 @@ export function computeCartHash(input: {
 
 /**
  * The merchant-signed AP2 cart mandate of one checkout (`typ` `ap2+cart+jwt`, `vct` `mandate.checkout.1`). It holds
- * the cart lines, the maximum in integer cents, the tool call and the accepted processors. `iat` and `exp` are Unix
- * seconds. Its id and its checkout id are `checkout_id`, and its `mandateHash` is `cart_hash`. The engine constructs
- * it in `requirePayment`; `fromJws` and `verifyJws` read one back. The constructor builds the price of each line as a
- * `FixedPrice`, a `VariablePrice` or a `RecurringPrice`, and throws `RangeError` for a price that its class refuses.
+ * the optional line items, the predicted budget, the maximum in integer cents, the tool call, and the accepted
+ * processors. `iat` and `exp` are Unix seconds. Its id and its checkout id are `checkout_id`, and its `mandateHash`
+ * is `cart_hash`. The engine constructs it in `requirePayment`; `fromJws` and `verifyJws` read one back.
  */
 export class CartMandate extends AP2Mandate<'cart'> {
   override get kind(): 'cart' {
@@ -101,16 +108,20 @@ export class CartMandate extends AP2Mandate<'cart'> {
 
   /** Unique paid tool-call checkout identifier (`chk_...`). */
   readonly checkout_id: string;
-  /** Canonical `sha256:<hex>` digest over ALL committed economic, product, and tool-call terms. */
+  /** Canonical `sha256:<hex>` digest over ALL committed economic, line-item, budget, and tool-call terms. */
   readonly cart_hash: string;
   /** Sandbox or live, stamped by the Lane signer from the API key; absent on a local self-managed signature. */
   declare readonly environment?: PaymentEnvironment;
   /** Bound MCP tool invocation (wire-level execution tamper lock). */
   readonly tool_call: CartMandateToolCall;
-  /** Authoritative list of buyer-facing product snapshots (zero merchant-private `metadata`). */
-  readonly products: readonly CartMandateProduct[];
-  /** The budget that the buyer approves, in integer cents: the sum of the fixed amounts and the quotes of the lines. */
+  /** Authoritative list of buyer-facing line item snapshots (may be empty for a budget-only checkout; zero merchant-private `metadata`). */
+  readonly line_items: readonly LineItem[];
+  /** Maximum budget requested by the merchant for this checkout, in integer cents. */
   readonly maximum_total_cents: number;
+  /** Predicted spend derived from `line_items` (including rated variable estimates) or explicit budget. */
+  readonly predicted_budget_cents: number;
+  /** Optional buyer-facing checkout summary (especially useful for budget-only checkouts without line items). */
+  declare readonly description?: string;
   /** Buyer fields the merchant requests; the wallet discloses them on `OpenPaymentMandate.buyer`. Committed into `cart_hash`. */
   declare readonly requested_buyer_fields?: readonly BuyerField[];
   /** Always `USD`: Lane prices every cart in USD. */
@@ -129,8 +140,10 @@ export class CartMandate extends AP2Mandate<'cart'> {
       cart_hash: string;
       environment?: PaymentEnvironment;
       tool_call: CartMandateToolCall;
-      products: readonly CartMandateProduct[];
+      line_items: readonly LineItem[];
       maximum_total_cents: number;
+      predicted_budget_cents?: number;
+      description?: string;
       requested_buyer_fields?: readonly BuyerField[];
       currency: typeof CURRENCY;
       accepted_processors: readonly string[];
@@ -141,8 +154,12 @@ export class CartMandate extends AP2Mandate<'cart'> {
     this.cart_hash = init.cart_hash;
     if (init.environment !== undefined) (this as {environment?: PaymentEnvironment}).environment = init.environment;
     this.tool_call = init.tool_call;
-    this.products = init.products.map(cartLineFromWire);
+    this.line_items = init.line_items.map(lineItemFromWire);
     this.maximum_total_cents = init.maximum_total_cents;
+    this.predicted_budget_cents = init.predicted_budget_cents ?? init.maximum_total_cents;
+    if (init.description !== undefined && init.description.trim() !== '') {
+      (this as {description?: string}).description = init.description.trim();
+    }
     if (init.requested_buyer_fields !== undefined && init.requested_buyer_fields.length > 0) {
       (this as {requested_buyer_fields?: readonly BuyerField[]}).requested_buyer_fields = [
         ...new Set(init.requested_buyer_fields),
@@ -153,16 +170,15 @@ export class CartMandate extends AP2Mandate<'cart'> {
   }
 
   /**
-   * What the cart is due now, in integer cents: `Cart.dueNowCents` of its lines. It is not a claim; the quoted total
-   * is `maximum_total_cents`.
+   * What the cart is due now, in integer cents: `Cart.dueNowCents` of its line items.
    */
   get dueNowCents(): number {
-    return new Cart(this.products.map((product) => ({product}))).dueNowCents;
+    return new Cart(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
   }
 
-  /** What the cart lines sum to for the cart budget: `Cart.quotedCents` of its lines. */
-  get quotedCents(): number {
-    return new Cart(this.products.map((product) => ({product}))).quotedCents;
+  /** What the line items sum to for the predicted budget: `Cart.predictedBudgetCents` of its line items. */
+  get predictedLineBudgetCents(): number {
+    return new Cart(this.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
   }
 
   /** Recomputes the canonical `cart_hash` from this mandate's claims. */
@@ -173,8 +189,10 @@ export class CartMandate extends AP2Mandate<'cart'> {
       sessionOwner: this.sub,
       ...(this.environment !== undefined ? {environment: this.environment} : {}),
       toolCall: this.tool_call,
-      products: this.products,
+      lineItems: this.line_items,
       maximumTotalCents: this.maximum_total_cents,
+      predictedBudgetCents: this.predicted_budget_cents,
+      ...(this.description !== undefined ? {description: this.description} : {}),
       ...(this.requested_buyer_fields ? {requestedBuyerFields: this.requested_buyer_fields} : {}),
       ...(this.extensions ? {extensions: this.extensions} : {}),
       ...(this.mandate_links ? {mandateLinks: this.mandate_links} : {}),
@@ -220,7 +238,7 @@ export class CartMandate extends AP2Mandate<'cart'> {
       ...(currentDate ? {currentDate} : {}),
     });
     const cart = new CartMandate({...(payload as unknown as ConstructorParameters<typeof CartMandate>[0]), jws});
-    const integrity = verifyCartMandateIntegrity(cart, {requireProducts: false});
+    const integrity = verifyCartMandateIntegrity(cart);
     if (!integrity.ok) {
       throw Object.assign(new Ap2CryptoError(integrity.message), {code: integrity.code});
     }
@@ -234,14 +252,10 @@ export type CartMandateIntegrityResult =
   | {ok: false; code: 'ap2_cart_hash_mismatch' | 'invalid_request'; message: string};
 
 /**
- * Verifies the structural claims, quoted total, and recomputed `cart_hash` of a `CartMandate` so a processor or wallet
- * never trusts a merchant-supplied `cart_hash` string blindly.
+ * Verifies the structural claims, budget bounds, discount invariants, and recomputed `cart_hash` of a `CartMandate`
+ * so a processor or wallet never trusts a merchant-supplied `cart_hash` string blindly.
  */
-export function verifyCartMandateIntegrity(
-  cart: CartMandate,
-  options: {requireProducts?: boolean} = {},
-): CartMandateIntegrityResult {
-  const requireProducts = options.requireProducts ?? true;
+export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegrityResult {
   if (typeof cart.iss !== 'string' || cart.iss.trim() === '') {
     return {ok: false, code: 'invalid_request', message: 'CartMandate iss is required'};
   }
@@ -273,31 +287,50 @@ export function verifyCartMandateIntegrity(
   if (!Number.isSafeInteger(cart.maximum_total_cents) || cart.maximum_total_cents < 0) {
     return {ok: false, code: 'invalid_request', message: 'CartMandate maximum_total_cents must be a non-negative integer'};
   }
-  if (!Array.isArray(cart.products) || (requireProducts && cart.products.length === 0)) {
-    return {ok: false, code: 'invalid_request', message: 'CartMandate products must be a non-empty list'};
+  if (!Number.isSafeInteger(cart.predicted_budget_cents) || cart.predicted_budget_cents < 0) {
+    return {ok: false, code: 'invalid_request', message: 'CartMandate predicted_budget_cents must be a non-negative integer'};
   }
-  for (const line of cart.products) {
-    if (
-      typeof line.product_id !== 'string' ||
-      line.product_id.trim() === '' ||
-      typeof line.title !== 'string' ||
-      line.title.trim() === '' ||
-      !Number.isSafeInteger(line.quantity) ||
-      line.quantity < 1
-    ) {
-      return {ok: false, code: 'invalid_request', message: 'CartMandate product line is invalid'};
-    }
+  if (cart.predicted_budget_cents > cart.maximum_total_cents) {
+    return {
+      ok: false,
+      code: 'invalid_request',
+      message: `CartMandate predicted_budget_cents (${cart.predicted_budget_cents}) cannot exceed maximum_total_cents (${cart.maximum_total_cents})`,
+    };
   }
-  if (requireProducts) {
-    const discountError = cartDiscountRefusal(cart.products);
-    if (discountError) {
-      return {ok: false, code: 'invalid_request', message: discountError};
-    }
-    if (cart.maximum_total_cents !== cart.quotedCents) {
+  if (!Array.isArray(cart.line_items)) {
+    return {ok: false, code: 'invalid_request', message: 'CartMandate line_items must be an array'};
+  }
+  if (cart.line_items.length === 0) {
+    if (cart.maximum_total_cents < 1) {
       return {
         ok: false,
         code: 'invalid_request',
-        message: `CartMandate maximum_total_cents (${cart.maximum_total_cents}) does not match cart quoted total (${cart.quotedCents})`,
+        message: 'CartMandate without line_items requires positive maximum_total_cents',
+      };
+    }
+  } else {
+    for (const line of cart.line_items) {
+      if (
+        typeof line.id !== 'string' ||
+        line.id.trim() === '' ||
+        typeof line.title !== 'string' ||
+        line.title.trim() === '' ||
+        !Number.isSafeInteger(line.quantity) ||
+        line.quantity < 1
+      ) {
+        return {ok: false, code: 'invalid_request', message: 'CartMandate line item is invalid'};
+      }
+    }
+    const discountError = cartDiscountRefusal(cart.line_items);
+    if (discountError) {
+      return {ok: false, code: 'invalid_request', message: discountError};
+    }
+    const derivedPredicted = cart.predictedLineBudgetCents;
+    if (cart.predicted_budget_cents < derivedPredicted) {
+      return {
+        ok: false,
+        code: 'invalid_request',
+        message: `CartMandate predicted_budget_cents (${cart.predicted_budget_cents}) is below line items predicted total (${derivedPredicted})`,
       };
     }
   }

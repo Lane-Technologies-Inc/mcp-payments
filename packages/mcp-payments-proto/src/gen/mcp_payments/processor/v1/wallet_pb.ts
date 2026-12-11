@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { BuyerField, CartLine, Refusal } from "../../common/v1/common_pb.js";
+import type { BuyerField, LineItem, Refusal } from "../../common/v1/common_pb.js";
 import { file_mcp_payments_common_v1_common } from "../../common/v1/common_pb.js";
 import type { CheckoutSessionStatus } from "./checkout_pb.js";
 import { file_mcp_payments_processor_v1_checkout } from "./checkout_pb.js";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/processor/v1/wallet.proto.
  */
 export const file_mcp_payments_processor_v1_wallet: GenFile = /*@__PURE__*/
-  fileDesc("CiZtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL3dhbGxldC5wcm90bxIZbWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MSIxChpHZXRBcHByb3ZhbENoZWNrb3V0UmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCSLMAgoQQXBwcm92YWxDaGVja291dBITCgtjaGVja291dF9pZBgBIAEoCRJACgZzdGF0dXMYAiABKA4yMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0U2Vzc2lvblN0YXR1cxIYChBjYXJ0X21hbmRhdGVfandzGAMgASgJEhEKCWNhcnRfaGFzaBgEIAEoCRIQCghtZXJjaGFudBgFIAEoCRIvCgVsaW5lcxgGIAMoCzIgLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FydExpbmUSGwoTbWF4aW11bV90b3RhbF9jZW50cxgHIAEoAxIQCghjdXJyZW5jeRgIIAEoCRJCChZyZXF1ZXN0ZWRfYnV5ZXJfZmllbGRzGAkgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIp0BChtHZXRBcHByb3ZhbENoZWNrb3V0UmVzcG9uc2USPwoIY2hlY2tvdXQYASABKAsyKy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkFwcHJvdmFsQ2hlY2tvdXRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSKBAQobQWNjZXB0UGF5bWVudE1hbmRhdGVSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhsKE3BheW1lbnRfbWFuZGF0ZV9qd3MYAiABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAMgASgJSACIAQFCEgoQX2lkZW1wb3RlbmN5X2tleSJ6ChZQYXltZW50TWFuZGF0ZUFjY2VwdGVkEhMKC2NoZWNrb3V0X2lkGAEgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgCIAEoCRISCgpwYXltZW50X2lkGAMgASgJEhsKE3BheW1lbnRfcmVjZWlwdF9qd3MYBCABKAkipAEKHEFjY2VwdFBheW1lbnRNYW5kYXRlUmVzcG9uc2USRQoIYWNjZXB0ZWQYASABKAsyMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRNYW5kYXRlQWNjZXB0ZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJNChZEZWNsaW5lQ2hlY2tvdXRSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhMKBnJlYXNvbhgCIAEoCUgAiAEBQgkKB19yZWFzb24iJwoQQ2hlY2tvdXREZWNsaW5lZBITCgtjaGVja291dF9pZBgBIAEoCSKZAQoXRGVjbGluZUNoZWNrb3V0UmVzcG9uc2USPwoIZGVjbGluZWQYASABKAsyKy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0RGVjbGluZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZTKfAwoNV2FsbGV0U2VydmljZRKJAQoTR2V0QXBwcm92YWxDaGVja291dBI1Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuR2V0QXBwcm92YWxDaGVja291dFJlcXVlc3QaNi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkdldEFwcHJvdmFsQ2hlY2tvdXRSZXNwb25zZSIDkAIBEocBChRBY2NlcHRQYXltZW50TWFuZGF0ZRI2Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQWNjZXB0UGF5bWVudE1hbmRhdGVSZXF1ZXN0GjcubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BY2NlcHRQYXltZW50TWFuZGF0ZVJlc3BvbnNlEngKD0RlY2xpbmVDaGVja291dBIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGVjbGluZUNoZWNrb3V0UmVxdWVzdBoyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGVjbGluZUNoZWNrb3V0UmVzcG9uc2ViBnByb3RvMw", [file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_checkout]);
+  fileDesc("CiZtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL3dhbGxldC5wcm90bxIZbWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MSIxChpHZXRBcHByb3ZhbENoZWNrb3V0UmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCSKvAgoWUGVuZGluZ1JlYXV0aG9yaXphdGlvbhIaChJyZWF1dGhvcml6YXRpb25faWQYASABKAkSIwobcHJldmlvdXNfcGF5bWVudF9tYW5kYXRlX2lkGAIgASgJEhwKFGN1cnJlbnRfYnVkZ2V0X2NlbnRzGAMgASgDEhYKDnJlY29yZGVkX2NlbnRzGAQgASgDEiMKFnJlcXVlc3RlZF9idWRnZXRfY2VudHMYBSABKANIAIgBARIjChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGAYgASgDSAGIAQESEwoGcmVhc29uGAcgASgJSAKIAQFCGQoXX3JlcXVlc3RlZF9idWRnZXRfY2VudHNCGQoXX3ByZWRpY3RlZF9idWRnZXRfY2VudHNCCQoHX3JlYXNvbiLvAwoQQXBwcm92YWxDaGVja291dBITCgtjaGVja291dF9pZBgBIAEoCRJACgZzdGF0dXMYAiABKA4yMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0U2Vzc2lvblN0YXR1cxIYChBjYXJ0X21hbmRhdGVfandzGAMgASgJEhEKCWNhcnRfaGFzaBgEIAEoCRIQCghtZXJjaGFudBgFIAEoCRI0CgpsaW5lX2l0ZW1zGAYgAygLMiAubWNwX3BheW1lbnRzLmNvbW1vbi52MS5MaW5lSXRlbRIbChNtYXhpbXVtX3RvdGFsX2NlbnRzGAcgASgDEhAKCGN1cnJlbmN5GAggASgJEkIKFnJlcXVlc3RlZF9idXllcl9maWVsZHMYCSADKA4yIi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkJ1eWVyRmllbGQSHgoWcHJlZGljdGVkX2J1ZGdldF9jZW50cxgKIAEoAxIYCgtkZXNjcmlwdGlvbhgLIAEoCUgAiAEBElIKF3BlbmRpbmdfcmVhdXRob3JpemF0aW9uGAwgASgLMjEubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5QZW5kaW5nUmVhdXRob3JpemF0aW9uQg4KDF9kZXNjcmlwdGlvbiKdAQobR2V0QXBwcm92YWxDaGVja291dFJlc3BvbnNlEj8KCGNoZWNrb3V0GAEgASgLMisubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BcHByb3ZhbENoZWNrb3V0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiuQEKG0FjY2VwdFBheW1lbnRNYW5kYXRlUmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCRIbChNwYXltZW50X21hbmRhdGVfandzGAIgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgDIAEoCUgAiAEBEh8KEnJlYXV0aG9yaXphdGlvbl9pZBgEIAEoCUgBiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCFQoTX3JlYXV0aG9yaXphdGlvbl9pZCJ6ChZQYXltZW50TWFuZGF0ZUFjY2VwdGVkEhMKC2NoZWNrb3V0X2lkGAEgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgCIAEoCRISCgpwYXltZW50X2lkGAMgASgJEhsKE3BheW1lbnRfcmVjZWlwdF9qd3MYBCABKAkipAEKHEFjY2VwdFBheW1lbnRNYW5kYXRlUmVzcG9uc2USRQoIYWNjZXB0ZWQYASABKAsyMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRNYW5kYXRlQWNjZXB0ZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJNChZEZWNsaW5lQ2hlY2tvdXRSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhMKBnJlYXNvbhgCIAEoCUgAiAEBQgkKB19yZWFzb24iJwoQQ2hlY2tvdXREZWNsaW5lZBITCgtjaGVja291dF9pZBgBIAEoCSKZAQoXRGVjbGluZUNoZWNrb3V0UmVzcG9uc2USPwoIZGVjbGluZWQYASABKAsyKy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0RGVjbGluZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZTKfAwoNV2FsbGV0U2VydmljZRKJAQoTR2V0QXBwcm92YWxDaGVja291dBI1Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuR2V0QXBwcm92YWxDaGVja291dFJlcXVlc3QaNi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkdldEFwcHJvdmFsQ2hlY2tvdXRSZXNwb25zZSIDkAIBEocBChRBY2NlcHRQYXltZW50TWFuZGF0ZRI2Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQWNjZXB0UGF5bWVudE1hbmRhdGVSZXF1ZXN0GjcubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BY2NlcHRQYXltZW50TWFuZGF0ZVJlc3BvbnNlEngKD0RlY2xpbmVDaGVja291dBIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGVjbGluZUNoZWNrb3V0UmVxdWVzdBoyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGVjbGluZUNoZWNrb3V0UmVzcG9uc2ViBnByb3RvMw", [file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_checkout]);
 
 /**
  * @generated from message mcp_payments.processor.v1.GetApprovalCheckoutRequest
@@ -34,7 +34,58 @@ export const GetApprovalCheckoutRequestSchema: GenMessage<GetApprovalCheckoutReq
   messageDesc(file_mcp_payments_processor_v1_wallet, 0);
 
 /**
- * The checkout that the buyer approves, as the merchant signed it.
+ * Pending proactive or threshold-triggered reauthorization awaiting a
+ * replacement `OpenPaymentMandate` from the buyer's wallet.
+ *
+ * @generated from message mcp_payments.processor.v1.PendingReauthorization
+ */
+export type PendingReauthorization = Message<"mcp_payments.processor.v1.PendingReauthorization"> & {
+  /**
+   * @generated from field: string reauthorization_id = 1;
+   */
+  reauthorizationId: string;
+
+  /**
+   * @generated from field: string previous_payment_mandate_id = 2;
+   */
+  previousPaymentMandateId: string;
+
+  /**
+   * @generated from field: int64 current_budget_cents = 3;
+   */
+  currentBudgetCents: bigint;
+
+  /**
+   * @generated from field: int64 recorded_cents = 4;
+   */
+  recordedCents: bigint;
+
+  /**
+   * @generated from field: optional int64 requested_budget_cents = 5;
+   */
+  requestedBudgetCents?: bigint | undefined;
+
+  /**
+   * @generated from field: optional int64 predicted_budget_cents = 6;
+   */
+  predictedBudgetCents?: bigint | undefined;
+
+  /**
+   * @generated from field: optional string reason = 7;
+   */
+  reason?: string | undefined;
+};
+
+/**
+ * Describes the message mcp_payments.processor.v1.PendingReauthorization.
+ * Use `create(PendingReauthorizationSchema)` to create a new message.
+ */
+export const PendingReauthorizationSchema: GenMessage<PendingReauthorization> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_wallet, 1);
+
+/**
+ * The checkout that the buyer approves or reauthorizes, as the merchant signed
+ * it.
  *
  * @generated from message mcp_payments.processor.v1.ApprovalCheckout
  */
@@ -52,8 +103,8 @@ export type ApprovalCheckout = Message<"mcp_payments.processor.v1.ApprovalChecko
   /**
    * The merchant-signed cart mandate, a compact JWS. The wallet must verify
    * the merchant signature via JWKS, recompute canonical `cart_hash` from the
-   * verified claims, and display lines directly from the verified JWS rather
-   * than trusting the convenience fields below.
+   * verified claims, and display line items directly from the verified JWS
+   * rather than trusting the convenience fields below.
    *
    * @generated from field: string cart_mandate_jws = 3;
    */
@@ -75,12 +126,12 @@ export type ApprovalCheckout = Message<"mcp_payments.processor.v1.ApprovalChecko
   merchant: string;
 
   /**
-   * @generated from field: repeated mcp_payments.common.v1.CartLine lines = 6;
+   * @generated from field: repeated mcp_payments.common.v1.LineItem line_items = 6;
    */
-  lines: CartLine[];
+  lineItems: LineItem[];
 
   /**
-   * The budget that the buyer approves, in integer cents.
+   * The budget ceiling that the buyer approves, in integer cents.
    *
    * @generated from field: int64 maximum_total_cents = 7;
    */
@@ -95,6 +146,28 @@ export type ApprovalCheckout = Message<"mcp_payments.processor.v1.ApprovalChecko
    * @generated from field: repeated mcp_payments.common.v1.BuyerField requested_buyer_fields = 9;
    */
   requestedBuyerFields: BuyerField[];
+
+  /**
+   * Predicted total estimate in integer cents derived from line items or
+   * explicit `predicted_budget_cents`.
+   *
+   * @generated from field: int64 predicted_budget_cents = 10;
+   */
+  predictedBudgetCents: bigint;
+
+  /**
+   * Optional plain-language description for budget-only checkouts.
+   *
+   * @generated from field: optional string description = 11;
+   */
+  description?: string | undefined;
+
+  /**
+   * Present when an already-authorized session has a pending reauthorization.
+   *
+   * @generated from field: mcp_payments.processor.v1.PendingReauthorization pending_reauthorization = 12;
+   */
+  pendingReauthorization?: PendingReauthorization | undefined;
 };
 
 /**
@@ -102,7 +175,7 @@ export type ApprovalCheckout = Message<"mcp_payments.processor.v1.ApprovalChecko
  * Use `create(ApprovalCheckoutSchema)` to create a new message.
  */
 export const ApprovalCheckoutSchema: GenMessage<ApprovalCheckout> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 1);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 2);
 
 /**
  * @generated from message mcp_payments.processor.v1.GetApprovalCheckoutResponse
@@ -131,7 +204,7 @@ export type GetApprovalCheckoutResponse = Message<"mcp_payments.processor.v1.Get
  * Use `create(GetApprovalCheckoutResponseSchema)` to create a new message.
  */
 export const GetApprovalCheckoutResponseSchema: GenMessage<GetApprovalCheckoutResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 2);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 3);
 
 /**
  * @generated from message mcp_payments.processor.v1.AcceptPaymentMandateRequest
@@ -154,6 +227,14 @@ export type AcceptPaymentMandateRequest = Message<"mcp_payments.processor.v1.Acc
    * @generated from field: optional string idempotency_key = 3;
    */
   idempotencyKey?: string | undefined;
+
+  /**
+   * Optional identifier of the pending reauthorization being fulfilled on an
+   * already-authorized checkout.
+   *
+   * @generated from field: optional string reauthorization_id = 4;
+   */
+  reauthorizationId?: string | undefined;
 };
 
 /**
@@ -161,7 +242,7 @@ export type AcceptPaymentMandateRequest = Message<"mcp_payments.processor.v1.Acc
  * Use `create(AcceptPaymentMandateRequestSchema)` to create a new message.
  */
 export const AcceptPaymentMandateRequestSchema: GenMessage<AcceptPaymentMandateRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 3);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 4);
 
 /**
  * @generated from message mcp_payments.processor.v1.PaymentMandateAccepted
@@ -197,7 +278,7 @@ export type PaymentMandateAccepted = Message<"mcp_payments.processor.v1.PaymentM
  * Use `create(PaymentMandateAcceptedSchema)` to create a new message.
  */
 export const PaymentMandateAcceptedSchema: GenMessage<PaymentMandateAccepted> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 4);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 5);
 
 /**
  * @generated from message mcp_payments.processor.v1.AcceptPaymentMandateResponse
@@ -226,7 +307,7 @@ export type AcceptPaymentMandateResponse = Message<"mcp_payments.processor.v1.Ac
  * Use `create(AcceptPaymentMandateResponseSchema)` to create a new message.
  */
 export const AcceptPaymentMandateResponseSchema: GenMessage<AcceptPaymentMandateResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 5);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 6);
 
 /**
  * @generated from message mcp_payments.processor.v1.DeclineCheckoutRequest
@@ -248,7 +329,7 @@ export type DeclineCheckoutRequest = Message<"mcp_payments.processor.v1.DeclineC
  * Use `create(DeclineCheckoutRequestSchema)` to create a new message.
  */
 export const DeclineCheckoutRequestSchema: GenMessage<DeclineCheckoutRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 6);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 7);
 
 /**
  * @generated from message mcp_payments.processor.v1.CheckoutDeclined
@@ -265,7 +346,7 @@ export type CheckoutDeclined = Message<"mcp_payments.processor.v1.CheckoutDeclin
  * Use `create(CheckoutDeclinedSchema)` to create a new message.
  */
 export const CheckoutDeclinedSchema: GenMessage<CheckoutDeclined> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 7);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 8);
 
 /**
  * @generated from message mcp_payments.processor.v1.DeclineCheckoutResponse
@@ -294,12 +375,12 @@ export type DeclineCheckoutResponse = Message<"mcp_payments.processor.v1.Decline
  * Use `create(DeclineCheckoutResponseSchema)` to create a new message.
  */
 export const DeclineCheckoutResponseSchema: GenMessage<DeclineCheckoutResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_wallet, 8);
+  messageDesc(file_mcp_payments_processor_v1_wallet, 9);
 
 /**
  * The calls that an AP2 wallet makes to a payment processor while a buyer
- * approves or declines a checkout. Shares the processor's session store with
- * `ProcessorSessionService`, behind wallet authentication.
+ * approves, reauthorizes, or declines a checkout. Shares the processor's
+ * session store with `ProcessorSessionService`, behind wallet authentication.
  *
  * @generated from service mcp_payments.processor.v1.WalletService
  */
@@ -314,8 +395,9 @@ export const WalletService: GenService<{
   },
   /**
    * Accept the open payment mandate that the buyer signed for a checkout that
-   * awaits approval. The processor verifies it against the signed cart mandate,
-   * holds the funds, signs the payment receipt, and authorizes the session.
+   * awaits approval or has an open reauthorization. The processor verifies it
+   * against the signed cart mandate, places or updates the auth hold, signs
+   * the payment receipt, and authorizes (or reauthorizes) the session.
    *
    * @generated from rpc mcp_payments.processor.v1.WalletService.AcceptPaymentMandate
    */
@@ -325,7 +407,8 @@ export const WalletService: GenService<{
     output: typeof AcceptPaymentMandateResponseSchema;
   },
   /**
-   * Decline a checkout that awaits approval.
+   * Decline a checkout that awaits approval, or decline a pending
+   * reauthorization on an authorized checkout.
    *
    * @generated from rpc mcp_payments.processor.v1.WalletService.DeclineCheckout
    */

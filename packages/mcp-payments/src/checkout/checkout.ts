@@ -31,27 +31,24 @@ import type {WireSavedCard} from './payment-methods.js';
 
 /**
  * The admission state of the authorization window of a checkout at the time of the answer, in integer cents.
- * Admission is synchronous: the charge was recorded or refused in the call. Card work is asynchronous: the processor
- * holds and captures on its own clock, so `capturedCents` is what it captured at the time of the answer and can grow
- * later. While the window is live, `recordedCents` is `capturedCents` plus the recorded amount not yet captured,
- * `remainingCents` is `budgetCents - recordedCents` and never below 0, and the amount not yet captured is at most
- * `heldCents`. A repeat of an idempotency key answers the state at the time of the repeat.
+ * Admission is synchronous: the charge was recorded or refused in the call. Settlement is asynchronous, so
+ * `capturedCents` is what the processor settled at the time of the answer and can grow later. While the window is
+ * live, `remainingCents` is `budgetCents - recordedCents` and never below 0. A repeat of an idempotency key answers
+ * the state at the time of the repeat.
  */
 export type AuthorizationSummary = {
-  /** The budget of the live payment mandate. */
+  /** The budget ceiling of the live payment mandate. */
   budgetCents: number;
   /** The total of the billing events recorded so far, including the one of this answer. */
   recordedCents: number;
   /** What the budget still admits. */
   remainingCents: number;
-  /** What the processor captured on the card at the time of the answer. */
+  /** What the processor captured on the payment method at the time of the answer. */
   capturedCents: number;
-  /** What the processor holds and has not captured, or `null` when the processor does not track holds. */
-  heldCents: number | null;
+  /** The current predicted total of the checkout, or `null` when absent. */
+  predictedBudgetCents: number | null;
   /** The expiry of the live payment mandate. A charge at or after it answers `reauthorization_required`. */
   expiresAt: Instant;
-  /** The expiry of the current hold, or `null` when the processor does not track holds or holds nothing. */
-  holdExpiresAt: Instant | null;
 };
 
 /** Answers the summary of a proto `AuthorizationSummary`, or `null` when the answer carries none. */
@@ -62,9 +59,9 @@ export function authorizationOf(p: ProtoAuthorizationSummary | undefined, field 
     recordedCents: centsFromProto(p.recordedCents, `${field}.recorded_cents`),
     remainingCents: centsFromProto(p.remainingCents, `${field}.remaining_cents`),
     capturedCents: centsFromProto(p.capturedCents, `${field}.captured_cents`),
-    heldCents: p.heldCents !== undefined ? centsFromProto(p.heldCents, `${field}.held_cents`) : null,
+    predictedBudgetCents:
+      p.predictedBudgetCents !== undefined ? centsFromProto(p.predictedBudgetCents, `${field}.predicted_budget_cents`) : null,
     expiresAt: instantFromProto(p.expiresAt, `${field}.expires_at`),
-    holdExpiresAt: p.holdExpiresAt ? instantFromProto(p.holdExpiresAt, `${field}.hold_expires_at`) : null,
   };
 }
 
@@ -75,15 +72,16 @@ export function authorizationToProto(a: AuthorizationSummary): MessageInitShape<
     recordedCents: centsToProto(a.recordedCents, 'authorization.recorded_cents'),
     remainingCents: centsToProto(a.remainingCents, 'authorization.remaining_cents'),
     capturedCents: centsToProto(a.capturedCents, 'authorization.captured_cents'),
-    ...(a.heldCents !== null ? {heldCents: centsToProto(a.heldCents, 'authorization.held_cents')} : {}),
+    ...(a.predictedBudgetCents !== null
+      ? {predictedBudgetCents: centsToProto(a.predictedBudgetCents, 'authorization.predicted_budget_cents')}
+      : {}),
     expiresAt: instantToProto(a.expiresAt, 'authorization.expires_at'),
-    ...(a.holdExpiresAt !== null ? {holdExpiresAt: instantToProto(a.holdExpiresAt, 'authorization.hold_expires_at')} : {}),
   };
 }
 
-/** A recurring cart line that the processor bills each period; it outlives the close of its checkout. */
+/** A recurring cart line item that the processor bills each period; it outlives the close of its checkout. */
 export type SessionSubscription = {
-  product_id: string;
+  line_item_id: string;
   status: SubscriptionStatus;
   /** The end of the last period the processor billed. */
   paid_through?: Instant;

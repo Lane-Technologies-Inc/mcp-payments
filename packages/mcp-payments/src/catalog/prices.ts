@@ -1,16 +1,16 @@
 /**
- * @file The cart line price classes (`BasePrice`, `FixedPrice`, `VariablePrice`, `RecurringPrice`, `DiscountPrice`),
- * the product snapshot that a cart mandate signs (`CartMandateProduct`), their JSON readers, and the cart line
- * protobuf helper (`CART_LINE`).
+ * @file The line item price classes (`BasePrice`, `FixedPrice`, `VariablePrice`, `RecurringPrice`, `DiscountPrice`),
+ * the buyer-facing line item snapshot that a cart mandate signs (`LineItem`), their JSON readers, and the line item
+ * protobuf helper (`LINE_ITEM`).
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import {MAX_BILLING_TERMS_LENGTH, MAX_BILLING_UNIT_LENGTH} from '../definitions.js';
 import type {
-  CartLine,
-  CartLinePrice as ProtoCartLinePrice,
-  CartLinePriceSchema,
-  CartLineSchema,
+  LineItem as ProtoLineItem,
+  LineItemPrice as ProtoLineItemPrice,
+  LineItemPriceSchema,
+  LineItemSchema,
   UnitRate as ProtoUnitRate,
 } from '@getonlane/mcp-payments-proto/common/v1';
 import type {JsonExtensions} from '../lib/json.js';
@@ -26,7 +26,7 @@ const period = (v: unknown): v is PeriodFrequency => (recurrenceFrequencyCodec.v
 
 const DECIMAL_RE = /^(?:0|[1-9]\d*)(?:\.(\d{1,9}))?$/;
 
-/** Structured unit rate for a linearly metered `VariablePrice` line (e.g. 20 cents per 1 `gpu_minute`, or 2 cents per 1000 `token`). */
+/** Structured unit rate for a linearly metered `VariablePrice` line item (e.g. 20 cents per 1 `gpu_minute`, or 2 cents per 1000 `token`). */
 export type VariableUnitRate = {
   /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `request`), 1 to 64 non-blank characters. */
   readonly unit: string;
@@ -136,13 +136,13 @@ function unitRateFromProto(rate: ProtoUnitRate | undefined, field: string): Vari
 }
 
 /**
- * The base class of the three line prices. Its constructor sets `type` and then the wire fields as own properties, in
- * the order given, and freezes the instance. A subclass checks its fields in its own constructor and throws
+ * The base class of the four line item prices. Its constructor sets `type` and then the wire fields as own properties,
+ * in the order given, and freezes the instance. A subclass checks its fields in its own constructor and throws
  * `RangeError` before it calls this one, and declares the bodies of `quotedCents` and `dueNowCents`.
  */
 export abstract class BasePrice<T extends string> {
   readonly #constructed = true;
-  /** How the merchant bills the line. */
+  /** How the merchant bills the line item. */
   declare readonly type: T;
 
   protected constructor(type: T, fields: object) {
@@ -151,20 +151,20 @@ export abstract class BasePrice<T extends string> {
     Object.freeze(this);
   }
 
-  /** What the line counts toward the cart budget, in integer cents. */
+  /** What the line item counts toward the predicted cart budget, in integer cents. */
   abstract get quotedCents(): number;
 
-  /** What the line is due now, in integer cents. */
+  /** What the line item is due now, in integer cents. */
   abstract get dueNowCents(): number;
 
-  /** @internal Converts the price to its proto `CartLinePrice`. */
-  abstract toProto(): MessageInitShape<typeof CartLinePriceSchema>;
+  /** @internal Converts the price to its proto `LineItemPrice`. */
+  abstract toProto(): MessageInitShape<typeof LineItemPriceSchema>;
 
   /**
-   * @internal Builds the price class of a proto `CartLinePrice`. Throws `WireError` for a price with no member, for
+   * @internal Builds the price class of a proto `LineItemPrice`. Throws `WireError` for a price with no member, for
    * unsafe cents and for an unknown frequency, and `RangeError` for a price that its class refuses.
    */
-  static fromProto(price: ProtoCartLinePrice | undefined, field = 'price'): CartLinePrice {
+  static fromProto(price: ProtoLineItemPrice | undefined, field = 'price'): LineItemPrice {
     const quote = (q: bigint | undefined) => (q === undefined ? {} : {quote_cents: centsFromProto(q, `${field}.quote_cents`)});
     switch (price?.type.case) {
       case 'fixed':
@@ -175,6 +175,7 @@ export abstract class BasePrice<T extends string> {
           billing_terms: price.type.value.billingTerms,
           ...quote(price.type.value.quoteCents),
           ...(rate ? {rate} : {}),
+          ...(price.type.value.estimatedUnits !== undefined ? {estimated_units: price.type.value.estimatedUnits} : {}),
         });
       }
       case 'recurring': {
@@ -195,9 +196,9 @@ export abstract class BasePrice<T extends string> {
 
 const quoteToProto = (q: number | undefined) => (q === undefined ? {} : {quoteCents: BigInt(q)});
 
-/** The price of a line with one known amount. The constructor throws `RangeError` for an amount that is not integer cents of zero or more. */
+/** The price of a line item with one known amount. The constructor throws `RangeError` for an amount that is not integer cents of zero or more. */
 export class FixedPrice extends BasePrice<'fixed'> {
-  /** The amount of the whole line for its `quantity`; not a unit price. A charge bills exactly this amount. */
+  /** The amount of the whole line item for its `quantity`; not a unit price. A charge bills exactly this amount. */
   declare readonly amount_cents: number;
 
   constructor(fields: {amount_cents: number}) {
@@ -206,62 +207,88 @@ export class FixedPrice extends BasePrice<'fixed'> {
     super('fixed', {amount_cents});
   }
 
-  /** What the line counts toward the cart budget: `amount_cents`. */
+  /** What the line item counts toward the predicted cart budget: `amount_cents`. */
   get quotedCents(): number {
     return this.amount_cents;
   }
 
-  /** What the line is due now: `amount_cents`. */
+  /** What the line item is due now: `amount_cents`. */
   get dueNowCents(): number {
     return this.amount_cents;
   }
 
-  /** @internal Converts the price to its proto `CartLinePrice`: the `fixed` member. */
-  toProto(): MessageInitShape<typeof CartLinePriceSchema> {
+  /** @internal Converts the price to its proto `LineItemPrice`: the `fixed` member. */
+  toProto(): MessageInitShape<typeof LineItemPriceSchema> {
     return {type: {case: 'fixed', value: {amountCents: BigInt(this.amount_cents)}}};
   }
 }
 
 /**
- * The price of a line whose amount the merchant learns only when it bills, for example usage. The constructor throws
- * `RangeError` for billing terms that are not 1 to 280 characters with one that is not a space, a `quote_cents` that
- * is not integer cents of zero or more, or a `rate` whose `unit`, `unit_price_cents`, or `per_units` is invalid.
+ * The price of a line item whose amount the merchant learns only when it bills, for example usage or a dynamic fee.
+ * The constructor throws `RangeError` for billing terms that are not 1 to 280 characters with one non-space character,
+ * a `quote_cents` that is not integer cents of zero or more, a `rate` whose `unit`, `unit_price_cents`, or `per_units`
+ * is invalid, or an `estimated_units` that is not a positive decimal string or is supplied without `rate`.
  */
 export class VariablePrice extends BasePrice<'variable'> {
   /** Plain text the wallet shows the buyer, for example "$0.20 per GPU minute, billed as used"; 1 to 280 characters. */
   declare readonly billing_terms: string;
-  /** The estimate of the merchant of what the line will bill; it counts toward the cart budget and caps no charge. */
+  /** The estimate of the merchant of what the line item will bill; it counts toward the predicted budget and caps no charge. */
   declare readonly quote_cents?: number;
   /** Optional structured unit rate (`unit`, `unit_price_cents`, optional `per_units`) checked at charge admission. */
   declare readonly rate?: VariableUnitRate;
+  /**
+   * Optional estimated unit quantity (positive decimal string, e.g. `"10"` or `"2.5"`) paired with `rate`.
+   * When `quote_cents` is absent, contributes `round(estimated_units * unit_price_cents / per_units)` to predicted budget.
+   */
+  declare readonly estimated_units?: string;
 
-  constructor(fields: {billing_terms: string; quote_cents?: number; rate?: VariableUnitRate}) {
-    const {billing_terms, quote_cents, rate} = fields ?? {};
+  constructor(fields: {billing_terms: string; quote_cents?: number; rate?: VariableUnitRate; estimated_units?: string}) {
+    const {billing_terms, quote_cents, rate, estimated_units} = fields ?? {};
     if (!terms(billing_terms) || !optionalCents(quote_cents)) {
       throw new RangeError(
         `variable needs billing_terms of 1 to ${MAX_BILLING_TERMS_LENGTH} characters and a quote_cents of zero or more integer cents`,
       );
     }
     const normalizedRate = normalizeUnitRate(rate);
+    let canonicalEstimatedUnits: string | undefined;
+    if (estimated_units !== undefined) {
+      if (!normalizedRate) {
+        throw new RangeError('variable estimated_units requires rate to be set');
+      }
+      const parsed = parsePositiveDecimal(estimated_units);
+      if (!parsed) {
+        throw new RangeError('variable estimated_units must be a positive decimal string (up to 9 fractional digits)');
+      }
+      computeRatedChargeBounds(parsed.canonical, normalizedRate);
+      canonicalEstimatedUnits = parsed.canonical;
+    }
     super('variable', {
       billing_terms,
       ...(quote_cents === undefined ? {} : {quote_cents}),
       ...(normalizedRate === undefined ? {} : {rate: normalizedRate}),
+      ...(canonicalEstimatedUnits === undefined ? {} : {estimated_units: canonicalEstimatedUnits}),
     });
   }
 
-  /** What the line counts toward the cart budget: `quote_cents`, or 0 without a quote. */
+  /**
+   * What the line item counts toward the predicted cart budget: `quote_cents`, or the rated estimate from
+   * `rate * estimated_units` when both are set, else 0.
+   */
   get quotedCents(): number {
-    return this.quote_cents ?? 0;
+    if (this.quote_cents !== undefined) return this.quote_cents;
+    if (this.rate !== undefined && this.estimated_units !== undefined) {
+      return computeRatedChargeBounds(this.estimated_units, this.rate).defaultCents;
+    }
+    return 0;
   }
 
-  /** What the line is due now: 0, because the merchant learns its amount only when it bills. */
+  /** What the line item is due now: 0, because the merchant learns its amount only when it bills. */
   get dueNowCents(): number {
     return 0;
   }
 
-  /** @internal Converts the price to its proto `CartLinePrice`: the `variable` member. */
-  toProto(): MessageInitShape<typeof CartLinePriceSchema> {
+  /** @internal Converts the price to its proto `LineItemPrice`: the `variable` member. */
+  toProto(): MessageInitShape<typeof LineItemPriceSchema> {
     const rate = this.rate
       ? {
           unit: this.rate.unit,
@@ -276,6 +303,7 @@ export class VariablePrice extends BasePrice<'variable'> {
           billingTerms: this.billing_terms,
           ...quoteToProto(this.quote_cents),
           ...(rate ? {rate} : {}),
+          ...(this.estimated_units !== undefined ? {estimatedUnits: this.estimated_units} : {}),
         },
       },
     };
@@ -283,18 +311,18 @@ export class VariablePrice extends BasePrice<'variable'> {
 }
 
 /**
- * The price of a line that the processor bills each period through a subscription. The constructor throws
+ * The price of a line item that the processor bills each period through a subscription. The constructor throws
  * `RangeError` for an amount that is not a positive integer, the frequency `ON_DEMAND`, or a `quote_cents` that is not
  * integer cents of zero or more.
  */
 export class RecurringPrice extends BasePrice<'recurring'> {
-  /** The amount of one period for the whole line and its `quantity`; not a unit price. */
+  /** The amount of one period for the whole line item and its `quantity`; not a unit price. */
   declare readonly amount_cents: number;
-  /** How often the line bills one period. */
+  /** How often the line item bills one period. */
   declare readonly frequency: PeriodFrequency;
   /**
-   * The estimate of the merchant of what the line will bill over its expected term; it counts toward the cart budget,
-   * and absent counts as one period. It limits no period.
+   * The estimate of the merchant of what the line item will bill over its expected term; it counts toward the predicted
+   * budget, and absent counts as one period. It limits no period.
    */
   declare readonly quote_cents?: number;
 
@@ -308,29 +336,29 @@ export class RecurringPrice extends BasePrice<'recurring'> {
     super('recurring', {amount_cents, frequency, ...(quote_cents === undefined ? {} : {quote_cents})});
   }
 
-  /** What the line counts toward the cart budget: `quote_cents`, or one period, `amount_cents`, without a quote. */
+  /** What the line item counts toward the predicted cart budget: `quote_cents`, or one period, `amount_cents`, without a quote. */
   get quotedCents(): number {
     return this.quote_cents ?? this.amount_cents;
   }
 
-  /** What the line is due now: the first period, `amount_cents`. */
+  /** What the line item is due now: the first period, `amount_cents`. */
   get dueNowCents(): number {
     return this.amount_cents;
   }
 
-  /** @internal Converts the price to its proto `CartLinePrice`: the `recurring` member. */
-  toProto(): MessageInitShape<typeof CartLinePriceSchema> {
+  /** @internal Converts the price to its proto `LineItemPrice`: the `recurring` member. */
+  toProto(): MessageInitShape<typeof LineItemPriceSchema> {
     const value = {amountCents: BigInt(this.amount_cents), frequency: recurrenceFrequencyCodec.toProto(this.frequency), ...quoteToProto(this.quote_cents)};
     return {type: {case: 'recurring', value}};
   }
 }
 
 /**
- * The negative price of a discount or promotion line. May only be attached to a `DiscountProduct`. The constructor
+ * The negative price of a discount or promotion line item. May only be attached to a `DiscountProduct`. The constructor
  * throws `RangeError` for an amount that is not a strictly negative integer number of cents (`<= -1`).
  */
 export class DiscountPrice extends BasePrice<'discount'> {
-  /** The negative amount of the whole discount line for its `quantity`, in integer cents (`<= -1`); not a unit price. */
+  /** The negative amount of the whole discount line item for its `quantity`, in integer cents (`<= -1`); not a unit price. */
   declare readonly amount_cents: number;
 
   constructor(fields: {amount_cents: number}) {
@@ -339,55 +367,53 @@ export class DiscountPrice extends BasePrice<'discount'> {
     super('discount', {amount_cents});
   }
 
-  /** What the discount line subtracts from the cart budget: `amount_cents` (negative). */
+  /** What the discount line item subtracts from the predicted cart budget: `amount_cents` (negative). */
   get quotedCents(): number {
     return this.amount_cents;
   }
 
-  /** What the discount line subtracts from the immediate due total: `amount_cents` (negative). */
+  /** What the discount line item subtracts from the immediate due total: `amount_cents` (negative). */
   get dueNowCents(): number {
     return this.amount_cents;
   }
 
-  /** @internal Converts the price to its proto `CartLinePrice`: the `discount` member. */
-  toProto(): MessageInitShape<typeof CartLinePriceSchema> {
+  /** @internal Converts the price to its proto `LineItemPrice`: the `discount` member. */
+  toProto(): MessageInitShape<typeof LineItemPriceSchema> {
     return {type: {case: 'discount', value: {amountCents: BigInt(this.amount_cents)}}};
   }
 }
 
-/** The price of one cart line; `type` names how the merchant bills it. Every amount is integer cents. */
-export type CartLinePrice = FixedPrice | VariablePrice | RecurringPrice | DiscountPrice;
+/** The price of one line item; `type` names how the merchant bills it. Every amount is integer cents. */
+export type LineItemPrice = FixedPrice | VariablePrice | RecurringPrice | DiscountPrice;
 
 /**
- * Immutable buyer-facing product line snapshot embedded inside AP2 `CartMandate.products`.
- *
- * Always constructed exclusively from the library's owned `Product` / `DiscountProduct` primitives via
- * `Cart.line(...)` (zero private `metadata`, preserving structured `extensions`).
+ * Immutable buyer-facing line item snapshot embedded inside AP2 `CartMandate.line_items` (a catalog product, service
+ * fee, variable usage item, recurring plan, or discount; zero merchant-private `metadata`).
  */
-export type CartMandateProduct = {
-  product_id: string;
-  product_version: number;
+export type LineItem = {
+  id: string;
+  version: number;
   title: string;
   description?: string;
   extensions?: JsonExtensions;
   quantity: number;
-  price: CartLinePrice;
-  /** Target product id on the cart when this line is a `DiscountProduct` carrying a `DiscountPrice`. */
-  applies_to_product_id?: string;
+  price: LineItemPrice;
+  /** Target line item `id` on the cart when this line item is a discount carrying a `DiscountPrice`. */
+  applies_to_id?: string;
 };
 
-/** The JSON form of a line price: the fields of one price class and its `type`. */
-export type CartLinePriceJson =
+/** The JSON form of a line item price: the fields of one price class and its `type`. */
+export type LineItemPriceJson =
   | ({type: 'fixed'} & ConstructorParameters<typeof FixedPrice>[0])
   | ({type: 'variable'} & ConstructorParameters<typeof VariablePrice>[0])
   | ({type: 'recurring'} & ConstructorParameters<typeof RecurringPrice>[0])
   | ({type: 'discount'} & ConstructorParameters<typeof DiscountPrice>[0]);
 
-/** The JSON form of a cart line: a `CartMandateProduct` whose price is plain JSON. */
-export type CartLineJson = Omit<CartMandateProduct, 'price'> & {price: CartLinePriceJson | CartLinePrice};
+/** The JSON form of a line item: a `LineItem` whose price is plain JSON. */
+export type LineItemJson = Omit<LineItem, 'price'> & {price: LineItemPriceJson | LineItemPrice};
 
-/** Reads the JSON form of a line price into its price class. Throws `RangeError` for an unknown `type` and for a field that its class refuses. */
-export function cartLinePriceFromWire(w: CartLinePriceJson | CartLinePrice): CartLinePrice {
+/** Reads the JSON form of a line item price into its price class. Throws `RangeError` for an unknown `type` and for a field that its class refuses. */
+export function lineItemPriceFromWire(w: LineItemPriceJson | LineItemPrice): LineItemPrice {
   switch (w.type) {
     case 'fixed':
       return new FixedPrice(w);
@@ -402,58 +428,58 @@ export function cartLinePriceFromWire(w: CartLinePriceJson | CartLinePrice): Car
   }
 }
 
-/** Reads the JSON form of a cart line: the price becomes its price class, and discount target pairing is checked. */
-export function cartLineFromWire(w: CartLineJson): CartMandateProduct {
-  const price = cartLinePriceFromWire(w.price);
+/** Reads the JSON form of a line item: the price becomes its price class, and discount target pairing is checked. */
+export function lineItemFromWire(w: LineItemJson): LineItem {
+  const price = lineItemPriceFromWire(w.price);
   if (price.type === 'discount') {
-    const target = typeof w.applies_to_product_id === 'string' ? w.applies_to_product_id.trim() : '';
+    const target = typeof w.applies_to_id === 'string' ? w.applies_to_id.trim() : '';
     if (!target) {
-      throw new RangeError(`discount line "${w.product_id}" requires a non-empty applies_to_product_id`);
+      throw new RangeError(`discount line item "${w.id}" requires a non-empty applies_to_id`);
     }
-    if (target === w.product_id) {
-      throw new RangeError(`discount line "${w.product_id}" cannot apply to itself`);
+    if (target === w.id) {
+      throw new RangeError(`discount line item "${w.id}" cannot apply to itself`);
     }
-    return {...w, applies_to_product_id: target, price};
+    return {...w, applies_to_id: target, price};
   }
-  if (w.applies_to_product_id !== undefined) {
-    throw new RangeError(`non-discount line "${w.product_id}" must not set applies_to_product_id`);
+  if (w.applies_to_id !== undefined) {
+    throw new RangeError(`non-discount line item "${w.id}" must not set applies_to_id`);
   }
   return {...w, price};
 }
 
 /**
- * The special case of the signed cart line: a proto `CartLine` and the `CartMandateProduct` that a cart mandate signs,
- * with its price class.
+ * Protobuf conversion for a signed cart line item: a proto `LineItem` and the `LineItem` snapshot that a cart mandate
+ * signs, with its price class.
  */
-export const CART_LINE = {
-  fromProto: (line: CartLine, field: string): CartMandateProduct => {
+export const LINE_ITEM = {
+  fromProto: (line: ProtoLineItem, field: string): LineItem => {
     const price = BasePrice.fromProto(line.price, `${field}.price`);
-    const target = line.appliesToProductId?.trim();
+    const target = line.appliesToId?.trim();
     if (price.type === 'discount') {
-      if (!target) throw new WireError(`${field}.applies_to_product_id is required for a discount line`);
-      if (target === line.productId) throw new WireError(`${field}.applies_to_product_id cannot equal product_id`);
-    } else if (line.appliesToProductId !== undefined) {
-      throw new WireError(`${field}.applies_to_product_id is only allowed on a discount line`);
+      if (!target) throw new WireError(`${field}.applies_to_id is required for a discount line item`);
+      if (target === line.id) throw new WireError(`${field}.applies_to_id cannot equal id`);
+    } else if (line.appliesToId !== undefined) {
+      throw new WireError(`${field}.applies_to_id is only allowed on a discount line item`);
     }
     return {
-      product_id: line.productId,
-      product_version: line.productVersion,
+      id: line.id,
+      version: line.version,
       title: line.title,
       ...(line.description !== undefined ? {description: line.description} : {}),
       ...(line.extensions ? {extensions: line.extensions} : {}),
       quantity: line.quantity,
       price,
-      ...(target ? {applies_to_product_id: target} : {}),
+      ...(target ? {applies_to_id: target} : {}),
     };
   },
-  toProto: (line: CartMandateProduct): MessageInitShape<typeof CartLineSchema> => ({
-    productId: line.product_id,
-    productVersion: line.product_version,
+  toProto: (line: LineItem): MessageInitShape<typeof LineItemSchema> => ({
+    id: line.id,
+    version: line.version,
     title: line.title,
     ...(line.description !== undefined ? {description: line.description} : {}),
     ...(line.extensions ? {extensions: jsonObject(line.extensions, 'extensions')} : {}),
     quantity: line.quantity,
     price: line.price.toProto(),
-    ...(line.applies_to_product_id !== undefined ? {appliesToProductId: line.applies_to_product_id} : {}),
+    ...(line.applies_to_id !== undefined ? {appliesToId: line.applies_to_id} : {}),
   }),
 };

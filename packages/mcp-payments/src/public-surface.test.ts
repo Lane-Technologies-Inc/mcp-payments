@@ -106,10 +106,15 @@ const FORBIDDEN_FIELDS: readonly string[] = [
   'acceptedProcessors',
   'apiBaseUrl',
   'buildUrl',
+  'heldCents',
+  'holdCents',
+  'holdExpiresAt',
+  'initialHoldCents',
   'laneIssuerJwks',
   'laneIssuerJwksUri',
   'laneIssuerPublicKey',
   'processorClient',
+  'requestedHoldCents',
   'settlementApiKey',
   'settlementEndpoint',
   'store',
@@ -126,16 +131,18 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
     types: [
       'AP2MandateBaseInit', 'Ap2Capability', 'AuthorizationSummary', 'BuyerHistoryResult', 'BuyerIdentity',
       'BuyerInfo', 'CallerClient', 'CallerIdentity', 'CancelCheckoutResult', 'CancelSubscriptionResult', 'Cart',
-      'CartLinePrice', 'CartMandate', 'CartMandateProduct', 'CatalogSyncResult', 'ChargeReceipt', 'ChargeUsage',
-      'ChargeUsageInput', 'Checkout', 'CloseCheckoutResult', 'DeliveryAttestationMandate', 'DiscountProductInput',
-      'EmitChargeOptions', 'EmitChargeResult', 'EmitSubscriptionResult', 'Instant', 'JsonExtensions', 'JsonValue',
-      'LaneCryptoKey', 'LaneIdentities', 'LaneKeyPair', 'LanePayments', 'LanePaymentsConfig', 'LaneProducts',
+      'CartMandate', 'CatalogSyncResult', 'ChargeReceipt', 'ChargeUsage',
+      'ChargeUsageInput', 'Checkout', 'CheckoutPricingUpdatedResult', 'CloseCheckoutResult', 'DeliveryAttestationMandate',
+      'DiscountProductInput', 'EmitChargeOptions', 'EmitChargeResult', 'EmitSubscriptionResult', 'Instant',
+      'JsonExtensions', 'JsonValue', 'LaneCryptoKey', 'LaneIdentities', 'LaneKeyPair', 'LanePayments',
+      'LanePaymentsConfig', 'LaneProducts', 'LineItem', 'LineItemInput', 'LineItemPrice',
       'MandateExtensionDefinition', 'MandateGraph', 'McpToolResult', 'MerchantClient', 'MerchantConfig',
       'OpenPaymentMandate', 'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout', 'PaidToolCall',
-      'PaidToolDefinition', 'PaidToolHandler', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
-      'PersistedMandateRecord', 'Product', 'ProductInput', 'ProductLineInput', 'ProofEvidence', 'Provider',
+      'PaidToolDefinition', 'PaidToolHandler', 'PaidToolPricingOptions', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
+      'PersistedMandateRecord', 'Product', 'ProductInput', 'ProofEvidence', 'Provider',
       'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'SavedCard', 'ServiceAuthConfig',
-      'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'UpdateCheckoutReceiptResult',
+      'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'UpdateCheckoutPricingOptions',
+      'UpdateCheckoutPricingResult', 'UpdateCheckoutReceiptResult', 'VariablePriceAdjustment',
       'VariableUnitRate', 'VerifiedMandateRecord', 'VerifiedWebhook', 'WebhookAnswer', 'WebhookEvent',
       'WebhooksConfig',
     ],
@@ -168,20 +175,25 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   ConformanceOptions: ['attemptTimeoutMs', 'auth', 'backoff', 'domain', 'fetchImpl', 'now', 'openDispute', 'refusedAuth', 'resource', 'services', 'signingKeys', 'walletKey'],
   DiscountProductInput: ['appliesToProductId', 'description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
   EmitChargeOptions: [
-    'amountCents', 'args', 'cartId', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'productId', 'products', 'reason',
-    'reopenClosedCart', 'requiredBuyerFields', 'tool', 'usage',
+    'amountCents', 'args', 'budgetCents', 'cartId', 'checkoutId', 'description', 'discountCents', 'follows',
+    'idempotencyKey', 'lineItemId', 'lineItems', 'predictedBudgetCents', 'reason', 'reopenClosedCart',
+    'requiredBuyerFields', 'tool', 'usage',
   ],
   LanePaymentsConfig: [
     'auth', 'fetchImpl', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveCaller', 'resource', 'savePaymentMethod',
     'signer', 'signingJwksUri', 'signingKeys', 'wallets', 'webhooks',
   ],
+  LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'price', 'productId', 'quantity', 'title', 'version'],
   MerchantConfig: ['hasResource', 'merchantId', 'resolveResource', 'resource', 'resources', 'signingJwksUri'],
+  PaidToolPricingOptions: [
+    'budgetCents', 'estimatedUnits', 'forceApproval', 'idempotencyKey', 'lineItemId', 'lineItems',
+    'predictedBudgetCents', 'quoteCents', 'reason',
+  ],
   ProductInput: ['description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
-  ProductLineInput: ['extensions', 'price', 'product', 'productId', 'quantity'],
   RequirePaymentOptions: [
-    'args', 'cartExtensions', 'cartId', 'customerId', 'expiresInSeconds', 'extensions', 'paymentMethod', 'paymentMethods',
-    'price', 'product', 'productId', 'products', 'quantity', 'requiredBuyerFields', 'resource', 'savePaymentMethod',
-    'savedCards', 'tool',
+    'args', 'budgetCents', 'cartExtensions', 'cartId', 'customerId', 'description', 'expiresInSeconds', 'extensions',
+    'item', 'lineItems', 'paymentMethod', 'paymentMethods', 'predictedBudgetCents', 'price', 'productId', 'quantity',
+    'requiredBuyerFields', 'resource', 'savePaymentMethod', 'savedCards', 'tool',
   ],
   ServiceAuthConfig: [
     'apiKey', 'clientId', 'clientSecret', 'getToken', 'headerName', 'keyId', 'keyIdHeader', 'password', 'scopes', 'secret',
@@ -192,6 +204,9 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'now', 'openDispute', 'provider', 'refusedAuth', 'resource', 'services', 'signingKeys', 'walletKey',
   ],
   SignerConfig: ['alg', 'kid', 'sign', 'signingJwksUri'],
+  UpdateCheckoutPricingOptions: [
+    'budgetCents', 'checkoutId', 'forceApproval', 'idempotencyKey', 'lineItems', 'predictedBudgetCents', 'reason',
+  ],
   WebhooksConfig: ['on', 'otlpLogs', 'secret'],
 };
 
@@ -396,7 +411,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     expectTypeOf<Awaited<ReturnType<SessionCart['remove']>>>().toEqualTypeOf<Cart>();
     expectTypeOf<Awaited<ReturnType<SessionCart['clear']>>>().toEqualTypeOf<Cart>();
     expectTypeOf<Awaited<ReturnType<SessionCart['items']>>>().toEqualTypeOf<Cart>();
-    expectTypeOf<Cart['quotedCents']>().toEqualTypeOf<number>();
+    expectTypeOf<Cart['predictedBudgetCents']>().toEqualTypeOf<number>();
     expectTypeOf<Cart['dueNowCents']>().toEqualTypeOf<number>();
   });
 
@@ -491,7 +506,7 @@ export function refusedAtCompileTime(lane: LanePayments, signingKeys: Parameters
   // @ts-expect-error
   createLanePayments({...base, store: {}});
   // @ts-expect-error
-  void lane.as(null).emitCharge({checkoutId: 'chk_1', productId: 'p', caller: null});
+  void lane.as(null).emitCharge({checkoutId: 'chk_1', lineItemId: 'p', caller: null});
   // @ts-expect-error
   void lane.as(null).requirePayment({tool: 't', args: {}, cartId: 'c', context: {}});
   // @ts-expect-error

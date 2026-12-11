@@ -21,8 +21,17 @@ import type {
   SessionSubscription as ProtoSessionSubscription,
   SessionSubscriptionSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {CART_LINE, DiscountPrice, type CartLinePrice, type CartMandateProduct} from '../catalog/prices.js';
-import {assertLineProductPrice, isDiscountProduct, lineFields, productRef, type Product, type ProductInput, type ProductLineInput} from '../catalog/products.js';
+import {DiscountPrice, LINE_ITEM, type LineItem, type LineItemPrice} from '../catalog/prices.js';
+import {
+  assertLineItemPrice,
+  isDiscountProduct,
+  itemRef,
+  lineFields,
+  type DiscountProduct,
+  type LineItemInput,
+  type Product,
+  type ProductInput,
+} from '../catalog/products.js';
 import {CURRENCY, HandoffStatus} from '../definitions.js';
 import type {BuyerInfo, PostalAddress} from '../lib/buyer-fields.js';
 import type {JsonExtensions} from '../lib/json.js';
@@ -80,18 +89,22 @@ export type SupportedPaymentMethodDescriptor =
     };
 
 /**
- * The `payment_required` body that the merchant returns to the agent, in wire form. `maximum_total_cents` is in
- * integer cents, `arguments` holds the arguments of the paid tool call, and `next_step` is a plain-text instruction
- * for the agent.
+ * The `payment_required` body that the merchant returns to the agent, in wire form. `maximum_total_cents` and
+ * `predicted_budget_cents` are in integer cents, `arguments` holds the arguments of the paid tool call, and
+ * `next_step` is a plain-text instruction for the agent.
  */
 export type CheckoutHandoffPayload = {
   status: typeof HandoffStatus.PaymentRequired;
   merchant_mcp_url: string;
   tool: string;
   checkout_id: string;
-  /** Authoritative list of buyer-facing product snapshots included in this checkout (zero private metadata). */
-  products?: readonly CartMandateProduct[];
+  /** Authoritative list of buyer-facing line item snapshots included in this checkout (omitted for budget-only checkouts). */
+  line_items?: readonly LineItem[];
   maximum_total_cents: number;
+  /** Predicted spend derived from `line_items` or explicit budget. */
+  predicted_budget_cents: number;
+  /** Optional buyer-facing summary of this checkout. */
+  description?: string;
   currency: typeof CURRENCY;
   arguments: unknown;
   /** Buyer fields the signed CartMandate requests; the wallet discloses them on `OpenPaymentMandate.buyer`. */
@@ -108,10 +121,10 @@ export type CheckoutHandoffPayload = {
 export type PaymentRequiredPayload = Omit<CheckoutHandoffPayload, 'arguments'>;
 
 /**
- * The options of `requirePayment`. `tool` and `args` name the paid call; the client sends only the
- * hash of `args`. The lines come from `price`, `productId` or `product`, from `products`, or from the `SessionCart`
- * of `cartId`. Every amount is in integer cents, and `expiresInSeconds` is the lifetime of the cart mandate in
- * seconds.
+ * The options of `requirePayment`. `tool` and `args` name the paid call; the client sends only the hash of `args`.
+ * Supply line items via `price` (with optional `productId`/`item`), via `lineItems`, via the `SessionCart` of
+ * `cartId`, OR omit line items entirely and pass `budgetCents` for a budget-only checkout. Every amount is in integer
+ * cents, and `expiresInSeconds` is the lifetime of the cart mandate in seconds.
  */
 export type RequirePaymentOptions<Args = unknown> = {
   tool: string;
@@ -119,18 +132,30 @@ export type RequirePaymentOptions<Args = unknown> = {
   /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `merchant.resources`. */
   resource?: URL;
   productId?: string;
-  product?: string | Product | ProductInput;
-  products?: readonly ProductLineInput[];
+  item?: string | Product | ProductInput | DiscountProduct;
+  lineItems?: readonly LineItemInput[];
+  /**
+   * Explicit budget ceiling in integer cents. Required (`>= 1`) for budget-only checkouts without `lineItems`,
+   * `price`, or `SessionCart` lines; when combined with line items, sets `maximum_total_cents` (`>= predicted` line total).
+   */
+  budgetCents?: number;
+  /**
+   * Optional initial predicted total in integer cents for a budget-only checkout (`0 <= predictedBudgetCents <= budgetCents`).
+   * Defaults to `budgetCents` when omitted. Checkouts with line items compute `predicted_budget_cents` from their line items.
+   */
+  predictedBudgetCents?: number;
+  /** Optional buyer-facing summary for this checkout. */
+  description?: string;
   /**
    * Merchant-set cart id, required. With the caller it names the one checkout of this purchase: the first call freezes
    * the cart for a new checkout, and a call with the same id answers that checkout. The lines come from the
-   * `SessionCart` of this id or from `price` / `products`, never both. A changed cart needs a new cart id.
+   * `SessionCart` of this id or from `price` / `lineItems`, never both. A changed cart needs a new cart id.
    */
   cartId: string;
   quantity?: number;
   requiredBuyerFields?: readonly BuyerField[];
-  /** The price of the one line of a call that names no `products` and no `SessionCart` lines. */
-  price?: CartLinePrice;
+  /** The price of the one line of a call that names no `lineItems` and no `SessionCart` lines. */
+  price?: LineItemPrice;
   expiresInSeconds?: number;
   paymentMethods?: readonly PaymentMethodRail[];
   /**
@@ -171,7 +196,7 @@ const currency = (value: string, field: string): typeof CURRENCY => {
 
 /** Converts a `SessionSubscription` to a proto `SessionSubscription` init shape. */
 export const subscriptionFields = (s: SessionSubscription): MessageInitShape<typeof SessionSubscriptionSchema> => ({
-  productId: s.product_id,
+  lineItemId: s.line_item_id,
   status: subscriptionStatusCodec.toProto(s.status, 'subscription.status'),
   ...(s.paid_through !== undefined ? {paidThrough: instantToProto(s.paid_through, 'subscription.paid_through')} : {}),
 });
@@ -179,7 +204,7 @@ export const subscriptionFields = (s: SessionSubscription): MessageInitShape<typ
 /** Reads a `SessionSubscription` from a proto `SessionSubscription`. */
 export const subscriptionOf = (s: ProtoSessionSubscription, field = 'subscription'): SessionSubscription =>
   defined({
-    product_id: s.productId,
+    line_item_id: s.lineItemId,
     status: subscriptionStatusCodec.fromProto(s.status, `${field}.status`),
     paid_through: s.paidThrough ? instantFromProto(s.paidThrough, `${field}.paid_through`) : undefined,
   });
@@ -218,7 +243,8 @@ export function sessionOf(s: ProtoCheckoutSession, field = 'session'): CheckoutS
   });
 }
 
-function methodFields(m: SupportedPaymentMethodDescriptor): MessageInitShape<typeof PaymentMethodOptionSchema> {
+/** Converts a `SupportedPaymentMethodDescriptor` to a proto `PaymentMethodOption` init shape. */
+export function methodFields(m: SupportedPaymentMethodDescriptor): MessageInitShape<typeof PaymentMethodOptionSchema> {
   switch (m.method) {
     case 'wallet':
       return {method: {case: 'wallet', value: {name: m.name, description: m.description, tool: m.tool, arguments: {checkoutId: m.arguments.checkout_id}}}};
@@ -249,7 +275,8 @@ function methodFields(m: SupportedPaymentMethodDescriptor): MessageInitShape<typ
   }
 }
 
-function methodOf(m: ProtoPaymentMethodOption, field: string): SupportedPaymentMethodDescriptor {
+/** Reads a `SupportedPaymentMethodDescriptor` from a proto `PaymentMethodOption`. */
+export function methodOf(m: ProtoPaymentMethodOption, field: string): SupportedPaymentMethodDescriptor {
   switch (m.method.case) {
     case 'wallet': {
       const w = m.method.value;
@@ -287,8 +314,10 @@ export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<type
     merchantMcpUrl: h.merchant_mcp_url,
     tool: h.tool,
     checkoutId: h.checkout_id,
-    products: (h.products ?? []).map(CART_LINE.toProto),
+    lineItems: (h.line_items ?? []).map(LINE_ITEM.toProto),
     maximumTotalCents: centsToProto(h.maximum_total_cents, 'maximum_total_cents'),
+    predictedBudgetCents: centsToProto(h.predicted_budget_cents, 'predicted_budget_cents'),
+    ...(h.description !== undefined ? {description: h.description} : {}),
     currency: h.currency,
     requestedBuyerFields: (h.requested_buyer_fields ?? []).map((f) => buyerFieldCodec.toProto(f, 'requested_buyer_fields')),
     acceptedProcessors: h.accepted_processors.map((p) => ({processorClientId: p.processor_client_id, ...(p.name !== undefined ? {name: p.name} : {})})),
@@ -299,13 +328,16 @@ export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<type
 
 /** Reads a `PaymentRequiredPayload` from a proto `PaymentRequired`. An empty line or buyer field list stays absent. */
 export function requiredOf(p: ProtoPaymentRequired): PaymentRequiredPayload {
+  const maxTotal = centsFromProto(p.maximumTotalCents, 'maximum_total_cents');
   return defined({
     status: HandoffStatus.PaymentRequired,
     merchant_mcp_url: p.merchantMcpUrl,
     tool: p.tool,
     checkout_id: p.checkoutId,
-    products: p.products.length > 0 ? p.products.map((l, i) => CART_LINE.fromProto(l, `products[${i}]`)) : undefined,
-    maximum_total_cents: centsFromProto(p.maximumTotalCents, 'maximum_total_cents'),
+    line_items: p.lineItems.length > 0 ? p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `line_items[${i}]`)) : undefined,
+    maximum_total_cents: maxTotal,
+    predicted_budget_cents: centsFromProto(p.predictedBudgetCents, 'predicted_budget_cents'),
+    description: p.description,
     currency: currency(p.currency, 'currency'),
     requested_buyer_fields:
       p.requestedBuyerFields.length > 0 ? p.requestedBuyerFields.map((f, i) => buyerFieldCodec.fromProto(f, `requested_buyer_fields[${i}]`)) : undefined,
@@ -363,7 +395,7 @@ export const buyerOf = ({shippingAddress, billingAddress, dateOfBirth, email, ph
 export type PaymentAuthorizedResult = {
   checkout: CheckoutData;
   session: CheckoutSession;
-  products: readonly CartMandateProduct[];
+  lineItems: readonly LineItem[];
   buyer: BuyerInfo | null;
   customerId?: string;
 };
@@ -372,7 +404,7 @@ export type PaymentAuthorizedResult = {
 export const authorizedFields = (a: PaymentAuthorizedResult): MessageInitShape<typeof PaymentAuthorizedSchema> => ({
   checkout: new Checkout(a.checkout).toProto(),
   session: sessionFields(a.session),
-  products: a.products.map(CART_LINE.toProto),
+  lineItems: a.lineItems.map(LINE_ITEM.toProto),
   ...(a.buyer ? {buyer: buyerFields(a.buyer)} : {}),
   ...(a.customerId !== undefined ? {customerId: a.customerId} : {}),
 });
@@ -383,7 +415,7 @@ export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult
   return defined({
     checkout: Checkout.fromProto(p.checkout, 'checkout'),
     session: sessionOf(p.session, 'session'),
-    products: p.products.map((l, i) => CART_LINE.fromProto(l, `products[${i}]`)),
+    lineItems: p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `line_items[${i}]`)),
     buyer: p.buyer ? buyerOf(p.buyer) : null,
     customerId: p.customerId,
   });
@@ -391,16 +423,16 @@ export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult
 
 /**
  * Converts one `requirePayment` call for `cartId` to a proto `RequirePaymentRequest` init shape. The resource URL
- * becomes text, a product object runs through `defineProduct`, and an absent option stays absent.
+ * becomes text, an inline item object runs through `defineProduct`, and an absent option stays absent.
  */
 export function requirePaymentFields(cartId: string, call: Omit<RequirePaymentCall, 'cartId'>): MessageInitShape<typeof RequirePaymentRequestSchema> {
   if (call.price !== undefined) {
-    if (call.price instanceof DiscountPrice && call.productId === undefined && typeof call.product !== 'string' && !isDiscountProduct(call.product)) {
+    if (call.price instanceof DiscountPrice && call.productId === undefined && typeof call.item !== 'string' && !isDiscountProduct(call.item)) {
       throw new TypeError('DiscountPrice can only be attached to a DiscountProduct');
     }
-    assertLineProductPrice(call.product, call.price);
+    assertLineItemPrice(call.item, call.price);
   }
-  const ref = productRef(call.productId, call.product);
+  const ref = itemRef(call.productId, call.item);
   return {
     cartId,
     caller: {sub: call.caller.sub, clientId: call.caller.clientId},
@@ -408,11 +440,16 @@ export function requirePaymentFields(cartId: string, call: Omit<RequirePaymentCa
     argsHash: call.argsHash,
     ...(call.resource !== undefined ? {resource: call.resource.href} : {}),
     ...(call.contractHash !== undefined ? {contractHash: call.contractHash} : {}),
-    ...(ref?.case === 'productId' ? {productId: ref.value} : ref ? {product: ref.value} : {}),
+    ...(ref?.case === 'productId' ? {productId: ref.value} : ref ? {item: ref.value} : {}),
     ...(call.quantity !== undefined ? {quantity: call.quantity} : {}),
     ...(call.price !== undefined ? {price: call.price.toProto()} : {}),
     ...(call.extensions ? {extensions: jsonObject(call.extensions, 'extensions')} : {}),
-    products: (call.products ?? []).map(lineFields),
+    lineItems: (call.lineItems ?? []).map(lineFields),
+    ...(call.budgetCents !== undefined ? {budgetCents: centsToProto(call.budgetCents, 'budget_cents')} : {}),
+    ...(call.predictedBudgetCents !== undefined
+      ? {predictedBudgetCents: centsToProto(call.predictedBudgetCents, 'predicted_budget_cents')}
+      : {}),
+    ...(call.description !== undefined ? {description: call.description} : {}),
     ...(call.expiresInSeconds !== undefined ? {expiresInSeconds: call.expiresInSeconds} : {}),
     requiredBuyerFields: (call.requiredBuyerFields ?? []).map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields')),
     paymentMethods: (call.paymentMethods ?? []).map((m) => paymentMethodRailCodec.toProto(m, 'payment_methods')),

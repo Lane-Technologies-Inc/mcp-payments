@@ -57,7 +57,7 @@ describe('the telemetry.events webhook', () => {
       {...BATCH, events: []},
       withEvent(1, {type: 'payment.unknown'}),
       withEvent(1, {resource: 'not a url'}),
-      withEvent(0, {lines: [{product_id: 'report', quantity: 0}]}),
+      withEvent(0, {lines: [{line_item_id: 'report', quantity: 0}]}),
       withEvent(0, {amount_cents: -1}),
       withEvent(0, {maximum_total_cents: 12.5}),
       withEvent(0, {occurred_at: '2026-12-08T12:00:00Z'}),

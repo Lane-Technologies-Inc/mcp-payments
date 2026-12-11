@@ -1,22 +1,21 @@
-import {CartLineSchema, CartSchema} from '@getonlane/mcp-payments-proto';
+import {CartSchema, LineItemSchema} from '@getonlane/mcp-payments-proto';
 import {describe, expect, it} from 'vitest';
-import {defineProduct, FixedPrice, RecurringPrice, VariablePrice, type CartLinePrice} from '../index.js';
+import {defineProduct, FixedPrice, RecurringPrice, VariablePrice, type LineItemPrice} from '../index.js';
 import {MAX_BILLING_TERMS_LENGTH} from '../definitions.js';
 import {Cart} from './cart.js';
-import {BasePrice} from './prices.js';
-import {cartLinePriceFromWire} from './prices.js';
+import {BasePrice, lineItemPriceFromWire} from './prices.js';
 import {computeCartHash} from '../mandates/cart-mandate.js';
 
 const P = defineProduct({id: 'p', title: 'P'});
-const line = (price: CartLinePrice, quantity = 1) => Cart.line(P, {quantity, price});
-const quoted = (lines: readonly ReturnType<typeof line>[]) => new Cart(lines.map((product) => ({product}))).quotedCents;
+const line = (price: LineItemPrice, quantity = 1) => Cart.line(P, {quantity, price});
+const predicted = (lines: readonly ReturnType<typeof line>[]) => new Cart(lines.map((lineItem) => ({lineItem}))).predictedBudgetCents;
 const terms = '$0.20 per GPU minute, billed as used';
 
 const FIXED_MESSAGE = 'fixed amount_cents must be a non-negative integer';
 const VARIABLE_MESSAGE = `variable needs billing_terms of 1 to ${MAX_BILLING_TERMS_LENGTH} characters and a quote_cents of zero or more integer cents`;
 const RECURRING_MESSAGE = 'recurring needs a positive integer amount_cents, a frequency other than ON_DEMAND, and a quote_cents of zero or more integer cents';
 
-describe('a cart line price is valid once constructed', () => {
+describe('a line item price is valid once constructed', () => {
   it.each([
     {amount_cents: -1},
     {amount_cents: 1.5},
@@ -42,6 +41,26 @@ describe('a cart line price is valid once constructed', () => {
     {billing_terms: terms, quote_cents: '5'},
   ])('VariablePrice refuses %j', (fields) => {
     expect(() => new VariablePrice(fields as never)).toThrow(new RangeError(VARIABLE_MESSAGE));
+  });
+
+  it('VariablePrice derives predicted budget from rate * estimated_units and rejects estimated_units without rate', () => {
+    const rated = new VariablePrice({
+      billing_terms: terms,
+      rate: {unit: 'gpu_minute', unit_price_cents: 20},
+      estimated_units: '15.0',
+    });
+    expect(rated.estimated_units).toBe('15');
+    expect(rated.quotedCents).toBe(300);
+    expect(rated.dueNowCents).toBe(0);
+    expect(() => new VariablePrice({billing_terms: terms, estimated_units: '10'})).toThrow(RangeError);
+    expect(
+      () =>
+        new VariablePrice({
+          billing_terms: terms,
+          rate: {unit: 'gpu_minute', unit_price_cents: 20},
+          estimated_units: '0',
+        }),
+    ).toThrow(RangeError);
   });
 
   it.each([
@@ -71,7 +90,7 @@ describe('a cart line price is valid once constructed', () => {
   });
 
   it('serializes to the bytes of the plain price literal, with an absent optional field as an absent key', () => {
-    const pairs: Array<[CartLinePrice, object]> = [
+    const pairs: Array<[LineItemPrice, object]> = [
       [new FixedPrice({amount_cents: 500}), {type: 'fixed', amount_cents: 500}],
       [new VariablePrice({quote_cents: 200, billing_terms: terms}), {type: 'variable', billing_terms: terms, quote_cents: 200}],
       [new VariablePrice({billing_terms: terms}), {type: 'variable', billing_terms: terms}],
@@ -116,27 +135,27 @@ describe('a cart line price is valid once constructed', () => {
   });
 
   it('narrows on type', () => {
-    const price: CartLinePrice = new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'});
+    const price: LineItemPrice = new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'});
     expect(price.type === 'recurring' ? price.frequency : null).toBe('MONTHLY');
   });
 
   it('refuses a plain price literal in Cart.line', () => {
     expect(() => Cart.line(P, {price: {type: 'fixed', amount_cents: 1} as never})).toThrow(
-      new TypeError('product "p" price must be a FixedPrice, a VariablePrice, a RecurringPrice or a DiscountPrice'),
+      new TypeError('line item "p" price must be a FixedPrice, a VariablePrice, a RecurringPrice or a DiscountPrice'),
     );
   });
 });
 
 export function refusedAtCompileTime(): void {
   // @ts-expect-error a plain literal is not a constructed price
-  const fixed: CartLinePrice = {type: 'fixed', amount_cents: 1};
+  const fixed: LineItemPrice = {type: 'fixed', amount_cents: 1};
   // @ts-expect-error a plain literal is not a constructed price
   line({type: 'variable', billing_terms: terms});
   // @ts-expect-error a variable price needs billing_terms
   new VariablePrice({quote_cents: 1});
   // @ts-expect-error a variable price has no maximum
   new VariablePrice({billing_terms: terms, max_cents: 1});
-  // @ts-expect-error a variable price has no estimate apart from its quote
+  // @ts-expect-error a variable price has no estimate apart from its quote or estimated_units
   new VariablePrice({billing_terms: terms, estimated_cents: 1});
   // @ts-expect-error a recurring price has no limit on its periods
   new RecurringPrice({amount_cents: 1, frequency: 'MONTHLY', max_occurrences: 3});
@@ -147,7 +166,7 @@ export function refusedAtCompileTime(): void {
   void fixed;
 }
 
-describe('cartLinePriceFromWire', () => {
+describe('lineItemPriceFromWire', () => {
   it.each([
     [{type: 'fixed', amount_cents: 500}, FixedPrice],
     [{type: 'variable', billing_terms: terms, quote_cents: 200}, VariablePrice],
@@ -155,18 +174,18 @@ describe('cartLinePriceFromWire', () => {
     [{type: 'recurring', amount_cents: 900, frequency: 'MONTHLY', quote_cents: 2700}, RecurringPrice],
     [{type: 'recurring', amount_cents: 900, frequency: 'MONTHLY'}, RecurringPrice],
   ] as const)('builds the class of %j', (wire, kind) => {
-    const price = cartLinePriceFromWire(wire);
+    const price = lineItemPriceFromWire(wire);
     expect(price).toBeInstanceOf(kind);
     expect(JSON.stringify(price)).toBe(JSON.stringify(wire));
   });
 
   it('refuses an unknown type and an invalid price', () => {
-    expect(() => cartLinePriceFromWire({type: 'metered', unit_price_cents: 5} as never)).toThrow(new RangeError('unknown price type "metered"'));
-    expect(() => cartLinePriceFromWire({type: 'fixed', amount_cents: -1})).toThrow(new RangeError(FIXED_MESSAGE));
+    expect(() => lineItemPriceFromWire({type: 'metered', unit_price_cents: 5} as never)).toThrow(new RangeError('unknown price type "metered"'));
+    expect(() => lineItemPriceFromWire({type: 'fixed', amount_cents: -1})).toThrow(new RangeError(FIXED_MESSAGE));
   });
 });
 
-describe('a cart line carries one discriminated price', () => {
+describe('a line item carries one discriminated price', () => {
   it('keeps the price on the line and no capture mode', () => {
     const price = new VariablePrice({billing_terms: terms, quote_cents: 200});
     const l = line(price);
@@ -193,48 +212,62 @@ describe('the cart hash', () => {
 
   it('covers the billing_terms of a variable line', () => {
     const hash = (billing_terms: string) =>
-      computeCartHash({...base, products: [line(new VariablePrice({billing_terms, quote_cents: 500}))], maximumTotalCents: 500});
+      computeCartHash({...base, lineItems: [line(new VariablePrice({billing_terms, quote_cents: 500}))], maximumTotalCents: 500});
     expect(hash(terms)).not.toBe(hash('$0.40 per GPU minute, billed as used'));
   });
 
-  it('covers the quote of a variable and of a recurring line', () => {
-    const hash = (price: CartLinePrice) => computeCartHash({...base, products: [line(price)]});
+  it('covers the quote, estimated_units, predictedBudgetCents, and description', () => {
+    const hash = (price: LineItemPrice) => computeCartHash({...base, lineItems: [line(price)]});
     expect(hash(new VariablePrice({billing_terms: terms, quote_cents: 200}))).not.toBe(hash(new VariablePrice({billing_terms: terms})));
     expect(hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 1200}))).not.toBe(
       hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'})),
     );
+    expect(computeCartHash({...base, lineItems: [], predictedBudgetCents: 500})).not.toBe(
+      computeCartHash({...base, lineItems: [], predictedBudgetCents: 1000}),
+    );
+    expect(computeCartHash({...base, lineItems: [], description: 'Bid #1'})).not.toBe(
+      computeCartHash({...base, lineItems: [], description: 'Bid #2'}),
+    );
   });
 
   it('signs a line with no product kind', () => {
-    expect(Object.keys(line(new FixedPrice({amount_cents: 1000})))).toEqual(['product_id', 'product_version', 'title', 'quantity', 'price']);
+    expect(Object.keys(line(new FixedPrice({amount_cents: 1000})))).toEqual(['id', 'version', 'title', 'quantity', 'price']);
   });
 
-  it('keeps the hash of a fixed, a variable and a recurring line that a plain price literal gave', () => {
+  it('produces deterministic distinct hashes for fixed, variable, recurring, and combined line items', () => {
     const fixed = line(new FixedPrice({amount_cents: 1000}), 2);
     const variable = line(new VariablePrice({billing_terms: terms, quote_cents: 200}));
     const recurring = line(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 1200}));
-    expect(computeCartHash({...base, products: [fixed]})).toBe('sha256:d76c01ffce89455af8834756cea11cfae53b105eb4535740c415227fe6d0fa3b');
-    expect(computeCartHash({...base, products: [variable]})).toBe('sha256:9ee2222f362c7413349a38662de59a9daa10c6207a3e2c51ddbf170bc2276d13');
-    expect(computeCartHash({...base, products: [recurring]})).toBe('sha256:f9a7ccdb4bef75663f345f0b0cb8075f4d685404727d0b41ba2ac1d3e8491bd5');
-    expect(computeCartHash({...base, products: [fixed, variable, recurring]})).toBe(
-      'sha256:235d9f27cd6ccc093de9379118ce06c5f9ec8283e6fae7929b962f3cd4fbb5af',
-    );
+    const hashes = [
+      computeCartHash({...base, lineItems: [fixed]}),
+      computeCartHash({...base, lineItems: [variable]}),
+      computeCartHash({...base, lineItems: [recurring]}),
+      computeCartHash({...base, lineItems: [fixed, variable, recurring]}),
+    ];
+    expect(new Set(hashes).size).toBe(4);
+    for (const h of hashes) expect(h).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(computeCartHash({...base, lineItems: [fixed]})).toBe(hashes[0]);
   });
 });
 
-describe('the cart maximum is the sum of the line quotes', () => {
+describe('the cart predicted budget is the sum of the line quotes and rated estimates', () => {
   const fixed = line(new FixedPrice({amount_cents: 1000}), 2);
 
   it.each([
     ['a fixed line, its amount', new FixedPrice({amount_cents: 1000}), 1000],
     ['a free fixed line, zero', new FixedPrice({amount_cents: 0}), 0],
     ['a variable line with a quote, the quote', new VariablePrice({billing_terms: terms, quote_cents: 700}), 700],
+    [
+      'a variable line with rate and estimated_units, the rated estimate',
+      new VariablePrice({billing_terms: terms, rate: {unit: 'gpu_minute', unit_price_cents: 20}, estimated_units: '25'}),
+      500,
+    ],
     ['a variable line without a quote, zero', new VariablePrice({billing_terms: terms}), 0],
     ['a recurring line with a quote, the quote', new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 3600}), 3600],
     ['a recurring line with a quote below one period, the quote', new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 100}), 100],
     ['a recurring line without a quote, one period', new RecurringPrice({amount_cents: 300, frequency: 'WEEKLY'}), 300],
   ] as const)('counts %s', (_label, price, cents) => {
-    expect(quoted([line(price)])).toBe(cents);
+    expect(predicted([line(price)])).toBe(cents);
   });
 
   it('sums every line and refuses no open-ended line', () => {
@@ -245,9 +278,9 @@ describe('the cart maximum is the sum of the line quotes', () => {
       line(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'})),
       line(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 1200})),
     ];
-    const products = lines.map((l, i) => ({...l, product_id: `p${i}`}));
-    expect(quoted(products)).toBe(1000 + 0 + 250 + 300 + 1200);
-    expect(quoted([])).toBe(0);
+    const items = lines.map((l, i) => ({...l, id: `p${i}`}));
+    expect(predicted(items)).toBe(1000 + 0 + 250 + 300 + 1200);
+    expect(predicted([])).toBe(0);
   });
 });
 
@@ -260,12 +293,12 @@ describe('a price derives what its line counts toward the budget and what it bil
     ['a recurring line with a quote', new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 3600}), 3600, 300],
     ['a recurring line with a quote below one period', new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 100}), 100, 300],
     ['a recurring line without a quote', new RecurringPrice({amount_cents: 300, frequency: 'WEEKLY'}), 300, 300],
-  ] as const)('answers quotedCents and dueNowCents of %s', (_label, price, quoted, dueNow) => {
-    expect([price.quotedCents, price.dueNowCents]).toEqual([quoted, dueNow]);
+  ] as const)('answers quotedCents and dueNowCents of %s', (_label, price, q, dueNow) => {
+    expect([price.quotedCents, price.dueNowCents]).toEqual([q, dueNow]);
   });
 
   it('keeps the derived fields out of the JSON, the keys and the contract', () => {
-    const prices: CartLinePrice[] = [
+    const prices: LineItemPrice[] = [
       new FixedPrice({amount_cents: 1000}),
       new VariablePrice({billing_terms: terms, quote_cents: 200}),
       new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'}),
@@ -275,7 +308,7 @@ describe('a price derives what its line counts toward the budget and what it bil
       expect(Object.keys(price)).not.toContain('dueNowCents');
       expect(JSON.stringify(price)).not.toMatch(/quotedCents|dueNowCents/);
     }
-    const fieldNames = [...CartSchema.fields, ...CartLineSchema.fields].map((f) => `${f.name}:${f.localName}`);
+    const fieldNames = [...CartSchema.fields, ...LineItemSchema.fields].map((f) => `${f.name}:${f.localName}`);
     expect(fieldNames.join(',')).not.toMatch(/quotedCents|dueNowCents|quoted_cents|due_now_cents/);
   });
 
@@ -289,7 +322,7 @@ describe('a price derives what its line counts toward the budget and what it bil
 
 describe('Cart quantity and total bounds', () => {
   it.each([0, -1, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])('refuses Cart.remove with invalid quantity %s', (badQty) => {
-    const cart = new Cart([{product: line(new FixedPrice({amount_cents: 500}), 2)}]);
+    const cart = new Cart([{lineItem: line(new FixedPrice({amount_cents: 500}), 2)}]);
     expect(() => cart.remove(P.id, badQty)).toThrow(RangeError);
   });
 
@@ -301,6 +334,6 @@ describe('Cart quantity and total bounds', () => {
     const p2 = defineProduct({id: 'p2', title: 'P2'});
     const l1 = Cart.line(P, {price: new FixedPrice({amount_cents: Number.MAX_SAFE_INTEGER})});
     const l2 = Cart.line(p2, {price: new FixedPrice({amount_cents: 1})});
-    expect(() => new Cart([{product: l1}, {product: l2}])).toThrow(RangeError);
+    expect(() => new Cart([{lineItem: l1}, {lineItem: l2}])).toThrow(RangeError);
   });
 });

@@ -2,7 +2,7 @@
  * @file `requirePayment`, `openCheckout`, `PaidCheckout`, and their option and result types.
  */
 
-import {lineFields, type ProductLineInput} from '../catalog/products.js';
+import {lineFields, type LineItemInput} from '../catalog/products.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {authorizedOf, requirePaymentFields, type CheckoutHandoffPayload, type RequirePaymentOptions} from '../checkout/handoff.js';
 import type {CallerIdentity} from '../checkout/identities.js';
@@ -10,7 +10,15 @@ import {outboundSavedCard, type SavedCard} from '../checkout/payment-methods.js'
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import type {McpToolResult} from '../lib/common.js';
 import {decodeJwtPayload} from '../lib/crypto.js';
-import {buyerFieldCodec, type Ap2ErrorCode, type BuyerField, type SignedMandate} from '../lib/proto.js';
+import {
+  buyerFieldCodec,
+  centsToProto,
+  paymentMethodRailCodec,
+  type Ap2ErrorCode,
+  type BuyerField,
+  type PaymentMethodRail,
+  type SignedMandate,
+} from '../lib/proto.js';
 import {decodeOpenPaymentMandate, type OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import {PaymentReceiptMandate} from '../mandates/receipts.js';
 import {checkPreparedMandates, signMandates, signedMandatesToProto} from '../signer/signing-hook.js';
@@ -28,20 +36,29 @@ import {
   type ActingCaller,
 } from './base.js';
 import {emitCharge, type CheckoutChargeOptions, type EmitChargeResult} from './charges.js';
+import {updateCheckoutPricing, type UpdateCheckoutPricingOptions, type UpdateCheckoutPricingResult} from './pricing.js';
 import {closeCheckout, type CloseCheckoutOptions} from './settlement.js';
 
 /**
- * The options of `openCheckout`: the merchant-set `cartId` of the caller, and what a checkout that the call opens
- * binds. It binds the cart and its budget always, and the tool, the hash of `args` and the tool contract hash only
- * when the options name `tool` and `args`.
+ * The options of `openCheckout`: the merchant-set `cartId` of the caller, optional line items or budget-only envelope,
+ * and what a checkout that the call opens binds. It binds the cart/budget always, and the tool, the hash of `args` and
+ * the tool contract hash only when the options name `tool` and `args`.
  */
 export type OpenCheckoutOptions<Args = unknown> = {
   cartId: string;
   tool?: string;
   /** The tool arguments whose hash the checkout binds; they never leave the merchant. */
   args?: Args;
-  /** The lines of a cart that holds no lines of its own. */
-  products?: readonly ProductLineInput[];
+  /** The line items of a cart that holds no lines of its own. */
+  lineItems?: readonly LineItemInput[];
+  /** Explicit budget ceiling in integer cents (required `>= 1` for budget-only checkouts without line items or `SessionCart` lines). */
+  budgetCents?: number;
+  /** Optional initial predicted total in integer cents for budget-only checkouts (`0 <= predictedBudgetCents <= budgetCents`). */
+  predictedBudgetCents?: number;
+  /** Optional buyer-facing checkout summary. */
+  description?: string;
+  /** Optional payment method rails advertised in the approval handoff. */
+  paymentMethods?: readonly PaymentMethodRail[];
   requiredBuyerFields?: readonly BuyerField[];
   /**
    * True for a new purchase on a cart whose checkout is closed or cancelled, or can no longer be approved: Lane opens a
@@ -64,8 +81,8 @@ export type PaidCheckoutFields = {
 };
 
 /**
- * The paid answer of `requirePayment`, for the caller of the client that asked. `emitCharge` and `withReceipt` run on
- * its checkout as that caller.
+ * The paid answer of `requirePayment`, for the caller of the client that asked. `emitCharge`,
+ * `updatePricing`, and `withReceipt` run on its checkout as that caller.
  */
 export class PaidCheckout extends ActorClient {
   readonly paid = true;
@@ -82,9 +99,16 @@ export class PaidCheckout extends ActorClient {
     Object.assign(this, fields);
   }
 
-  /** Bills one line of this checkout; see `CheckoutClient.emitCharge`. */
+  /** Bills one line (or unattached budget-only charge) of this checkout; see `CheckoutClient.emitCharge`. */
   async emitCharge(input: Omit<CheckoutChargeOptions, 'checkoutId' | 'cartId'>): Promise<EmitChargeResult> {
     return emitCharge(await actingOf(this), {...input, checkoutId: this.checkout.checkoutId});
+  }
+
+  /** Submits or adjusts variable line item prices (or budget-only estimates) for this checkout without emitting a billing event. */
+  async updatePricing(
+    input: Omit<UpdateCheckoutPricingOptions, 'checkoutId'> = {},
+  ): Promise<UpdateCheckoutPricingResult> {
+    return updateCheckoutPricing(await actingOf(this), {...input, checkoutId: this.checkout.checkoutId});
   }
 
   /** Closes this checkout and answers its MCP result; a refusal throws an `Error` with `code`. */
@@ -97,8 +121,8 @@ export class PaidCheckout extends ActorClient {
 
 /**
  * The answer of `requirePayment`, discriminated by `paid` and `stage`: the handoff to return to the agent, a
- * refusal with its MCP error result, or a `PaidCheckout` with the verified mandate and receipt, whose `emitCharge`
- * and `withReceipt` run on its checkout for its caller.
+ * refusal with its MCP error result, or a `PaidCheckout` with the verified mandate and receipt, whose `emitCharge`,
+ * `updatePricing`, and `withReceipt` run on its checkout for its caller.
  */
 export type RequirePaymentResult =
   | {
@@ -182,8 +206,7 @@ async function admission(
  * The paid-tool guard. It hashes the arguments and asks Lane with one `RequirePayment` call for the resolved caller:
  * the answer is the handoff for the agent, the authorized payment that `paid` turns into a `PaidCheckout`, or a
  * refusal. A handoff whose wallet option names a tool of no wallet of the client throws `WireError`. The tool arguments
- * never leave the merchant. A paid answer can repeat for one approval until the merchant
- * closes or cancels the checkout.
+ * never leave the merchant. A paid answer can repeat for one approval until the merchant closes or cancels the checkout.
  */
 export async function requirePayment<Args = unknown>(
   on: ActingCaller,
@@ -215,6 +238,9 @@ export async function requirePayment<Args = unknown>(
     argsHash: baseRequest.argsHash,
     ...(baseRequest.contractHash ? {contractHash: baseRequest.contractHash} : {}),
     ...(lines ? {lines} : {}),
+    ...(options.budgetCents !== undefined ? {budgetCents: options.budgetCents} : {}),
+    ...(options.predictedBudgetCents !== undefined ? {predictedBudgetCents: options.predictedBudgetCents} : {}),
+    ...(options.description !== undefined ? {description: options.description} : {}),
     ...(acceptedProcessors ? {acceptedProcessors} : {}),
     ...(options.requiredBuyerFields ? {requiredBuyerFields: options.requiredBuyerFields} : {}),
     cartExtensions: options.cartExtensions,
@@ -240,11 +266,12 @@ export async function openCheckout<Args = unknown>(
   const cartId = typeof options.cartId === 'string' ? options.cartId.trim() : '';
   if (!cartId) throw new TypeError('lane.openCheckout requires a non-empty cartId');
   if (!on.ok) return refusedResult(on);
-  const {merchant, toolContracts, clientSigning} = on.client;
+  const {merchant, toolContracts, clientSigning, paymentMethods} = on.client;
   const resource = merchant.resolveResource(options.resource);
   const hash = options.args !== undefined ? argsHash(options.args) : undefined;
   const contractHash = options.tool !== undefined ? (toolContracts.get(options.tool) ?? undefined) : undefined;
   const lines = callLines(options);
+  const rails = options.paymentMethods?.length ? options.paymentMethods : paymentMethods;
   const request = {
     cartId,
     caller: {sub: on.caller.sub, clientId: on.caller.clientId},
@@ -252,7 +279,13 @@ export async function openCheckout<Args = unknown>(
     ...(hash !== undefined ? {argsHash: hash} : {}),
     ...(contractHash ? {contractHash} : {}),
     resource: resource.href,
-    products: (options.products ?? []).map(lineFields),
+    lineItems: (options.lineItems ?? []).map(lineFields),
+    ...(options.budgetCents !== undefined ? {budgetCents: centsToProto(options.budgetCents, 'budget_cents')} : {}),
+    ...(options.predictedBudgetCents !== undefined
+      ? {predictedBudgetCents: centsToProto(options.predictedBudgetCents, 'predicted_budget_cents')}
+      : {}),
+    ...(options.description !== undefined ? {description: options.description} : {}),
+    paymentMethods: (rails ?? []).map((m) => paymentMethodRailCodec.toProto(m, 'payment_methods')),
     requiredBuyerFields: (options.requiredBuyerFields ?? []).map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields')),
     ...(options.reopenClosedCart ? {reopenClosedCart: true} : {}),
     ...(clientSigning ? {clientSigning: true} : {}),
@@ -265,6 +298,9 @@ export async function openCheckout<Args = unknown>(
     ...(hash !== undefined ? {argsHash: hash} : {}),
     ...(contractHash ? {contractHash} : {}),
     ...(lines ? {lines} : {}),
+    ...(options.budgetCents !== undefined ? {budgetCents: options.budgetCents} : {}),
+    ...(options.predictedBudgetCents !== undefined ? {predictedBudgetCents: options.predictedBudgetCents} : {}),
+    ...(options.description !== undefined ? {description: options.description} : {}),
     ...(acceptedProcessors ? {acceptedProcessors} : {}),
     ...(options.requiredBuyerFields ? {requiredBuyerFields: options.requiredBuyerFields} : {}),
     cartExtensions: undefined,

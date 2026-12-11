@@ -43,6 +43,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       'processor.cart_immutability',
       'processor.wallet_approval_and_charge',
       'processor.subscription_lifecycle',
+      'processor.budget_only_and_reauthorization',
       'buyer_vault.round_trip',
       'processor_dispute.validation',
       'wallet.decline_and_tamper',
@@ -72,7 +73,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
     const rpc = processorClients(channelFor(provider, {auth: AUTH, fetchImpl: server.fetch}));
     const now = Math.floor(Date.now() / 1000);
     const checkoutId = 'chk_custom_budget_1';
-    const products = [{product_id: 'usage', product_version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'per call', quote_cents: 500})}];
+    const lineItems = [{id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'per call', quote_cents: 500})}];
     const toolCall = {tool_name: 'run_usage', args_hash: '0'.repeat(64)};
     const acceptedProcessors = [provider.keys!.issuer];
     const cartHash = computeCartHash({
@@ -80,8 +81,9 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       checkoutId,
       sessionOwner: 'buyer_1',
       toolCall,
-      products,
+      lineItems,
       maximumTotalCents: 500,
+      predictedBudgetCents: 500,
       acceptedProcessors,
     });
 
@@ -97,7 +99,8 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       tool_call: toolCall,
       accepted_processors: acceptedProcessors,
       maximum_total_cents: 500,
-      products,
+      predicted_budget_cents: 500,
+      line_items: lineItems,
     })
       .setProtectedHeader({alg: merchantKey.alg, typ: 'ap2+cart+jwt', kid: merchantKey.kid})
       .sign(merchantKey.privateKey);
@@ -129,7 +132,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       checkout_id: checkoutId,
       payment_mandate_id: 'pm_budget_1',
       idempotency_key: 'chg_over',
-      product_id: 'usage',
+      line_item_id: 'usage',
       amount_cents: 700,
     })
       .setProtectedHeader({alg: merchantKey.alg, typ: 'lane+charge-receipt+jwt', kid: merchantKey.kid})

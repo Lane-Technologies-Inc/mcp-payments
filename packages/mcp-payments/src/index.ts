@@ -17,10 +17,16 @@ export {
 export {type Ap2Capability} from './client/discovery.js';
 export {type EmitChargeOptions, type EmitChargeResult} from './client/charges.js';
 export {
+  type CheckoutPricingUpdatedResult,
+  type UpdateCheckoutPricingOptions,
+  type UpdateCheckoutPricingResult,
+} from './client/pricing.js';
+export {
   PaymentNotAdmitted,
   type PaidToolCall,
   type PaidToolDefinition,
   type PaidToolHandler,
+  type PaidToolPricingOptions,
 } from './client/paid-tool.js';
 export {type PaidCheckout, type RequirePaymentResult} from './client/require-payment.js';
 export {type SessionCart} from './client/session-cart.js';
@@ -38,20 +44,20 @@ export {
   FixedPrice,
   RecurringPrice,
   VariablePrice,
-  type CartLinePrice,
-  type CartMandateProduct,
+  type LineItem,
+  type LineItemPrice,
   type VariableUnitRate,
 } from './catalog/prices.js';
-export {type Cart} from './catalog/cart.js';
+export {type Cart, type VariablePriceAdjustment} from './catalog/cart.js';
 export {
   DiscountProduct,
   defineProduct,
   type CatalogSyncResult,
   type DiscountProductInput,
   type LaneProducts,
+  type LineItemInput,
   type Product,
   type ProductInput,
-  type ProductLineInput,
 } from './catalog/products.js';
 export {type ServiceAuthConfig} from './transport/auth.js';
 export {LaneManagedApiError} from './transport/connect.js';

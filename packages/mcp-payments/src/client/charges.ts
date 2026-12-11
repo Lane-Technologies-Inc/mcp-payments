@@ -1,27 +1,45 @@
 /**
- * @file `emitCharge` and `emitCharges`, which bill lines of authorized checkouts and wait for the answer, and open the
- * checkout of a cart that no buyer approved, together with their option and result types.
+ * @file `emitCharge` and `emitCharges`, which bill authorized checkouts (line-item or budget-only) and wait for the
+ * answer, and open the checkout of a cart that no buyer approved, together with their option and result types.
  */
 
 import {randomUUID} from 'node:crypto';
-import {lineFields, type ProductLineInput} from '../catalog/products.js';
+import {lineFields, type LineItemInput} from '../catalog/products.js';
 import {authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
-import type {CheckoutHandoffPayload} from '../checkout/handoff.js';
+import {methodOf, type CheckoutHandoffPayload, type SupportedPaymentMethodDescriptor} from '../checkout/handoff.js';
 import {ACTOR} from '../checkout/identities.js';
 import {HandoffStatus, RecordStatus} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
-import {buyerFieldCodec, centsToProto, type Ap2ErrorCode, type BuyerField, type SignedMandate} from '../lib/proto.js';
+import {
+  buyerFieldCodec,
+  centsFromProto,
+  centsToProto,
+  type Ap2ErrorCode,
+  type BuyerField,
+  type SignedMandate,
+} from '../lib/proto.js';
 import {chargeReceiptMismatch} from '../mandates/prepared.js';
 import {CHARGE_USAGE, ChargeReceipt, type ChargeUsageInput} from '../mandates/receipts.js';
 import {checkPreparedMandates, parseUnsignedMandates, signMandates, signedMandatesToProto, type PreparedChecks} from '../signer/signing-hook.js';
 import {LaneManagedApiError, type ProcessorClients} from '../transport/connect.js';
-import {ap2ErrorResult, argsHash, callLines, cartCheck, handoffOf, plainOutboundResult, settled, type Acting} from './base.js';
+import type {Provider} from '../transport/providers.js';
+import {
+  ap2ErrorResult,
+  argsHash,
+  assertWalletPaymentMethods,
+  callLines,
+  cartCheck,
+  handoffOf,
+  plainOutboundResult,
+  settled,
+  type Acting,
+} from './base.js';
 
-/** The line of a charge: the product, the amount in integer cents, optional usage and discount, the idempotency key, and the key it follows. */
+/** The payload of a charge: optional line item id (omitted on budget-only checkouts), amount in integer cents, optional usage and discount, idempotency key, and the key it follows. */
 type ChargeLine = {
-  /** A `product_id` of a line on the checkout's frozen cart. */
-  productId: string;
-  /** Required on an unrated variable line; computed automatically for fixed lines and rated variable lines with `usage`. */
+  /** An `id` of a line item on the checkout's frozen cart; omit for budget-only checkouts without line items. */
+  lineItemId?: string;
+  /** Required on budget-only checkouts and unrated variable lines; computed automatically for fixed lines and rated variable lines with `usage`. */
   amountCents?: number;
   /** Structured billed usage (`quantity`, `unit`, optional window). Required when the variable line declares a structured `rate`. */
   usage?: ChargeUsageInput;
@@ -53,8 +71,14 @@ export type CartChargeOptions<Args = unknown> = ChargeLine & {
   tool?: string;
   /** The tool arguments whose hash a checkout opened by this charge binds; they never leave the merchant. */
   args?: Args;
-  /** The lines of a cart that holds no lines of its own. */
-  products?: readonly ProductLineInput[];
+  /** The line items of a cart that holds no lines of its own. */
+  lineItems?: readonly LineItemInput[];
+  /** Explicit budget ceiling in integer cents (required when opening a budget-only checkout without `lineItems` or `SessionCart` lines). */
+  budgetCents?: number;
+  /** Optional initial predicted total in integer cents when opening a budget-only checkout. */
+  predictedBudgetCents?: number;
+  /** Optional buyer-facing summary when opening a checkout. */
+  description?: string;
   requiredBuyerFields?: readonly BuyerField[];
   /**
    * True for a new purchase on a cart whose checkout is closed or cancelled, or can no longer be approved: Lane opens a
@@ -64,8 +88,8 @@ export type CartChargeOptions<Args = unknown> = ChargeLine & {
 };
 
 /**
- * The options of `emitCharge`: exactly one of `checkoutId` and `cartId`, the line, the amount in integer cents, the
- * idempotency key, and the key of the charge it follows.
+ * The options of `emitCharge`: exactly one of `checkoutId` and `cartId`, the optional line item id, the amount in
+ * integer cents, the idempotency key, and the key of the charge it follows.
  */
 export type EmitChargeOptions<Args = unknown> = CheckoutChargeOptions | CartChargeOptions<Args>;
 
@@ -74,11 +98,11 @@ export type EmitChargesItem = (CheckoutChargeOptions | (ChargeLine & {cartId: st
 
 /**
  * The answer of `emitCharge`, discriminated by `status`: the merchant-signed charge receipt (its `id` and `jws`; for a
- * repeat of the key, the receipt of the first charge), a reauthorization with the approval URL and the key to retry
- * with, or a refusal with its MCP error result. A recorded charge and a reauthorization carry `authorization`, the
- * admission state of the window at the time of the answer (for a repeat too), or `null` when the processor reports
- * none. A charge on a cart that no buyer approved answers `payment_required` with the handoff for the agent, the same
- * payload that `requirePayment` answers, and records nothing.
+ * repeat of the key, the receipt of the first charge), a reauthorization with the approval URL, supported wallet/card
+ * payment methods and the key to retry with, or a refusal with its MCP error result. A recorded charge and a
+ * reauthorization carry `authorization`, the admission state of the window at the time of the answer (for a repeat
+ * too), or `null` when the processor reports none. A charge on a cart that no buyer approved answers `payment_required`
+ * with the handoff for the agent, the same payload that `requirePayment` answers, and records nothing.
  */
 export type EmitChargeResult =
   | {
@@ -93,9 +117,19 @@ export type EmitChargeResult =
     }
   | {
       status: typeof RecordStatus.ReauthorizationRequired;
-      /** The key the SDK sent; retry with it after the buyer approves at `approvalUrl` and the charge records once. */
+      /** The key the SDK sent; retry with it after the buyer approves and the charge records once. */
       idempotencyKey: string;
+      /** Processor-issued identifier for this reauthorization challenge, when provided. */
+      reauthorizationId?: string;
       approvalUrl: URL;
+      /** Budget ceiling requested for the replacement mandate, in integer cents, when reported. */
+      requestedBudgetCents?: number;
+      /** Predicted total in integer cents that triggered reauthorization, when reported. */
+      predictedBudgetCents?: number;
+      /** Merchant- or processor-supplied reason for the reauthorization, when reported. */
+      reason?: string;
+      /** Wallet MCP tools and hosted approval methods the agent or user can invoke to complete reauthorization. */
+      supportedPaymentMethods: readonly SupportedPaymentMethodDescriptor[];
       /** The window that refused the charge; the charge recorded nothing, so no amount changed. */
       authorization: AuthorizationSummary | null;
       response: McpToolResult;
@@ -149,7 +183,7 @@ const chargeItem = (
   ...(options.cartId !== undefined ? {cartId: options.cartId} : {}),
   actor: ACTOR.toProto(actor),
   idempotencyKey,
-  productId: options.productId,
+  ...(options.lineItemId !== undefined ? {lineItemId: options.lineItemId} : {}),
   amountCents: amount(options.amountCents, 'amountCents'),
   ...(options.usage !== undefined ? {usage: CHARGE_USAGE.toProto(CHARGE_USAGE.fromInput(options.usage))} : {}),
   ...(options.discountCents !== undefined ? {discountCents: discountAmount(options.discountCents)} : {}),
@@ -170,7 +204,12 @@ const opening = (on: Extract<Acting, {ok: true}>, options: CartChargeOptions) =>
   resource: on.client.merchant.resource.href,
   ...(options.tool !== undefined ? {tool: options.tool, contractHash: on.client.toolContracts.get(options.tool) ?? undefined} : {}),
   ...(options.args !== undefined ? {argsHash: argsHash(options.args)} : {}),
-  ...(options.products?.length ? {products: options.products.map(lineFields)} : {}),
+  ...(options.lineItems?.length ? {lineItems: options.lineItems.map(lineFields)} : {}),
+  ...(options.budgetCents !== undefined ? {budgetCents: amount(options.budgetCents, 'budgetCents')} : {}),
+  ...(options.predictedBudgetCents !== undefined
+    ? {predictedBudgetCents: amount(options.predictedBudgetCents, 'predictedBudgetCents')}
+    : {}),
+  ...(options.description !== undefined ? {description: options.description} : {}),
   ...(options.requiredBuyerFields?.length
     ? {requiredBuyerFields: options.requiredBuyerFields.map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields'))}
     : {}),
@@ -182,7 +221,7 @@ const receiptChecks = (on: Extract<Acting, {ok: true}>, options: EmitChargeOptio
     chargeReceiptMismatch(m, {
       issuers: on.client.merchant.resources.map((r) => r.href),
       checkoutId,
-      productId: options.productId,
+      lineItemId: options.lineItemId,
       idempotencyKey,
       amountCents: options.amountCents,
       usage: options.usage,
@@ -199,7 +238,11 @@ function itemOutcomes(rpc: string, results: readonly {outcome: ChargeOutcome}[],
   return results.map((r) => r.outcome);
 }
 
-function chargeResult(outcome: ChargeOutcome, handoff?: (o: Extract<ChargeOutcome, {case: 'paymentRequired'}>['value']) => EmitChargeResult): EmitChargeResult {
+function chargeResult(
+  outcome: ChargeOutcome,
+  wallets: readonly Provider[],
+  handoff?: (o: Extract<ChargeOutcome, {case: 'paymentRequired'}>['value']) => EmitChargeResult,
+): EmitChargeResult {
   const o = settled(outcome);
   switch (o.case) {
     case 'paymentRequired':
@@ -209,17 +252,41 @@ function chargeResult(outcome: ChargeOutcome, handoff?: (o: Extract<ChargeOutcom
       return refused(o.errorCode, o.message);
     case 'reauthorizationRequired': {
       const approvalUrl = new URL(o.value.approvalUrl);
+      const supportedPaymentMethods = o.value.supportedPaymentMethods.map((m, i) =>
+        methodOf(m, `reauthorization_required.supported_payment_methods[${i}]`),
+      );
+      assertWalletPaymentMethods(supportedPaymentMethods, wallets);
+      const requestedBudgetCents =
+        o.value.requestedBudgetCents !== undefined
+          ? centsFromProto(o.value.requestedBudgetCents, 'reauthorization_required.requested_budget_cents')
+          : undefined;
+      const predictedBudgetCents =
+        o.value.predictedBudgetCents !== undefined
+          ? centsFromProto(o.value.predictedBudgetCents, 'reauthorization_required.predicted_budget_cents')
+          : undefined;
       return {
         status: RecordStatus.ReauthorizationRequired,
         idempotencyKey: o.value.idempotencyKey,
+        ...(o.value.reauthorizationId ? {reauthorizationId: o.value.reauthorizationId} : {}),
         approvalUrl,
+        ...(requestedBudgetCents !== undefined ? {requestedBudgetCents} : {}),
+        ...(predictedBudgetCents !== undefined ? {predictedBudgetCents} : {}),
+        ...(o.value.reason ? {reason: o.value.reason} : {}),
+        supportedPaymentMethods,
         authorization: authorizationOf(o.value.authorization),
         response: plainOutboundResult({
           status: RecordStatus.ReauthorizationRequired,
           checkout_id: o.value.checkoutId,
+          ...(o.value.reauthorizationId ? {reauthorization_id: o.value.reauthorizationId} : {}),
           approval_url: approvalUrl.href,
+          ...(requestedBudgetCents !== undefined ? {requested_budget_cents: requestedBudgetCents} : {}),
+          ...(predictedBudgetCents !== undefined ? {predicted_budget_cents: predictedBudgetCents} : {}),
+          ...(o.value.reason ? {reason: o.value.reason} : {}),
+          ...(supportedPaymentMethods.length > 0 ? {supported_payment_methods: supportedPaymentMethods} : {}),
           next_step:
-            'The charge is over the approved budget. Ask the user to approve a new budget at approval_url, then retry the call.',
+            supportedPaymentMethods.some((m) => m.method === 'wallet')
+              ? 'Reauthorization is required. Invoke the wallet tool in supported_payment_methods or ask the user to approve at approval_url, then retry the call.'
+              : 'Reauthorization is required. Ask the user to approve a new budget at approval_url, then retry the call.',
         }),
       };
     }
@@ -238,7 +305,7 @@ function chargeResult(outcome: ChargeOutcome, handoff?: (o: Extract<ChargeOutcom
             {
               status: 'billing_event_recorded',
               checkout_id: receipt.checkout_id,
-              product_id: receipt.product_id,
+              ...(receipt.line_item_id !== undefined ? {line_item_id: receipt.line_item_id} : {}),
               amount_cents: receipt.amount_cents,
               ...(receipt.usage !== undefined ? {usage: receipt.usage} : {}),
               ...(receipt.discount_cents !== undefined ? {discount_cents: receipt.discount_cents} : {}),
@@ -255,11 +322,11 @@ function chargeResult(outcome: ChargeOutcome, handoff?: (o: Extract<ChargeOutcom
 const SIGNING_ROUNDS = 2;
 
 /**
- * Bills one line of an authorized checkout with one stateless `EmitCharge` call, and holds nothing in this process.
- * Lane orders the charges of a checkout; the merchant does not. A merchant that does not want to wait leaves the
- * promise unawaited, and awaits each charge before it closes the checkout: Lane refuses a charge that arrives after
- * the close with `ap2_checkout_closed`. Over the approved budget it answers the approval URL and the key to retry
- * with.
+ * Bills an authorized checkout (one line item or an unattached budget-only charge) with one stateless `EmitCharge`
+ * call, and holds nothing in this process. Lane orders the charges of a checkout; the merchant does not. A merchant
+ * that does not want to wait leaves the promise unawaited, and awaits each charge before it closes the checkout: Lane
+ * refuses a charge that arrives after the close with `ap2_checkout_closed`. Over the approved budget it answers the
+ * reauthorization challenge (wallet MCP methods + approval URL) and the key to retry with.
  *
  * A charge on a `cartId` of the caller opens the checkout of a cart that no buyer approved and answers
  * `payment_required` with the handoff, the same handoff while the buyer has yet to approve, and records the charge once
@@ -291,6 +358,9 @@ export async function emitCharge(on: Acting, options: EmitChargeOptions): Promis
             ...(open.argsHash !== undefined ? {argsHash: open.argsHash} : {}),
             ...(open.contractHash !== undefined ? {contractHash: open.contractHash} : {}),
             ...(lines ? {lines} : {}),
+            ...(cart.budgetCents !== undefined ? {budgetCents: cart.budgetCents} : {}),
+            ...(cart.predictedBudgetCents !== undefined ? {predictedBudgetCents: cart.predictedBudgetCents} : {}),
+            ...(cart.description !== undefined ? {description: cart.description} : {}),
             ...(on.client.provider.keys ? {acceptedProcessors: [on.client.provider.keys.issuer]} : {}),
             ...(cart.requiredBuyerFields ? {requiredBuyerFields: cart.requiredBuyerFields} : {}),
             cartExtensions: undefined,
@@ -313,14 +383,14 @@ export async function emitCharge(on: Acting, options: EmitChargeOptions): Promis
     signed.push(...(await signMandates(checkPreparedMandates('emit_charge', prepared, asked), signer)));
     res = await on.client.rpc.billing.emitCharge(request(signed));
   }
-  return chargeResult(res.outcome, (p) => {
+  return chargeResult(res.outcome, wallets, (p) => {
     const handoff = handoffOf(p, cart?.args ?? null, wallets);
     return {status: HandoffStatus.PaymentRequired, handoff, response: plainOutboundResult(handoff)};
   });
 }
 
 /**
- * Bills several lines with one `EmitCharges` call and answers one result per item, in the order of `charges`. Lane
+ * Bills several charges with one `EmitCharges` call and answers one result per item, in the order of `charges`. Lane
  * records each item on its own, so the batch is not atomic: an item can be refused while the others record. Every
  * item carries an idempotency key, so a repeat of the same batch records each charge at most once. A blank key, or an
  * item that names both or neither of `checkoutId` and `cartId`, throws `TypeError` before any call; an empty batch
@@ -334,7 +404,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
   }
   if (!on.ok) return charges.map(() => refused(on.errorCode, on.message));
   if (charges.length === 0) return [];
-  const clientSigning = on.client.clientSigning;
+  const {clientSigning, wallets} = on.client;
   const res = await on.client.rpc.billing.emitCharges({
     charges: charges.map((c) => chargeItem(on.actor, c, c.idempotencyKey, clientSigning)),
   });
@@ -350,7 +420,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
       }
       pending.push({index: i, item: charges[i]!, signingRequired: itemOutcome.value});
     } else {
-      results[i] = chargeResult(itemOutcome);
+      results[i] = chargeResult(itemOutcome, wallets);
     }
   }
   if (pending.length === 0) return results;
@@ -372,7 +442,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
     results[pending[j]!.index] =
       itemOutcome.case === 'signingRequired'
         ? refused('ap2_charge_invalid', 'Lane asked to sign the charge receipt of this item again after the client signed it')
-        : chargeResult(itemOutcome);
+        : chargeResult(itemOutcome, wallets);
   }
   return results;
 }

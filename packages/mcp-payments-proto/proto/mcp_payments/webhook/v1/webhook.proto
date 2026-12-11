@@ -134,11 +134,11 @@ message MandateReauthorizedEvent {
   google.protobuf.Timestamp reauthorized_at = 8;
 }
 
-// A period of a recurring line passed the budget or the `exp` of the payment
-// mandate. The processor billed nothing and paused the subscription.
+// A period of a recurring line item passed the budget or the `exp` of the
+// payment mandate. The processor billed nothing and paused the subscription.
 message SubscriptionPausedEvent {
   string checkout_id = 1;
-  string product_id = 2;
+  string line_item_id = 2;
   // The mandate that refused the period.
   string payment_mandate_id = 3;
   // The end of the last period that the processor billed.
@@ -150,18 +150,18 @@ message SubscriptionPausedEvent {
 // bills at the next run of the processor clock.
 message SubscriptionResumedEvent {
   string checkout_id = 1;
-  string product_id = 2;
+  string line_item_id = 2;
   // The replacement mandate that bills the subscription from now on.
   string payment_mandate_id = 3;
   google.protobuf.Timestamp paid_through = 4;
   google.protobuf.Timestamp resumed_at = 5;
 }
 
-// The subscription of one recurring line stopped. The processor bills no
+// The subscription of one recurring line item stopped. The processor bills no
 // later period.
 message SubscriptionCancelledEvent {
   string checkout_id = 1;
-  string product_id = 2;
+  string line_item_id = 2;
   string payment_mandate_id = 3;
   CancellationSource cancelled_by = 4;
   optional string reason = 5;
@@ -183,7 +183,7 @@ enum TelemetryEventType {
   TELEMETRY_EVENT_TYPE_PAYMENT_AUTHORIZED = 3;
   // `EmitCharge` or one item of `EmitCharges` recorded a new charge.
   TELEMETRY_EVENT_TYPE_PAYMENT_CHARGED = 4;
-  // A charge went over the budget, and the buyer must approve a larger one.
+  // A charge or proactive request needs a buyer reauthorization.
   TELEMETRY_EVENT_TYPE_PAYMENT_REAUTHORIZATION_REQUIRED = 5;
   // `CancelCheckout` cancelled the checkout.
   TELEMETRY_EVENT_TYPE_PAYMENT_CANCELLED = 6;
@@ -193,11 +193,11 @@ enum TelemetryEventType {
   TELEMETRY_EVENT_TYPE_PAYMENT_DELIVERED = 8;
 }
 
-// One product line of the cart of a telemetry event.
+// One line item of the cart of a telemetry event.
 message TelemetryLine {
-  string product_id = 1;
+  string line_item_id = 1;
   int32 quantity = 2;
-  // The amount of the whole line in integer cents, for a fixed price only.
+  // The amount of the whole line item in integer cents, for a fixed price only.
   optional int64 amount_cents = 3;
 }
 
@@ -219,10 +219,10 @@ message TelemetryEvent {
   optional string payment_mandate_id = 9;
   // The `sha256:` hash of the signed cart mandate.
   optional string cart_hash = 10;
-  // The lines of the cart, on a handoff and an authorization.
+  // The line items of the cart, on a handoff and an authorization.
   repeated TelemetryLine lines = 11;
-  // The product of a charge.
-  optional string product_id = 12;
+  // The line item of a charge, when present.
+  optional string line_item_id = 12;
   // The amount of a charge, or the amount that needs a new approval, in
   // integer cents.
   optional int64 amount_cents = 13;

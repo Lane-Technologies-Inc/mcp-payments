@@ -78,7 +78,7 @@
   "subscription.paused": {
     "event": "subscription.paused",
     "checkout_id": "chk_plan_demo",
-    "product_id": "pro-plan",
+    "line_item_id": "pro-plan",
     "payment_mandate_id": "pm_plan_demo",
     "paid_through": "2027-01-08T12:00:00.000Z",
     "paused_at": "2027-01-08T12:00:00.000Z"
@@ -86,7 +86,7 @@
   "subscription.resumed": {
     "event": "subscription.resumed",
     "checkout_id": "chk_plan_demo",
-    "product_id": "pro-plan",
+    "line_item_id": "pro-plan",
     "payment_mandate_id": "pm_plan_demo_2",
     "paid_through": "2027-01-08T12:00:00.000Z",
     "resumed_at": "2027-01-08T12:05:00.000Z"
@@ -94,7 +94,7 @@
   "subscription.cancelled": {
     "event": "subscription.cancelled",
     "checkout_id": "chk_plan_demo",
-    "product_id": "pro-plan",
+    "line_item_id": "pro-plan",
     "payment_mandate_id": "pm_plan_demo_2",
     "cancelled_by": "merchant",
     "reason": "The buyer downgraded to the free plan.",
@@ -117,12 +117,12 @@
         "cart_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "lines": [
           {
-            "product_id": "report",
+            "line_item_id": "report",
             "quantity": 1,
             "amount_cents": 1500
           },
           {
-            "product_id": "gpu-minutes",
+            "line_item_id": "gpu-minutes",
             "quantity": 1
           }
         ],
@@ -232,7 +232,7 @@
                             "kvlistValue": {
                               "values": [
                                 {
-                                  "key": "product_id",
+                                  "key": "line_item_id",
                                   "value": {
                                     "stringValue": "report"
                                   }
@@ -256,7 +256,7 @@
                             "kvlistValue": {
                               "values": [
                                 {
-                                  "key": "product_id",
+                                  "key": "line_item_id",
                                   "value": {
                                     "stringValue": "gpu-minutes"
                                   }

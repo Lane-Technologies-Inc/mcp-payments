@@ -249,14 +249,14 @@ export type MandateReauthorizedEvent = {
 };
 
 /**
- * `subscription.paused`: a period of the recurring line `product_id` passed the budget or the `exp` of the payment
+ * `subscription.paused`: a period of the recurring line `line_item_id` passed the budget or the `exp` of the payment
  * mandate, and the processor billed nothing. The merchant stops the service after `paid_through` until
  * `subscription.resumed`.
  */
 export type SubscriptionPausedEvent = {
   event: 'subscription.paused';
   checkout_id: string;
-  product_id: string;
+  line_item_id: string;
   payment_mandate_id: string;
   paid_through: Instant;
   paused_at: Instant;
@@ -269,20 +269,20 @@ export type SubscriptionPausedEvent = {
 export type SubscriptionResumedEvent = {
   event: 'subscription.resumed';
   checkout_id: string;
-  product_id: string;
+  line_item_id: string;
   payment_mandate_id: string;
   paid_through: Instant;
   resumed_at: Instant;
 };
 
 /**
- * `subscription.cancelled`: the subscription of the recurring line `product_id` stopped, and the processor bills no
+ * `subscription.cancelled`: the subscription of the recurring line `line_item_id` stopped, and the processor bills no
  * later period. The merchant ends the service at `paid_through`.
  */
 export type SubscriptionCancelledEvent = {
   event: 'subscription.cancelled';
   checkout_id: string;
-  product_id: string;
+  line_item_id: string;
   payment_mandate_id: string;
   cancelled_by: CancellationSource;
   reason?: string;
@@ -290,9 +290,9 @@ export type SubscriptionCancelledEvent = {
   cancelled_at: Instant;
 };
 
-/** One product line of the cart of a `TelemetryEvent`; `amount_cents` is the whole line, for a fixed price only. */
+/** One line item of the cart of a `TelemetryEvent`; `amount_cents` is the whole line, for a fixed price only. */
 export type TelemetryLine = {
-  product_id: string;
+  line_item_id: string;
   quantity: number;
   amount_cents?: number;
 };
@@ -315,7 +315,7 @@ export type TelemetryEvent = {
   payment_mandate_id?: string;
   cart_hash?: string;
   lines: TelemetryLine[];
-  product_id?: string;
+  line_item_id?: string;
   amount_cents?: number;
   maximum_total_cents?: number;
   currency?: typeof CURRENCY;
@@ -394,7 +394,7 @@ const pick = (fields: Fields, v: Readonly<Record<string, unknown>>): Record<stri
   Object.fromEntries(Object.keys(fields).flatMap((k) => (v[k] === undefined ? [] : [[k, v[k]]])));
 
 const LINE: Fields = {
-  product_id: text,
+  line_item_id: text,
   quantity: (v) => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= 0x7fffffff,
   amount_cents: optional(cents),
 };
@@ -411,7 +411,7 @@ const TELEMETRY_EVENT: Fields = {
   payment_mandate_id: optional(text),
   cart_hash: optional(hash),
   lines: (v) => Array.isArray(v) && v.every((l) => valid(LINE, l)),
-  product_id: optional(text),
+  line_item_id: optional(text),
   amount_cents: optional(cents),
   maximum_total_cents: optional(cents),
   currency: optional(usd),
@@ -498,21 +498,21 @@ const FIELDS: {readonly [E in BodyEventType]: Fields} = {
   },
   'subscription.paused': {
     checkout_id: text,
-    product_id: text,
+    line_item_id: text,
     payment_mandate_id: text,
     paid_through: instant,
     paused_at: instant,
   },
   'subscription.resumed': {
     checkout_id: text,
-    product_id: text,
+    line_item_id: text,
     payment_mandate_id: text,
     paid_through: instant,
     resumed_at: instant,
   },
   'subscription.cancelled': {
     checkout_id: text,
-    product_id: text,
+    line_item_id: text,
     payment_mandate_id: text,
     cancelled_by: cancelledBy,
     reason: optional(text),

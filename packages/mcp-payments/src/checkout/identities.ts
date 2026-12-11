@@ -22,7 +22,7 @@ import type {
   VaultIdentityPaymentMethodRequest as ProtoVaultIdentityPaymentMethodRequest,
   VaultIdentityPaymentMethodRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {CART_LINE, type CartMandateProduct} from '../catalog/prices.js';
+import {LINE_ITEM, type LineItem} from '../catalog/prices.js';
 import type {Instant} from '../lib/instant.js';
 import type {JsonValue} from '../lib/json.js';
 import {
@@ -106,7 +106,7 @@ export type BuyerHistoryEntry = {
   paymentId?: string;
   paymentMandateId?: string;
   toolName?: string;
-  products: CartMandateProduct[];
+  lineItems: LineItem[];
   amountCents: number;
   currency: string;
   paymentMethod?: SavedCard;
@@ -246,7 +246,7 @@ export function historyEntryFromProto(p: ProtoHistoryEntry, field = 'entry'): Bu
     ...(p.paymentId !== undefined ? {paymentId: p.paymentId} : {}),
     ...(p.paymentMandateId !== undefined ? {paymentMandateId: p.paymentMandateId} : {}),
     ...(p.toolName !== undefined ? {toolName: p.toolName} : {}),
-    products: p.products.map((l, i) => CART_LINE.fromProto(l, `${field}.products[${i}]`)),
+    lineItems: p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `${field}.line_items[${i}]`)),
     amountCents: centsFromProto(p.amountCents, `${field}.amount_cents`),
     currency: p.currency,
     ...(p.paymentMethod ? {paymentMethod: savedCardFromProto(p.paymentMethod)} : {}),
@@ -265,7 +265,7 @@ export function historyEntryToProto(e: BuyerHistoryEntry): MessageInitShape<type
     ...(e.paymentId !== undefined ? {paymentId: e.paymentId} : {}),
     ...(e.paymentMandateId !== undefined ? {paymentMandateId: e.paymentMandateId} : {}),
     ...(e.toolName !== undefined ? {toolName: e.toolName} : {}),
-    products: e.products.map(CART_LINE.toProto),
+    lineItems: e.lineItems.map(LINE_ITEM.toProto),
     amountCents: centsToProto(e.amountCents, 'entry.amount_cents'),
     currency: e.currency,
     ...(e.paymentMethod ? {paymentMethod: savedCardToProto(e.paymentMethod)} : {}),

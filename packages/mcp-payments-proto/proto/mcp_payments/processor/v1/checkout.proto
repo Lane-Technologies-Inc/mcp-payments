@@ -110,10 +110,10 @@ message Checkout {
   CheckoutDelivery delivery = 12;
 }
 
-// The subscription of one recurring line. It outlives the close of its
+// The subscription of one recurring line item. It outlives the close of its
 // checkout.
 message SessionSubscription {
-  string product_id = 1;
+  string line_item_id = 1;
   SubscriptionStatus status = 2;
   // The end of the last period that the processor billed.
   google.protobuf.Timestamp paid_through = 3;
@@ -191,10 +191,9 @@ message PaymentRequired {
   string merchant_mcp_url = 1;
   string tool = 2;
   string checkout_id = 3;
-  repeated mcp_payments.common.v1.CartLine products = 4;
-  // The budget that the buyer approves, in integer cents: the sum of the fixed
-  // amounts and the quotes of the signed cart. A charge over it needs a new
-  // approval.
+  repeated mcp_payments.common.v1.LineItem line_items = 4;
+  // The budget ceiling that the buyer approves, in integer cents. A charge over
+  // it needs a new approval.
   int64 maximum_total_cents = 5;
   string currency = 6;
   repeated mcp_payments.common.v1.BuyerField requested_buyer_fields = 7;
@@ -202,6 +201,12 @@ message PaymentRequired {
   repeated PaymentMethodOption supported_payment_methods = 9;
   // What the agent does next, in plain language.
   string next_step = 10;
+  // Predicted budget estimate in integer cents derived from line items or
+  // explicit `predicted_budget_cents` / `budget_cents`.
+  int64 predicted_budget_cents = 11;
+  // Optional plain-language description (useful for budget-only checkouts with
+  // no line items).
+  optional string description = 12;
 }
 
 message PostalAddress {
@@ -232,8 +237,8 @@ message PaymentAuthorized {
   // The authorized processor session, with the verified payment mandate and
   // receipt.
   CheckoutSession session = 2;
-  // The lines of the signed cart; the paid tool fulfils every one.
-  repeated mcp_payments.common.v1.CartLine products = 3;
+  // The line items of the signed cart (may be empty for budget-only checkouts).
+  repeated mcp_payments.common.v1.LineItem line_items = 3;
   // The disclosed buyer fields, or absent when the cart requested none.
   BuyerInfo buyer = 4;
   optional string customer_id = 5;
@@ -245,8 +250,9 @@ message PaymentMethodChoice {
 }
 
 // The paid-tool guard. The request carries the caller, the tool name and the
-// hash of the tool arguments, never the arguments. The lines come from
-// `products`, from the one-line fields, or from the cart of `cart_id`.
+// hash of the tool arguments, never the arguments. The line items come from
+// `line_items`, from the one-line fields, or from the cart of `cart_id`; a
+// budget-only checkout may omit line items and declare `budget_cents`.
 message RequirePaymentRequest {
   string cart_id = 1;
   mcp_payments.common.v1.Caller caller = 2;
@@ -260,19 +266,20 @@ message RequirePaymentRequest {
   optional string resource = 5;
   // The contract hash of the tool, `sha256:<64 lowercase hex>`.
   optional string contract_hash = 6;
-  // A catalog product for the one line of a call without `products`.
+  // A catalog product id for the one line item of a call without `line_items`.
   optional string product_id = 7;
-  // An inline product for the one line of a call without `products`.
-  ProductDefinition product = 8;
+  // An inline line item definition for the one line item of a call without
+  // `line_items`.
+  LineItemDefinition item = 8;
   optional int32 quantity = 9;
-  // The price of the one line of a call without `products` and without cart
-  // lines.
-  mcp_payments.common.v1.CartLinePrice price = 10;
-  // Data for the one line of a call without `products`.
+  // The price of the one line item of a call without `line_items` and without
+  // cart lines.
+  mcp_payments.common.v1.LineItemPrice price = 10;
+  // Data for the one line item of a call without `line_items`.
   google.protobuf.Struct extensions = 11;
-  // The lines of a call that does not use the cart of `cart_id`. A call takes
-  // lines from one source only.
-  repeated CartLineInput products = 12;
+  // The line items of a call that does not use the cart of `cart_id`. A call
+  // takes line items from one source only.
+  repeated LineItemInput line_items = 12;
   // Only `USD`, the currency of every cart. The SDK never sends it.
   optional string currency = 13;
   // How long the signed cart stays valid, in seconds. Defaults to 900.
@@ -297,6 +304,17 @@ message RequirePaymentRequest {
   optional bool client_signing = 23;
   // Client-signed mandates returned after a `SigningRequired` response.
   repeated mcp_payments.common.v1.SignedMandate signed_mandates = 24;
+  // Optional explicit budget ceiling in integer cents. Required (`>= 1`) when
+  // opening a budget-only checkout with no line items; when line items are
+  // present, must be >= their quoted total.
+  optional int64 budget_cents = 25;
+  // Optional initial predicted total in integer cents for a budget-only
+  // checkout (`0 <= predicted_budget_cents <= budget_cents`). Defaults to
+  // `budget_cents` when omitted. Ignored when line items are present (line
+  // items compute `predicted_budget_cents` from their quotes and rates).
+  optional int64 predicted_budget_cents = 26;
+  // Optional plain-language description for budget-only checkouts.
+  optional string description = 27;
 }
 
 message RequirePaymentResponse {
@@ -308,8 +326,7 @@ message RequirePaymentResponse {
   }
 }
 
-// Open or read the checkout of a cart. The fields have the meaning of the
-// fields of the same name on `RequirePaymentRequest` and `EmitChargeRequest`.
+// Open or read the checkout of a cart or budget-only session.
 message OpenCheckoutRequest {
   string cart_id = 1;
   mcp_payments.common.v1.Caller caller = 2;
@@ -322,14 +339,23 @@ message OpenCheckoutRequest {
   // The contract hash of `tool`, `sha256:<64 lowercase hex>`.
   optional string contract_hash = 5;
   optional string resource = 6;
-  // The lines of a cart that holds no lines of its own.
-  repeated CartLineInput products = 7;
+  // The line items of a cart that holds no line items of its own.
+  repeated LineItemInput line_items = 7;
   repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 8;
   // True for a new purchase on a cart whose checkout is closed or cancelled,
   // or awaits an approval that can no longer come.
   optional bool reopen_closed_cart = 9;
   optional bool client_signing = 10;
   repeated mcp_payments.common.v1.SignedMandate signed_mandates = 11;
+  // Optional explicit budget ceiling in integer cents.
+  optional int64 budget_cents = 12;
+  // Optional initial predicted total in integer cents for a budget-only
+  // checkout (`0 <= predicted_budget_cents <= budget_cents`).
+  optional int64 predicted_budget_cents = 13;
+  // Optional plain-language description for budget-only checkouts.
+  optional string description = 14;
+  // Optional approval rails to offer. Defaults to the rails of the merchant.
+  repeated PaymentMethodRail payment_methods = 15;
 }
 
 message OpenCheckoutResponse {
@@ -418,8 +444,9 @@ message ChargeReceipt {
   string checkout_id = 2;
   string payment_mandate_id = 3;
   string idempotency_key = 4;
-  // The line that the charge billed.
-  string product_id = 5;
+  // The line item that the charge billed. Optional for budget-only checkouts
+  // that declare no line items.
+  optional string line_item_id = 5;
   int64 amount_cents = 6;
   optional string reason = 7;
   optional string follows = 8;
@@ -429,7 +456,7 @@ message ChargeReceipt {
   // Structured usage billed by this charge, when present.
   mcp_payments.common.v1.ChargeUsage usage = 10;
   // Negative discount adjustment applied to this charge (<= -1), when a
-  // `DiscountProduct` reduced the charge.
+  // discount line item reduced the charge.
   optional int64 discount_cents = 11;
 }
 
@@ -476,10 +503,12 @@ message CloseCheckoutRequest {
   optional string follows = 9;
 }
 
-// Final settled summary for one billable line of the signed cart at close.
+// Final settled summary for one billable line item (or budget-only bucket) at
+// close.
 message OrderLineTotal {
-  // A non-discount `product_id` from `CartMandate.products`.
-  string product_id = 1;
+  // A non-discount line item `id` from `CartMandate.line_items`; absent for
+  // budget-only charges on a line-item-free checkout.
+  optional string line_item_id = 1;
   // Gross billed amount before discounts, in integer cents (>= 0).
   int64 gross_cents = 2;
   // Total negative discount cents applied to this line (<= 0; 0 when none).

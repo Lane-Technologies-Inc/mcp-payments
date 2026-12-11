@@ -1,22 +1,31 @@
 /**
  * @file `paidTool`, the tool wrapper that `lane.paidTool` answers, and `PaymentNotAdmitted`, the signal that its
- * `charge` throws. Part of the `client` area. It imports no MCP server library: the handler it answers takes the
- * arguments and the request context and answers an MCP tool result.
+ * `charge` and `updatePricing` helpers throw. Part of the `client` area. It imports no MCP server library: the handler
+ * it answers takes the arguments and the request context and answers an MCP tool result.
  */
 
-import type {CartLinePrice} from '../catalog/prices.js';
-import type {Product, ProductInput, ProductLineInput} from '../catalog/products.js';
+import type {VariablePriceAdjustment} from '../catalog/cart.js';
+import type {LineItemPrice} from '../catalog/prices.js';
+import type {DiscountProduct, LineItemInput, Product, ProductInput} from '../catalog/products.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {CallerIdentity} from '../checkout/identities.js';
+import type {SavedCard} from '../checkout/payment-methods.js';
 import {RecordStatus} from '../definitions.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import type {McpToolResult} from '../lib/common.js';
 import type {JsonValue} from '../lib/json.js';
-import type {BuyerField} from '../lib/proto.js';
+import type {BuyerField, PaymentMethodRail} from '../lib/proto.js';
+import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
+import type {ChargeUsageInput, PaymentReceiptMandate} from '../mandates/receipts.js';
 import {argsHash} from './base.js';
 import type {EmitChargeResult} from './charges.js';
 import type {CallerClient} from './clients.js';
+import type {
+  CheckoutPricingUpdatedResult,
+  UpdateCheckoutPricingOptions,
+  UpdateCheckoutPricingResult,
+} from './pricing.js';
 
 /** A recorded charge: the charge receipt and the admission state of the window. */
 export type ChargeRecorded = Extract<EmitChargeResult, {status: typeof RecordStatus.Recorded}>;
@@ -24,24 +33,32 @@ export type ChargeRecorded = Extract<EmitChargeResult, {status: typeof RecordSta
 /** A charge that the window did not admit: a reauthorization, a handoff or a refusal, each with its MCP result. */
 export type ChargeNotAdmitted = Exclude<EmitChargeResult, {status: typeof RecordStatus.Recorded}>;
 
+/** A pricing update that did not succeed immediately: a reauthorization challenge or a refusal, each with its MCP result. */
+export type PricingUpdateNotAdmitted = Exclude<UpdateCheckoutPricingResult, {status: 'updated'}>;
+
+/** A charge or pricing update outcome that was not admitted, carrying the MCP result to return to the agent. */
+export type PaymentFailure = ChargeNotAdmitted | PricingUpdateNotAdmitted;
+
 /**
- * The signal that `charge` of a wrapped handler throws when the window does not admit the charge: the budget or the
- * expiry of the payment mandate ran out (`reauthorization_required`), or Lane refused it (`refused`). `status` names
- * which, `result` is the MCP result to answer, and `charge` is the whole answer of `emitCharge`. The wrapper catches
- * exactly this type and answers `result`. A handler may catch it to clean up or to answer a partial result, and may
- * throw it again.
+ * The signal that `charge` or `updatePricing` of a wrapped handler throws when the window does not admit the operation:
+ * buyer reauthorization is needed (`reauthorization_required`), payment approval is required (`payment_required`), or
+ * Lane refused it (`refused`). `status` names which, `result` is the MCP result to answer, and `outcome` (aliased as
+ * `charge`) is the full result object. The wrapper catches exactly this type and answers `result`. A handler may catch
+ * it to clean up or to answer a partial result, and may throw it again.
  */
 export class PaymentNotAdmitted extends Error {
-  readonly status: ChargeNotAdmitted['status'];
+  readonly status: PaymentFailure['status'];
   readonly result: McpToolResult;
-  readonly charge: ChargeNotAdmitted;
+  readonly outcome: PaymentFailure;
+  readonly charge: PaymentFailure;
 
-  constructor(charge: ChargeNotAdmitted) {
-    super(`the charge was not admitted: ${charge.status}`);
+  constructor(outcome: PaymentFailure) {
+    super(`payment was not admitted: ${outcome.status}`);
     this.name = 'PaymentNotAdmitted';
-    this.status = charge.status;
-    this.result = charge.response;
-    this.charge = charge;
+    this.status = outcome.status;
+    this.result = outcome.response;
+    this.outcome = outcome;
+    this.charge = outcome;
   }
 }
 
@@ -50,10 +67,11 @@ type OfArgs<Args, T> = T | ((args: Args) => T);
 
 /**
  * The definition of a paid tool: what `registerTools` reads (`name`, `description`, `inputSchema`, `annotations`),
- * what the tool sells (one `price` with a `product`, or `products`, each a value or a function of the arguments), the
- * buyer fields it needs, and the scope of its cart. Without `cart`, one call is one purchase: the cart id is the tool
- * name and the hash of the arguments, and the checkout binds the tool and the arguments. With `cart`, many calls bill
- * the cart id that it answers, and the checkout binds only the cart and its budget.
+ * what authorization envelope the tool opens (`budgetCents`, optional `predictedBudgetCents`, `lineItems`, `price`
+ * with optional `item`, or a pre-populated `cart`), optional `checkoutDescription`, the buyer fields it needs, and its
+ * checkout lifecycle (`cart` and `autoClose`). Products and carts are optional: a paid tool can specify only
+ * `budgetCents` (for example, auctions, bids, deposits, or open-ended agent tasks) and still capture the user's open
+ * payment mandate and processor-wallet credential exchange before running.
  */
 export type PaidToolDefinition<Args, Ctx> = {
   name: string;
@@ -61,63 +79,147 @@ export type PaidToolDefinition<Args, Ctx> = {
   /** The JSON Schema of the arguments, as the server lists it in `tools/list`. */
   inputSchema?: Record<string, unknown>;
   annotations?: Record<string, unknown>;
-  price?: OfArgs<Args, CartLinePrice>;
-  product?: OfArgs<Args, string | Product | ProductInput>;
-  products?: OfArgs<Args, readonly ProductLineInput[]>;
+  /** Optional single-line price shorthand (value or function of tool arguments). */
+  price?: OfArgs<Args, LineItemPrice>;
+  /** Optional catalog product id or inline item for `price` shorthand; synthesized from `name` when omitted. */
+  item?: OfArgs<Args, string | Product | ProductInput | DiscountProduct>;
+  /** Optional line items for this checkout (value or function of tool arguments). */
+  lineItems?: OfArgs<Args, readonly LineItemInput[]>;
+  /**
+   * Explicit budget ceiling in integer cents (value or function of tool arguments). Use alone for budget-only
+   * checkouts without products or line items, or alongside `lineItems`/`price` to set a higher ceiling.
+   */
+  budgetCents?: OfArgs<Args, number>;
+  /**
+   * Optional initial predicted total in integer cents for budget-only checkouts (`0 <= predictedBudgetCents <= budgetCents`).
+   * Checkouts with line items derive `predicted_budget_cents` automatically from their line items.
+   */
+  predictedBudgetCents?: OfArgs<Args, number>;
+  /** Optional buyer-facing checkout summary (value or function of tool arguments). */
+  checkoutDescription?: OfArgs<Args, string>;
+  /** Optional payment method rails advertised in the approval handoff. */
+  paymentMethods?: readonly PaymentMethodRail[];
   requiredBuyerFields?: readonly BuyerField[];
-  /** The id of the session cart that this call bills; absent for one purchase per call. */
+  /**
+   * Whether the wrapper automatically closes a per-call checkout when the handler succeeds. Defaults to `true` when
+   * `cart` is absent and `false` when `cart` is supplied. Set `false` for checkouts that outlive a single tool call
+   * (for example, auctions, bids, deposits, or multi-step escrow).
+   */
+  autoClose?: boolean;
+  /** The id of a session cart or shared checkout envelope that this call bills; absent for one checkout per call. */
   cart?: (args: Args, extra: Ctx) => string;
 };
 
 /**
- * The options of `charge`: the line (the first line of the cart when absent), the idempotency key and the reason.
- * `idempotencyKey` names the unit of work that the charge bills. A tool on a session cart must give it, because the
- * agent repeats a call that a reauthorization unwound and only the key keeps the units billed before it from billing
- * again; without it `charge` throws `TypeError`. A per-call tool may omit it: the wrapper numbers its charges.
+ * The options of `charge`: optional `lineItemId` (omitted on budget-only checkouts or defaulted to the first billable
+ * line item), optional `usage` and `discountCents`, the idempotency key, and the reason. A tool on a session cart must
+ * pass `idempotencyKey`; a per-call tool may omit it and the wrapper numbers its charges.
  */
-export type PaidToolChargeOptions = {productId?: string; idempotencyKey?: string; reason?: string};
+export type PaidToolChargeOptions = {
+  lineItemId?: string;
+  usage?: ChargeUsageInput;
+  discountCents?: number;
+  idempotencyKey?: string;
+  reason?: string;
+};
 
-/** What a wrapped handler receives beside the arguments: the caller and the authorized checkout. */
+/**
+ * Options for `paid.updatePricing`: submit or adjust variable line item prices (via `lineItems`, or shorthand
+ * `quoteCents` / `estimatedUnits` with optional `lineItemId`), or update a budget-only checkout's `predictedBudgetCents`
+ * or `budgetCents`, without emitting a billing event.
+ */
+export type PaidToolPricingOptions = Omit<UpdateCheckoutPricingOptions, 'checkoutId'> & {
+  /** Shorthand variable line item id when passing `quoteCents` or `estimatedUnits` directly; defaults to the single variable line item. */
+  lineItemId?: string;
+  /** Shorthand updated price estimate in integer cents for one variable line item. */
+  quoteCents?: number;
+  /** Shorthand updated estimated unit quantity for one rated variable line item. */
+  estimatedUnits?: string;
+};
+
+/** What a wrapped handler receives beside the arguments: the caller, verified mandate and receipt, checkout, buyer, and billing/pricing helpers. */
 export type PaidToolCall = {
   readonly caller: CallerIdentity;
   readonly checkout: Checkout;
+  /** The verified buyer-signed open payment mandate captured by the processor-wallet handshake. */
+  readonly mandate: OpenPaymentMandate;
+  /** The verified processor-signed payment receipt proving credential exchange and authorization. */
+  readonly paymentReceipt: PaymentReceiptMandate;
+  /** Saved card summary when paid over a vaulted card, else `undefined`. */
+  readonly paymentMethod?: SavedCard;
   /** The disclosed buyer fields on the call that authorized the checkout, else `null`. */
   readonly buyer: BuyerInfo | null;
   /**
-   * Bills `amountCents` on the checkout and answers the recorded charge. When the window does not admit it, it throws
-   * `PaymentNotAdmitted`. Charge before each unit of work, not after it. A tool that sells fixed prices per call takes
-   * no charge: the wrapper bills its lines after the handler, and `charge` throws `TypeError`. The default key of a
-   * per-call charge is the checkout id and the number of the charge in the run, so a retry of the call after a
-   * reauthorization records each charge once; on a session cart each charge gets a new key unless it passes one.
+   * Records a billing event against the checkout and answers the recorded charge. When the window does not admit it,
+   * throws `PaymentNotAdmitted`. Pass `undefined` for `amountCents` only when charging a rated variable line item with
+   * `options.usage`. A tool that auto-bills fixed prices per call takes no manual charge and throws `TypeError`.
    */
-  charge(amountCents: number, options?: PaidToolChargeOptions): Promise<ChargeRecorded>;
+  charge(amountCents: number | undefined, options?: PaidToolChargeOptions): Promise<ChargeRecorded>;
+  /**
+   * Submits or adjusts variable line item prices (or a budget-only checkout's predicted total or budget ceiling)
+   * without emitting a billing event. The processor refreshes its internal authorization transparently when the live
+   * mandate covers the update, or throws `PaymentNotAdmitted` carrying the wallet/card reauthorization handoff when
+   * buyer approval is required.
+   */
+  updatePricing(options?: PaidToolPricingOptions): Promise<CheckoutPricingUpdatedResult>;
 };
 
-/** The handler of a paid tool: it runs only on an authorized checkout and holds no payment code. */
+/** The handler of a paid tool: it runs only on an authorized checkout with a verified mandate and payment receipt. */
 export type PaidToolHandler<Args> = (args: Args, paid: PaidToolCall) => Promise<McpToolResult>;
 
 const valueOf = <Args, T>(v: OfArgs<Args, T> | undefined, args: Args): T | undefined =>
   typeof v === 'function' ? (v as (a: Args) => T)(args) : v;
 
-function linesOf<Args, Ctx>(definition: PaidToolDefinition<Args, Ctx>, args: Args): readonly ProductLineInput[] {
-  const products = valueOf(definition.products, args);
-  if (products) return products;
-  const price = valueOf(definition.price, args);
-  const product = valueOf(definition.product, args);
-  if (!price || product === undefined) throw new TypeError(`paid tool "${definition.name}" needs products, or a price with a product`);
-  return [{product, price}];
+function resolveOpenInput<Args, Ctx>(
+  definition: PaidToolDefinition<Args, Ctx>,
+  args: Args,
+): {
+  lineItems: readonly LineItemInput[];
+  budgetCents?: number;
+  predictedBudgetCents?: number;
+  description?: string;
+} {
+  const budgetCents = valueOf(definition.budgetCents, args);
+  const predictedBudgetCents = valueOf(definition.predictedBudgetCents, args);
+  const description = valueOf(definition.checkoutDescription, args);
+  const explicitLines = valueOf(definition.lineItems, args);
+  let lineItems: readonly LineItemInput[] = [];
+  if (explicitLines !== undefined) {
+    lineItems = explicitLines;
+  } else {
+    const price = valueOf(definition.price, args);
+    if (price !== undefined) {
+      const item = valueOf(definition.item, args);
+      lineItems =
+        item !== undefined
+          ? [{item, price}]
+          : [{id: `tool:${definition.name}`, title: definition.name, price}];
+    }
+  }
+  if (lineItems.length === 0 && budgetCents === undefined && !definition.cart) {
+    throw new TypeError(`paid tool "${definition.name}" needs budgetCents, lineItems, price, or cart`);
+  }
+  return {
+    lineItems,
+    ...(budgetCents !== undefined ? {budgetCents} : {}),
+    ...(predictedBudgetCents !== undefined ? {predictedBudgetCents} : {}),
+    ...(description !== undefined ? {description} : {}),
+  };
 }
 
 /**
- * Answers the handler that a paid tool passes to its MCP server library. It checks the approval before the handler runs,
- * with `openCheckout` and the lines of the definition: without an approval it answers the handoff, and for a refusal
- * (also of a request with no authenticated caller) the refusal, and the handler does not run. On an authorized
- * checkout it runs the handler. A per-call tool whose lines are all fixed prices bills each line after the handler and
- * closes the checkout with the handler's output as its receipt; any other per-call tool closes after the charges of
- * the handler. A handler that throws `PaymentNotAdmitted` answers its result and leaves the checkout open for the retry;
- * any other throw, and an error result, cancel a per-call checkout, which releases the hold and bills nothing that is
- * not yet captured, and the throw propagates; when the cancel throws too, both errors propagate as an `AggregateError`.
- * The wrapper never closes a session cart.
+ * Answers the handler that a paid tool passes to its MCP server library. Before the handler runs, it forces the
+ * checkout authorization and processor-wallet handshake via `openCheckout` using the tool's budget, line items, or
+ * session cart: without an approval it answers the handoff, and for a refusal (also of an unauthenticated caller) it
+ * answers the refusal without running the handler. On an authorized checkout it exposes the verified `mandate`,
+ * `paymentReceipt`, `checkout`, `buyer`, `charge`, and `updatePricing` helpers to the handler.
+ *
+ * When `autoClose` is enabled (the default for per-call tools without `cart`), a fixed-price tool bills each fixed
+ * line after the handler and closes the checkout with the handler's output as proof; other auto-closing tools close
+ * after the handler's charges. A handler that throws `PaymentNotAdmitted` (from `charge` or `updatePricing`) returns
+ * its MCP handoff/refusal result and leaves the checkout open for retry. Any other throw or `isError` result cancels
+ * an auto-closing checkout. When `autoClose` is `false` (or `cart` is supplied), the wrapper leaves the checkout open
+ * after the handler returns.
  */
 export function paidTool<Args, Ctx>(
   callerOf: (extra: Ctx) => CallerClient,
@@ -127,19 +229,27 @@ export function paidTool<Args, Ctx>(
   return async (args, extra) => {
     const client = callerOf(extra);
     const perCall = !definition.cart;
-    const products = linesOf(definition, args);
+    const shouldClose = definition.autoClose ?? perCall;
+    const openInput = resolveOpenInput(definition, args);
     const opened = await client.openCheckout({
       cartId: definition.cart ? definition.cart(args, extra) : `${definition.name}:${argsHash(args)}`,
-      products,
+      ...(openInput.lineItems.length > 0 ? {lineItems: openInput.lineItems} : {}),
+      ...(openInput.budgetCents !== undefined ? {budgetCents: openInput.budgetCents} : {}),
+      ...(openInput.predictedBudgetCents !== undefined ? {predictedBudgetCents: openInput.predictedBudgetCents} : {}),
+      ...(openInput.description !== undefined ? {description: openInput.description} : {}),
+      ...(definition.paymentMethods?.length ? {paymentMethods: definition.paymentMethods} : {}),
       ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
       ...(perCall ? {tool: definition.name, args, reopenClosedCart: true} : {}),
     });
     if (!opened.paid) return opened.response;
     const {checkoutId} = opened.checkout;
-    const lines = opened.checkout.cart.products;
-    const fixed = perCall && lines.some((l) => l.price.type === 'fixed') && lines.every((l) => l.price.type === 'fixed' || l.price.type === 'discount');
+    const lines = opened.checkout.cart.line_items;
+    const fixed =
+      shouldClose &&
+      lines.some((l) => l.price.type === 'fixed') &&
+      lines.every((l) => l.price.type === 'fixed' || l.price.type === 'discount');
     let n = 0;
-    const charge = async (amountCents: number, options: PaidToolChargeOptions = {}): Promise<ChargeRecorded> => {
+    const charge = async (amountCents: number | undefined, options: PaidToolChargeOptions = {}): Promise<ChargeRecorded> => {
       if (fixed) throw new TypeError(`paid tool "${definition.name}" sells fixed prices per call; the wrapper bills them after the handler`);
       n++;
       const named = options.idempotencyKey?.trim();
@@ -147,14 +257,54 @@ export function paidTool<Args, Ctx>(
         throw new TypeError(`paid tool "${definition.name}" bills a session cart: charge needs options.idempotencyKey, which names the unit of work`);
       }
       const key = named || `${checkoutId}:${n}`;
+      const defaultLineItemId = lines.length > 0 ? (lines.find((l) => l.price.type !== 'discount')?.id ?? lines[0]!.id) : undefined;
+      const lineItemId = options.lineItemId ?? defaultLineItemId;
       const res = await client.emitCharge({
         checkoutId,
-        productId: options.productId ?? lines.find((l) => l.price.type !== 'discount')?.product_id ?? lines[0]!.product_id,
-        amountCents,
+        ...(lineItemId !== undefined ? {lineItemId} : {}),
+        ...(amountCents !== undefined ? {amountCents} : {}),
+        ...(options.usage !== undefined ? {usage: options.usage} : {}),
+        ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
         idempotencyKey: key,
         ...(options.reason ? {reason: options.reason} : {}),
       });
       if (res.status !== RecordStatus.Recorded) throw new PaymentNotAdmitted(res);
+      return res;
+    };
+    const updatePricing = async (
+      options: PaidToolPricingOptions = {},
+    ): Promise<CheckoutPricingUpdatedResult> => {
+      const {lineItemId, quoteCents, estimatedUnits, lineItems: explicitAdjustments, ...rest} = options;
+      let lineItems: readonly VariablePriceAdjustment[] | undefined = explicitAdjustments;
+      if (quoteCents !== undefined || estimatedUnits !== undefined || lineItemId !== undefined) {
+        if (explicitAdjustments !== undefined) {
+          throw new TypeError(`paid tool "${definition.name}" updatePricing takes either lineItems or shorthand quoteCents/estimatedUnits, not both`);
+        }
+        const variableLines = lines.filter((l) => l.price.type === 'variable');
+        let targetId = lineItemId;
+        if (targetId === undefined) {
+          if (variableLines.length === 1) {
+            targetId = variableLines[0]!.id;
+          } else if (variableLines.length === 0) {
+            throw new TypeError(`paid tool "${definition.name}" has no variable line items; pass predictedBudgetCents for budget-only checkouts`);
+          } else {
+            throw new TypeError(`paid tool "${definition.name}" has multiple variable line items; pass lineItemId or lineItems`);
+          }
+        }
+        lineItems = [
+          {
+            lineItemId: targetId,
+            ...(quoteCents !== undefined ? {quoteCents} : {}),
+            ...(estimatedUnits !== undefined ? {estimatedUnits} : {}),
+          },
+        ];
+      }
+      const res = await client.updateCheckoutPricing({
+        ...rest,
+        ...(lineItems !== undefined ? {lineItems} : {}),
+        checkoutId,
+      });
+      if (res.status !== 'updated') throw new PaymentNotAdmitted(res);
       return res;
     };
     const cancel = (failure?: unknown) =>
@@ -163,19 +313,28 @@ export function paidTool<Args, Ctx>(
       });
     let output: McpToolResult;
     try {
-      output = await handler(args, {caller: opened.caller, checkout: opened.checkout, buyer: opened.buyer, charge});
+      output = await handler(args, {
+        caller: opened.caller,
+        checkout: opened.checkout,
+        mandate: opened.mandate,
+        paymentReceipt: opened.paymentReceipt,
+        ...(opened.paymentMethod ? {paymentMethod: opened.paymentMethod} : {}),
+        buyer: opened.buyer,
+        charge,
+        updatePricing,
+      });
     } catch (err) {
       if (err instanceof PaymentNotAdmitted) return err.result;
-      if (perCall) await cancel(err);
+      if (shouldClose) await cancel(err);
       throw err;
     }
-    if (!perCall) return output;
+    if (!shouldClose) return output;
     if (output.isError) {
       await cancel();
       return output;
     }
     for (const line of fixed ? lines.filter((l) => l.price.type === 'fixed') : []) {
-      const billed = await client.emitCharge({checkoutId, productId: line.product_id, idempotencyKey: `${checkoutId}:${line.product_id}`});
+      const billed = await client.emitCharge({checkoutId, lineItemId: line.id, idempotencyKey: `${checkoutId}:${line.id}`});
       if (billed.status !== RecordStatus.Recorded) return billed.response;
     }
     const closed = await client.closeCheckout({
@@ -185,6 +344,6 @@ export function paidTool<Args, Ctx>(
       content: output.content,
       ...(output.structuredContent ? {structuredContent: output.structuredContent} : {}),
     });
-    return closed.ok ? closed.result : closed.response;
+    return closed.ok ? output : closed.response;
   };
 }

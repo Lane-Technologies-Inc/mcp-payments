@@ -184,43 +184,49 @@ message ChargeUsage {
   google.protobuf.Timestamp period_end = 4;
 }
 
-// A line whose amount the merchant learns only when it bills, for example
-// usage.
+// A line item whose amount the merchant learns only when it bills, for example
+// usage or a dynamic bid/fee.
 message VariablePrice {
   // Plain text that the wallet shows the buyer, for example "$0.20 per GPU
   // minute, billed as used"; 1 to 280 characters.
   string billing_terms = 1;
-  // The estimate of the merchant of what the line will bill, in integer cents.
-  // It counts toward the cart budget; absent counts as 0. It caps no charge.
+  // The estimate of the merchant of what the line item will bill, in integer
+  // cents. It counts toward the predicted budget; absent derives from
+  // `rate * estimated_units` when both are set, else 0. It caps no charge.
   optional int64 quote_cents = 2;
   // Optional machine-checkable unit rate. When set, every charge on this line
-  // must declare matching `ChargeUsage.unit`, and both engine and processor
-  // verify billed cents against `quantity * unit_price_cents / per_units`
-  // (after any remaining cart discount targeting this line).
+  // item must declare matching `ChargeUsage.unit`, and both engine and
+  // processor verify billed cents against `quantity * unit_price_cents / per_units`
+  // (after any remaining cart discount targeting this line item).
   UnitRate rate = 3;
+  // Optional estimated unit quantity (positive decimal string, e.g. "10" or
+  // "2.5") paired with `rate`. When `quote_cents` is absent, contributes
+  // `round(estimated_units * unit_price_cents / per_units)` to
+  // `predicted_budget_cents`.
+  optional string estimated_units = 4;
 }
 
-// A line that the processor bills each period through a subscription.
+// A line item that the processor bills each period through a subscription.
 message RecurringPrice {
-  // The amount of one period for the whole line and its `quantity`, in integer
-  // cents; not a unit price.
+  // The amount of one period for the whole line item and its `quantity`, in
+  // integer cents; not a unit price.
   int64 amount_cents = 1;
   RecurrenceFrequency frequency = 2;
-  // The estimate of the merchant of what the line will bill over its expected
-  // term, in integer cents. It counts toward the cart budget; absent counts as
-  // one period, `amount_cents`. It limits no period.
+  // The estimate of the merchant of what the line item will bill over its
+  // expected term, in integer cents. It counts toward the predicted budget;
+  // absent counts as one period, `amount_cents`. It limits no period.
   optional int64 quote_cents = 3;
 }
 
 // A negative price adjustment for a discount or promotion. May only be
-// attached to a `DiscountProduct` (`applies_to_product_id` set).
+// attached to a discount line item (`applies_to_id` set).
 message DiscountPrice {
-  // The negative amount of the whole discount line for its `quantity`, in
+  // The negative amount of the whole discount line item for its `quantity`, in
   // integer cents (strictly negative, <= -1); not a unit price.
   int64 amount_cents = 1;
 }
 
-message CartLinePrice {
+message LineItemPrice {
   oneof type {
     FixedPrice fixed = 1;
     VariablePrice variable = 2;
@@ -229,13 +235,14 @@ message CartLinePrice {
   }
 }
 
-// A buyer-facing product line of the signed cart. It never carries the private
-// `metadata` of the product.
-message CartLine {
+// A buyer-facing line item of the signed cart mandate (a product, service fee,
+// variable usage item, recurring plan, or discount). It never carries private
+// merchant `metadata`.
+message LineItem {
   reserved 5;
   reserved "kind";
-  string product_id = 1;
-  int32 product_version = 2;
+  string id = 1;
+  int32 version = 2;
   // The title the approval page shows.
   string title = 3;
   optional string description = 4;
@@ -245,9 +252,9 @@ message CartLine {
   // a card number or a card security code is refused.
   google.protobuf.Struct extensions = 6;
   int32 quantity = 7;
-  CartLinePrice price = 8;
-  // Set exclusively on discount lines (`DiscountProduct` + `DiscountPrice`):
-  // the `product_id` of the target product in the cart that this discount
-  // applies to.
-  optional string applies_to_product_id = 9;
+  LineItemPrice price = 8;
+  // Set exclusively on discount line items (`DiscountProduct` +
+  // `DiscountPrice`): the `id` of the target line item in the cart that this
+  // discount applies to.
+  optional string applies_to_id = 9;
 }

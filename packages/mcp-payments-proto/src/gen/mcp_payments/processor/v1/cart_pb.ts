@@ -5,7 +5,7 @@
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import { file_google_protobuf_struct } from "@bufbuild/protobuf/wkt";
-import type { BuyerField, Caller, CartLine, CartLinePrice, Refusal } from "../../common/v1/common_pb.js";
+import type { BuyerField, Caller, LineItem, LineItemPrice, Refusal } from "../../common/v1/common_pb.js";
 import { file_mcp_payments_common_v1_common } from "../../common/v1/common_pb.js";
 import type { JsonObject, Message } from "@bufbuild/protobuf";
 
@@ -13,11 +13,11 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/processor/v1/cart.proto.
  */
 export const file_mcp_payments_processor_v1_cart: GenFile = /*@__PURE__*/
-  fileDesc("CiRtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2NhcnQucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiUAoLRnVsZmlsbG1lbnQSQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAEgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIr0CChFQcm9kdWN0RGVmaW5pdGlvbhIKCgJpZBgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBEhgKC2Rlc2NyaXB0aW9uGAMgASgJSAGIAQESKwoKZXh0ZW5zaW9ucxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSOwoLZnVsZmlsbG1lbnQYBiABKAsyJi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkZ1bGZpbGxtZW50EhQKB3ZlcnNpb24YByABKAVIAogBARIiChVhcHBsaWVzX3RvX3Byb2R1Y3RfaWQYCCABKAlIA4gBAUIICgZfdGl0bGVCDgoMX2Rlc2NyaXB0aW9uQgoKCF92ZXJzaW9uQhgKFl9hcHBsaWVzX3RvX3Byb2R1Y3RfaWRKBAgEEAVSBGtpbmQi/AEKDUNhcnRMaW5lSW5wdXQSFAoKcHJvZHVjdF9pZBgBIAEoCUgAEj8KB3Byb2R1Y3QYAiABKAsyLC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlByb2R1Y3REZWZpbml0aW9uSAASFQoIcXVhbnRpdHkYAyABKAVIAYgBARI0CgVwcmljZRgEIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FydExpbmVQcmljZRIrCgpleHRlbnNpb25zGAUgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdEINCgtwcm9kdWN0X3JlZkILCglfcXVhbnRpdHki1AMKEkFkZENhcnRMaW5lUmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgBiAEBEi4KBmNhbGxlchgDIAEoCzIeLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FsbGVyEhQKCnByb2R1Y3RfaWQYBCABKAlIABI/Cgdwcm9kdWN0GAUgASgLMiwubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5Qcm9kdWN0RGVmaW5pdGlvbkgAEhUKCHF1YW50aXR5GAYgASgFSAKIAQESNAoFcHJpY2UYByABKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhcnRMaW5lUHJpY2USKwoKZXh0ZW5zaW9ucxgIIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSFQoIY3VycmVuY3kYCSABKAlIA4gBARIRCgR0b29sGAogASgJSASIAQESEwoGcmVhc29uGAsgASgJSAWIAQFCDQoLcHJvZHVjdF9yZWZCEgoQX2lkZW1wb3RlbmN5X2tleUILCglfcXVhbnRpdHlCCwoJX2N1cnJlbmN5QgcKBV90b29sQgkKB19yZWFzb24ihQEKE0FkZENhcnRMaW5lUmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIuIBChVSZW1vdmVDYXJ0TGluZVJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRISCgpwcm9kdWN0X2lkGAIgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgDIAEoCUgAiAEBEi4KBmNhbGxlchgEIAEoCzIeLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FsbGVyEhUKCHF1YW50aXR5GAUgASgFSAGIAQESEwoGcmVhc29uGAYgASgJSAKIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUILCglfcXVhbnRpdHlCCQoHX3JlYXNvbiKIAQoWUmVtb3ZlQ2FydExpbmVSZXNwb25zZRIvCgRjYXJ0GAEgASgLMh8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUipQEKEENsZWFyQ2FydFJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAIgBARIuCgZjYWxsZXIYAyABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlchITCgZyZWFzb24YBCABKAlIAYgBAUISChBfaWRlbXBvdGVuY3lfa2V5QgkKB19yZWFzb24igwEKEUNsZWFyQ2FydFJlc3BvbnNlEi8KBGNhcnQYASABKAsyHy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhcnRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJRCg5HZXRDYXJ0UmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEi4KBmNhbGxlchgCIAEoCzIeLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FsbGVyIn4KCUNhcnRFbnRyeRIuCgRsaW5lGAEgASgLMiAubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DYXJ0TGluZRJBChVyZXF1aXJlZF9idXllcl9maWVsZHMYAiADKA4yIi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkJ1eWVyRmllbGQimgEKBENhcnQSDwoHY2FydF9pZBgBIAEoCRIzCgVsaW5lcxgCIAMoCzIkLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEVudHJ5EhUKCGN1cnJlbmN5GAMgASgJSACIAQESGAoLY2hlY2tvdXRfaWQYBCABKAlIAYgBAUILCglfY3VycmVuY3lCDgoMX2NoZWNrb3V0X2lkIoEBCg9HZXRDYXJ0UmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lYgZwcm90bzM", [file_google_protobuf_struct, file_mcp_payments_common_v1_common]);
+  fileDesc("CiRtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2NhcnQucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiUAoLRnVsZmlsbG1lbnQSQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAEgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIq4CChJMaW5lSXRlbURlZmluaXRpb24SCgoCaWQYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgDIAEoCUgBiAEBEisKCmV4dGVuc2lvbnMYBSABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EjsKC2Z1bGZpbGxtZW50GAYgASgLMiYubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5GdWxmaWxsbWVudBIUCgd2ZXJzaW9uGAcgASgFSAKIAQESGgoNYXBwbGllc190b19pZBgIIAEoCUgDiAEBQggKBl90aXRsZUIOCgxfZGVzY3JpcHRpb25CCgoIX3ZlcnNpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgEEAVSBGtpbmQi9wEKDUxpbmVJdGVtSW5wdXQSFAoKcHJvZHVjdF9pZBgBIAEoCUgAEj0KBGl0ZW0YAiABKAsyLS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkxpbmVJdGVtRGVmaW5pdGlvbkgAEhUKCHF1YW50aXR5GAMgASgFSAGIAQESNAoFcHJpY2UYBCABKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkxpbmVJdGVtUHJpY2USKwoKZXh0ZW5zaW9ucxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RCCgoIaXRlbV9yZWZCCwoJX3F1YW50aXR5Is8DChJBZGRDYXJ0TGluZVJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAYgBARIuCgZjYWxsZXIYAyABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlchIUCgpwcm9kdWN0X2lkGAQgASgJSAASPQoEaXRlbRgFIAEoCzItLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuTGluZUl0ZW1EZWZpbml0aW9uSAASFQoIcXVhbnRpdHkYBiABKAVIAogBARI0CgVwcmljZRgHIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuTGluZUl0ZW1QcmljZRIrCgpleHRlbnNpb25zGAggASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIVCghjdXJyZW5jeRgJIAEoCUgDiAEBEhEKBHRvb2wYCiABKAlIBIgBARITCgZyZWFzb24YCyABKAlIBYgBAUIKCghpdGVtX3JlZkISChBfaWRlbXBvdGVuY3lfa2V5QgsKCV9xdWFudGl0eUILCglfY3VycmVuY3lCBwoFX3Rvb2xCCQoHX3JlYXNvbiKFAQoTQWRkQ2FydExpbmVSZXNwb25zZRIvCgRjYXJ0GAEgASgLMh8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUi5AEKFVJlbW92ZUNhcnRMaW5lUmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAyABKAlIAIgBARIuCgZjYWxsZXIYBCABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlchIVCghxdWFudGl0eRgFIAEoBUgBiAEBEhMKBnJlYXNvbhgGIAEoCUgCiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCCwoJX3F1YW50aXR5QgkKB19yZWFzb24iiAEKFlJlbW92ZUNhcnRMaW5lUmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIqUBChBDbGVhckNhcnRSZXF1ZXN0Eg8KB2NhcnRfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESLgoGY2FsbGVyGAMgASgLMh4ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DYWxsZXISEwoGcmVhc29uGAQgASgJSAGIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIJCgdfcmVhc29uIoMBChFDbGVhckNhcnRSZXNwb25zZRIvCgRjYXJ0GAEgASgLMh8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiUQoOR2V0Q2FydFJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIuCgZjYWxsZXIYAiABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlciKDAQoJQ2FydEVudHJ5EjMKCWxpbmVfaXRlbRgBIAEoCzIgLm1jcF9wYXltZW50cy5jb21tb24udjEuTGluZUl0ZW0SQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAIgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIp8BCgRDYXJ0Eg8KB2NhcnRfaWQYASABKAkSOAoKbGluZV9pdGVtcxgCIAMoCzIkLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEVudHJ5EhUKCGN1cnJlbmN5GAMgASgJSACIAQESGAoLY2hlY2tvdXRfaWQYBCABKAlIAYgBAUILCglfY3VycmVuY3lCDgoMX2NoZWNrb3V0X2lkIoEBCg9HZXRDYXJ0UmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lYgZwcm90bzM", [file_google_protobuf_struct, file_mcp_payments_common_v1_common]);
 
 /**
  * Cart messages for `CartService`. A frozen cart refuses every change.
- * The buyer fields that a product needs for its fulfilment.
+ * The buyer fields that a line item needs for its fulfilment.
  *
  * @generated from message mcp_payments.processor.v1.Fulfillment
  */
@@ -38,13 +38,13 @@ export const FulfillmentSchema: GenMessage<Fulfillment> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 0);
 
 /**
- * A product that the merchant defines inline for one line instead of a catalog
- * `product_id`. Its private `metadata` never reaches a cart, so it does not
- * travel.
+ * A line item that the merchant defines inline (product, service fee, variable
+ * charge, surcharge, or discount) instead of referencing a catalog `product_id`.
+ * Merchant-private `metadata` never reaches a cart, so it does not travel.
  *
- * @generated from message mcp_payments.processor.v1.ProductDefinition
+ * @generated from message mcp_payments.processor.v1.LineItemDefinition
  */
-export type ProductDefinition = Message<"mcp_payments.processor.v1.ProductDefinition"> & {
+export type LineItemDefinition = Message<"mcp_payments.processor.v1.LineItemDefinition"> & {
   /**
    * @generated from field: string id = 1;
    */
@@ -73,38 +73,39 @@ export type ProductDefinition = Message<"mcp_payments.processor.v1.ProductDefini
   fulfillment?: Fulfillment | undefined;
 
   /**
-   * The product version. Defaults to 1.
+   * The line item version. Defaults to 1.
    *
    * @generated from field: optional int32 version = 7;
    */
   version?: number | undefined;
 
   /**
-   * Present only for a `DiscountProduct`: the `product_id` that this discount
-   * applies to.
+   * Present only for a discount line item: the target line item `id` that this
+   * discount applies to.
    *
-   * @generated from field: optional string applies_to_product_id = 8;
+   * @generated from field: optional string applies_to_id = 8;
    */
-  appliesToProductId?: string | undefined;
+  appliesToId?: string | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ProductDefinition.
- * Use `create(ProductDefinitionSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.LineItemDefinition.
+ * Use `create(LineItemDefinitionSchema)` to create a new message.
  */
-export const ProductDefinitionSchema: GenMessage<ProductDefinition> = /*@__PURE__*/
+export const LineItemDefinitionSchema: GenMessage<LineItemDefinition> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 1);
 
 /**
- * @generated from message mcp_payments.processor.v1.CartLineInput
+ * @generated from message mcp_payments.processor.v1.LineItemInput
  */
-export type CartLineInput = Message<"mcp_payments.processor.v1.CartLineInput"> & {
+export type LineItemInput = Message<"mcp_payments.processor.v1.LineItemInput"> & {
   /**
-   * The product of the line. Send exactly one member.
+   * The item of the line: a catalog product id or an inline line item. Send
+   * exactly one member.
    *
-   * @generated from oneof mcp_payments.processor.v1.CartLineInput.product_ref
+   * @generated from oneof mcp_payments.processor.v1.LineItemInput.item_ref
    */
-  productRef: {
+  itemRef: {
     /**
      * The id of a catalog product.
      *
@@ -114,10 +115,10 @@ export type CartLineInput = Message<"mcp_payments.processor.v1.CartLineInput"> &
     case: "productId";
   } | {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProductDefinition product = 2;
+     * @generated from field: mcp_payments.processor.v1.LineItemDefinition item = 2;
      */
-    value: ProductDefinition;
-    case: "product";
+    value: LineItemDefinition;
+    case: "item";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -128,12 +129,12 @@ export type CartLineInput = Message<"mcp_payments.processor.v1.CartLineInput"> &
   quantity?: number | undefined;
 
   /**
-   * @generated from field: mcp_payments.common.v1.CartLinePrice price = 4;
+   * @generated from field: mcp_payments.common.v1.LineItemPrice price = 4;
    */
-  price?: CartLinePrice | undefined;
+  price?: LineItemPrice | undefined;
 
   /**
-   * Line data merged over the extensions of the product.
+   * Line data merged over the extensions of the item.
    *
    * @generated from field: google.protobuf.Struct extensions = 5;
    */
@@ -141,10 +142,10 @@ export type CartLineInput = Message<"mcp_payments.processor.v1.CartLineInput"> &
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CartLineInput.
- * Use `create(CartLineInputSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.LineItemInput.
+ * Use `create(LineItemInputSchema)` to create a new message.
  */
-export const CartLineInputSchema: GenMessage<CartLineInput> = /*@__PURE__*/
+export const LineItemInputSchema: GenMessage<LineItemInput> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 2);
 
 /**
@@ -173,11 +174,12 @@ export type AddCartLineRequest = Message<"mcp_payments.processor.v1.AddCartLineR
   caller?: Caller | undefined;
 
   /**
-   * The product of the line. Send exactly one member.
+   * The item of the line: a catalog product id or an inline line item. Send
+   * exactly one member.
    *
-   * @generated from oneof mcp_payments.processor.v1.AddCartLineRequest.product_ref
+   * @generated from oneof mcp_payments.processor.v1.AddCartLineRequest.item_ref
    */
-  productRef: {
+  itemRef: {
     /**
      * The id of a catalog product.
      *
@@ -187,10 +189,10 @@ export type AddCartLineRequest = Message<"mcp_payments.processor.v1.AddCartLineR
     case: "productId";
   } | {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProductDefinition product = 5;
+     * @generated from field: mcp_payments.processor.v1.LineItemDefinition item = 5;
      */
-    value: ProductDefinition;
-    case: "product";
+    value: LineItemDefinition;
+    case: "item";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -201,12 +203,12 @@ export type AddCartLineRequest = Message<"mcp_payments.processor.v1.AddCartLineR
   quantity?: number | undefined;
 
   /**
-   * @generated from field: mcp_payments.common.v1.CartLinePrice price = 7;
+   * @generated from field: mcp_payments.common.v1.LineItemPrice price = 7;
    */
-  price?: CartLinePrice | undefined;
+  price?: LineItemPrice | undefined;
 
   /**
-   * Line data merged over the extensions of the product.
+   * Line data merged over the extensions of the item.
    *
    * @generated from field: google.protobuf.Struct extensions = 8;
    */
@@ -278,9 +280,9 @@ export type RemoveCartLineRequest = Message<"mcp_payments.processor.v1.RemoveCar
   cartId: string;
 
   /**
-   * @generated from field: string product_id = 2;
+   * @generated from field: string line_item_id = 2;
    */
-  productId: string;
+  lineItemId: string;
 
   /**
    * @generated from field: optional string idempotency_key = 3;
@@ -428,19 +430,19 @@ export const GetCartRequestSchema: GenMessage<GetCartRequest> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 9);
 
 /**
- * One line of a cart and the buyer fields that the product of the line needs.
+ * One line item of a cart and the buyer fields that it needs.
  *
  * @generated from message mcp_payments.processor.v1.CartEntry
  */
 export type CartEntry = Message<"mcp_payments.processor.v1.CartEntry"> & {
   /**
-   * @generated from field: mcp_payments.common.v1.CartLine line = 1;
+   * @generated from field: mcp_payments.common.v1.LineItem line_item = 1;
    */
-  line?: CartLine | undefined;
+  lineItem?: LineItem | undefined;
 
   /**
-   * The buyer fields that the product of the line needs. Removing the line
-   * removes them from the cart.
+   * The buyer fields that the line item needs. Removing the line removes them
+   * from the cart.
    *
    * @generated from field: repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 2;
    */
@@ -455,8 +457,9 @@ export const CartEntrySchema: GenMessage<CartEntry> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 10);
 
 /**
- * One cart of one caller: its lines and the checkout that froze it. The SDK
- * derives the totals of the cart from its lines; no field carries them.
+ * One cart of one caller: its line items and the checkout that froze it. The
+ * SDK derives the totals of the cart from its line items; no field carries
+ * them.
  *
  * @generated from message mcp_payments.processor.v1.Cart
  */
@@ -467,11 +470,11 @@ export type Cart = Message<"mcp_payments.processor.v1.Cart"> & {
   cartId: string;
 
   /**
-   * The lines of the cart, at most one per product id.
+   * The line items of the cart, at most one per line item id.
    *
-   * @generated from field: repeated mcp_payments.processor.v1.CartEntry lines = 2;
+   * @generated from field: repeated mcp_payments.processor.v1.CartEntry line_items = 2;
    */
-  lines: CartEntry[];
+  lineItems: CartEntry[];
 
   /**
    * The ISO 4217 currency code. Every cart prices in USD only.

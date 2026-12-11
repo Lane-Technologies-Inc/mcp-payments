@@ -119,7 +119,7 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
   const generateReport = lane.paidTool<ToolArgs<'generate_report'>>(
     {
       ...listed('generate_report'),
-      product: (args) => (args.depth === 'deep' ? REPORT_DEEP : REPORT_SUMMARY),
+      item: (args) => (args.depth === 'deep' ? REPORT_DEEP : REPORT_SUMMARY),
       price: (args) => new FixedPrice({amount_cents: args.depth === 'deep' ? 1500 : 500}),
     },
     async (args, paid) => {
@@ -134,14 +134,14 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
   );
 
   const bookSeat = lane.paidTool<ToolArgs<'book_seat'>>(
-    {...listed('book_seat'), product: SEAT_BOOKING, price: (args) => new FixedPrice({amount_cents: args.cabin === 'front' ? 4500 : 2500})},
+    {...listed('book_seat'), item: SEAT_BOOKING, price: (args) => new FixedPrice({amount_cents: args.cabin === 'front' ? 4500 : 2500})},
     async (args) => ({content: [{type: 'text', text: `Seat ${args.seat} (${args.cabin}) confirmed.`}]}),
   );
 
   const screenTickers = lane.paidTool<ToolArgs<'screen_tickers'>>(
     {
       ...listed('screen_tickers'),
-      product: SCREENED_TICKER,
+      item: SCREENED_TICKER,
       price: new VariablePrice({billing_terms: '25 cents per screened ticker', quote_cents: 1000}),
       cart: (args) => `screen:${args.session_id}`,
     },
@@ -175,7 +175,7 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
           tool: 'send_printed_brief',
           cartId: args.cart_id,
           args,
-          product: PRINTED_BRIEF,
+          item: PRINTED_BRIEF,
           price: new FixedPrice({amount_cents: 2000}),
         });
         if (!payment.paid) return payment.response;

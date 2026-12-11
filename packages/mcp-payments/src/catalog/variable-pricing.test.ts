@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {create} from '@bufbuild/protobuf';
-import {CartLinePriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import {LineItemPriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {Cart, validateLineCharge} from './cart.js';
 import {
   BasePrice,
@@ -10,7 +10,7 @@ import {
   addDecimalQuantities,
   computeRatedChargeBounds,
   parsePositiveDecimal,
-  type CartMandateProduct,
+  type LineItem,
 } from './prices.js';
 import {DiscountProduct, defineProduct} from './products.js';
 import {
@@ -34,10 +34,19 @@ describe('VariablePrice unit rate and decimal metering', () => {
     expect(price.rate).toEqual(rate);
     expect(Object.isFrozen(price.rate)).toBe(true);
 
-    const proto = create(CartLinePriceSchema, price.toProto());
+    const proto = create(LineItemPriceSchema, price.toProto());
     const decoded = BasePrice.fromProto(proto);
     expect(decoded).toBeInstanceOf(VariablePrice);
     expect((decoded as VariablePrice).rate).toEqual(rate);
+
+    const estimated = new VariablePrice({
+      billing_terms: '$0.20 per GPU minute',
+      rate: {unit: 'gpu_minute', unit_price_cents: 20},
+      estimated_units: '12.50',
+    });
+    const decodedEst = BasePrice.fromProto(create(LineItemPriceSchema, estimated.toProto())) as VariablePrice;
+    expect(decodedEst.estimated_units).toBe('12.5');
+    expect(decodedEst.quotedCents).toBe(250);
 
     const gpu = defineProduct({id: 'gpu', title: 'GPU Compute', version: 1});
     const line1 = Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 20}})});
@@ -46,8 +55,8 @@ describe('VariablePrice unit rate and decimal metering', () => {
     expect(merged).toBeInstanceOf(Cart);
     const merged2 = (merged as Cart).add(line2);
     expect(merged2).toBeInstanceOf(Cart);
-    expect((merged2 as Cart).products[0]!.quantity).toBe(2);
-    expect((merged2 as Cart).quotedCents).toBe(400);
+    expect((merged2 as Cart).lineItems[0]!.quantity).toBe(2);
+    expect((merged2 as Cart).predictedBudgetCents).toBe(400);
 
     const diffRate = Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 25}})});
     expect((merged as Cart).add(diffRate)).toMatchObject({ok: false, code: 'ap2_cart_lines_conflict'});
@@ -88,13 +97,13 @@ describe('VariablePrice unit rate and decimal metering', () => {
     });
   });
 
-  it('enforces rated variable math and tracks remaining cart discounts across charges', () => {
+  it('enforces rated variable math, budget-only validation, and remaining cart discounts across charges', () => {
     const gpu = defineProduct({id: 'gpu', title: 'GPU', version: 1});
     const promo = new DiscountProduct({id: 'promo', title: '$2 GPU Credit', version: 1, appliesToProductId: 'gpu'});
     const tokens = defineProduct({id: 'tokens', title: 'Tokens', version: 1});
     const freight = defineProduct({id: 'freight', title: 'Freight', version: 1});
     const freightPromo = new DiscountProduct({id: 'fpromo', title: '$1 Freight Credit', version: 1, appliesToProductId: 'freight'});
-    const products: CartMandateProduct[] = [
+    const lineItems: LineItem[] = [
       Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
       Cart.line(promo, {price: new DiscountPrice({amount_cents: -200})}),
       Cart.line(tokens, {price: new VariablePrice({billing_terms: '$0.02/1k tokens', quote_cents: 100, rate: {unit: 'token', unit_price_cents: 2, per_units: 1000}})}),
@@ -102,39 +111,44 @@ describe('VariablePrice unit rate and decimal metering', () => {
       Cart.line(freightPromo, {price: new DiscountPrice({amount_cents: -100})}),
     ];
 
-    expect(validateLineCharge({products, productId: 'gpu', amountCents: 100})).toMatchObject({ok: false});
-    expect(validateLineCharge({products, productId: 'gpu', usage: {quantity: '5', unit: 'token'}})).toMatchObject({ok: false});
-    expect(validateLineCharge({products, productId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}, amountCents: 100})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', amountCents: 100})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', usage: {quantity: '5', unit: 'token'}})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}, amountCents: 100})).toMatchObject({ok: false});
 
-    expect(validateLineCharge({products, productId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}})).toEqual({
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}})).toEqual({
       ok: true,
       amountCents: 0,
       discountCents: -100,
     });
-    expect(validateLineCharge({products, productId: 'gpu', usage: {quantity: '10', unit: 'gpu_minute'}, priorDiscountCents: -100})).toEqual({
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', usage: {quantity: '10', unit: 'gpu_minute'}, priorDiscountCents: -100})).toEqual({
       ok: true,
       amountCents: 100,
       discountCents: -100,
     });
-    expect(validateLineCharge({products, productId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}, priorDiscountCents: -200})).toEqual({
+    expect(validateLineCharge({lineItems, lineItemId: 'gpu', usage: {quantity: '5', unit: 'gpu_minute'}, priorDiscountCents: -200})).toEqual({
       ok: true,
       amountCents: 100,
     });
 
-    expect(validateLineCharge({products, productId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 2})).toEqual({ok: true, amountCents: 2});
-    expect(validateLineCharge({products, productId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 3})).toEqual({ok: true, amountCents: 3});
-    expect(validateLineCharge({products, productId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 4})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 2})).toEqual({ok: true, amountCents: 2});
+    expect(validateLineCharge({lineItems, lineItemId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 3})).toEqual({ok: true, amountCents: 3});
+    expect(validateLineCharge({lineItems, lineItemId: 'tokens', usage: {quantity: '1200', unit: 'token'}, amountCents: 4})).toMatchObject({ok: false});
 
-    expect(validateLineCharge({products, productId: 'freight', amountCents: 0, discountCents: -100})).toEqual({
+    expect(validateLineCharge({lineItems, lineItemId: 'freight', amountCents: 0, discountCents: -100})).toEqual({
       ok: true,
       amountCents: 0,
       discountCents: -100,
     });
-    expect(validateLineCharge({products, productId: 'freight', amountCents: 100, discountCents: -50, priorDiscountCents: -100})).toMatchObject({ok: false});
-    expect(validateLineCharge({products, productId: 'freight', amountCents: 0})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'freight', amountCents: 100, discountCents: -50, priorDiscountCents: -100})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems, lineItemId: 'freight', amountCents: 0})).toMatchObject({ok: false});
+
+    expect(validateLineCharge({lineItems: [], amountCents: 750})).toEqual({ok: true, amountCents: 750});
+    expect(validateLineCharge({lineItems: [], lineItemId: 'unknown', amountCents: 750})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems: [], amountCents: 0})).toMatchObject({ok: false});
+    expect(validateLineCharge({lineItems: [], amountCents: 750, discountCents: -50})).toMatchObject({ok: false});
   });
 
-  it('signs ChargeReceipt usage and discount, builds OrderConfirmationMandate rollup, and validates PaymentReceiptMandate amount', async () => {
+  it('signs ChargeReceipt usage and discount, builds OrderConfirmationMandate rollup (line-item and budget-only), and validates PaymentReceiptMandate amount', async () => {
     const key = await generateLaneKeyPair({kid: 'k1'});
     const start = '2026-12-10T10:00:00.000Z' as Instant;
     const end = '2026-12-10T10:15:00.000Z' as Instant;
@@ -144,7 +158,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
       iat: 1796900000,
       checkout_id: 'chk_1',
       payment_mandate_id: 'pm_1',
-      product_id: 'gpu',
+      line_item_id: 'gpu',
       amount_cents: 0,
       discount_cents: -100,
       usage: {quantity: '5.00', unit: 'gpu_minute', period_start: start, period_end: end},
@@ -166,7 +180,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
       iat: 1796900100,
       checkout_id: 'chk_1',
       payment_mandate_id: 'pm_1',
-      product_id: 'gpu',
+      line_item_id: 'gpu',
       amount_cents: 150,
       discount_cents: -100,
       usage: {quantity: '12.5', unit: 'gpu_minute'},
@@ -176,17 +190,17 @@ describe('VariablePrice unit rate and decimal metering', () => {
     const gpu = defineProduct({id: 'gpu', title: 'GPU', version: 1});
     const gpuPromo = new DiscountProduct({id: 'gpu-promo', title: 'Promo', version: 1, appliesToProductId: 'gpu'});
     const report = defineProduct({id: 'report', title: 'Report', version: 1});
-    const products: CartMandateProduct[] = [
+    const lineItems: LineItem[] = [
       Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
       Cart.line(gpuPromo, {price: new DiscountPrice({amount_cents: -200})}),
       Cart.line(report, {price: new FixedPrice({amount_cents: 500})}),
     ];
 
-    const rollup = computeOrderRollup(products, [receipt1, receipt2]);
+    const rollup = computeOrderRollup(lineItems, [receipt1, receipt2]);
     expect(rollup.final_total_cents).toBe(650);
     expect(rollup.line_totals).toEqual([
       {
-        product_id: 'gpu',
+        line_item_id: 'gpu',
         gross_cents: 350,
         discount_cents: -200,
         amount_cents: 150,
@@ -196,7 +210,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
         charge_receipt_ids: ['rcp_1', 'rcp_2'],
       },
       {
-        product_id: 'report',
+        line_item_id: 'report',
         gross_cents: 500,
         discount_cents: 0,
         amount_cents: 500,
@@ -204,6 +218,38 @@ describe('VariablePrice unit rate and decimal metering', () => {
         charge_receipt_ids: [],
       },
     ]);
+
+    const budgetReceipt = new ChargeReceipt({
+      iss: 'https://merchant.example/mcp',
+      jti: 'rcp_bid',
+      iat: 1796900150,
+      checkout_id: 'chk_bid',
+      payment_mandate_id: 'pm_bid',
+      amount_cents: 1200,
+      idempotency_key: 'bid_win',
+    });
+    const budgetRollup = computeOrderRollup([], [budgetReceipt]);
+    expect(budgetRollup.final_total_cents).toBe(1200);
+    expect(budgetRollup.line_totals).toEqual([
+      {
+        gross_cents: 1200,
+        discount_cents: 0,
+        amount_cents: 1200,
+        charge_count: 1,
+        charge_receipt_ids: ['rcp_bid'],
+      },
+    ]);
+    expect(
+      new OrderConfirmationMandate({
+        iss: 'https://merchant.example/mcp',
+        iat: 1796900200,
+        order_id: 'ord_bid',
+        checkout_id: 'chk_bid',
+        cart_hash: `sha256:${'b'.repeat(64)}`,
+        payment_mandate_id: 'pm_bid',
+        ...budgetRollup,
+      }).final_total_cents,
+    ).toBe(1200);
 
     const order = new OrderConfirmationMandate({
       iss: 'https://merchant.example/mcp',

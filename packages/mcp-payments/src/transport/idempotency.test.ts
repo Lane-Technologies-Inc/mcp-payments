@@ -26,7 +26,7 @@ const IDEMPOTENT = ['ArchiveProduct', 'DetachPaymentMethod', 'EmitCharges', 'Det
 describe('the idempotency level of each rpc', () => {
   it('marks every read NO_SIDE_EFFECTS, the keyed batch and the deletes IDEMPOTENT, and no other rpc', () => {
     const levels = Object.fromEntries(SERVICES.flatMap((s) => s.methods.map((m) => [m.name, m.idempotency])));
-    expect(Object.keys(levels)).toHaveLength(50);
+    expect(Object.keys(levels)).toHaveLength(52);
     const expected = Object.fromEntries(
       Object.keys(levels).map((name) => [
         name,

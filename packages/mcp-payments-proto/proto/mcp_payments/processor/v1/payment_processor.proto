@@ -55,6 +55,11 @@ service ProcessorSessionService {
   // Attach a later merchant-signed `DeliveryAttestationMandate` JWS to a
   // closed session. Must match the session's `checkout_id` and `cart_hash`.
   rpc UpdateSessionReceipt(UpdateSessionReceiptRequest) returns (UpdateSessionReceiptResponse);
+  // Submit or adjust variable line item prices (or a budget-only session's
+  // predicted total or budget ceiling) without recording a billing event. The
+  // processor updates its internal authorization hold silently when covered by
+  // the live payment mandate, or returns `reauthorization_required`.
+  rpc UpdateSessionPricing(UpdateSessionPricingRequest) returns (UpdateSessionPricingResponse);
 }
 
 // Metered charge recording and recurring subscription billing against the live
@@ -163,6 +168,10 @@ message ProcessorChargeRecorded {
 message ProcessorReauthorizationRequired {
   string approval_url = 1;
   AuthorizationSummary authorization = 2;
+  optional string reauthorization_id = 3;
+  optional int64 requested_budget_cents = 4;
+  optional int64 predicted_budget_cents = 5;
+  optional string reason = 6;
 }
 
 message RecordChargeResponse {
@@ -175,7 +184,7 @@ message RecordChargeResponse {
 
 message RecordSubscriptionRequest {
   string checkout_id = 1;
-  string product_id = 2;
+  string line_item_id = 2;
   string idempotency_key = 3;
   optional string session_owner = 4;
 }
@@ -196,7 +205,7 @@ message RecordSubscriptionResponse {
 
 message CancelSessionSubscriptionRequest {
   string checkout_id = 1;
-  string product_id = 2;
+  string line_item_id = 2;
   optional string session_owner = 3;
 }
 
@@ -258,6 +267,36 @@ message UpdateSessionReceiptResponse {
   oneof outcome {
     google.protobuf.Empty updated = 1;
     mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message UpdateSessionPricingRequest {
+  string checkout_id = 1;
+  optional string idempotency_key = 2;
+  repeated VariablePriceAdjustment line_item_prices = 3;
+  optional int64 predicted_budget_cents = 4;
+  optional int64 requested_budget_cents = 5;
+  optional string reason = 6;
+  optional bool force_approval = 7;
+  repeated PaymentMethodRail payment_methods = 8;
+  optional string session_owner = 9;
+}
+
+message SessionPricingUpdated {
+  bool reauthorized = 1;
+  string payment_mandate_id = 2;
+  optional string payment_id = 3;
+  int64 predicted_budget_cents = 4;
+  optional string payment_mandate_jws = 5;
+  optional string payment_receipt_jws = 6;
+  AuthorizationSummary authorization = 7;
+}
+
+message UpdateSessionPricingResponse {
+  oneof outcome {
+    SessionPricingUpdated updated = 1;
+    ProcessorReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
   }
 }
 

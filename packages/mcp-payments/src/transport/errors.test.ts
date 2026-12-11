@@ -26,7 +26,7 @@ describe('a refusal in outcome.refusal maps to the client behavior of each code'
 
   it.each(ALL)('%s', async (code) => {
     const lane = over((r) => r.service(BillingService, {emitCharge: async () => refusing(code)}));
-    const charge = lane.asMerchant().emitCharge({checkoutId: 'chk_1', productId: 'p'});
+    const charge = lane.asMerchant().emitCharge({checkoutId: 'chk_1', lineItemId: 'p'});
     if ((AP2_ERROR_CODES as readonly string[]).includes(code)) {
       await expect(charge).resolves.toMatchObject({status: 'refused', errorCode: code, message: 'no'});
     } else if (code === 'invalid_request') {
@@ -85,7 +85,7 @@ describe('a Connect error maps to one LaneManagedApiError with a stable code', (
         },
       }),
     );
-    const err = await lane.asMerchant().emitCharge({checkoutId: 'chk_1', productId: 'p'}).catch((e: unknown) => e);
+    const err = await lane.asMerchant().emitCharge({checkoutId: 'chk_1', lineItemId: 'p'}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LaneManagedApiError);
     expect(err).not.toBeInstanceOf(ConnectError);
     expect(err).toMatchObject({code: 'unauthorized', status: 401, message: 'unauthorized: unknown API key'});

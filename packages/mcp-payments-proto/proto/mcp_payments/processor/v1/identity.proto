@@ -97,7 +97,7 @@ message HistoryEntry {
   optional string payment_id = 4;
   optional string payment_mandate_id = 5;
   optional string tool_name = 6;
-  repeated mcp_payments.common.v1.CartLine products = 7;
+  repeated mcp_payments.common.v1.LineItem line_items = 7;
   int64 amount_cents = 8;
   // The ISO 4217 currency code. Every cart prices in USD only.
   string currency = 9;

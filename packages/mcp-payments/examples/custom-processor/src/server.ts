@@ -20,6 +20,7 @@ import {
   CheckoutSessionStatus,
   DisputeEvidenceReceiptSchema,
   DisputeEvidenceStatus,
+  PendingReauthorizationSchema,
   ProcessorBillingService,
   ProcessorChargeRecordedSchema,
   ProcessorDisputeService,
@@ -29,6 +30,7 @@ import {
   RecurrenceFrequency,
   RefusalCode,
   SavedCardSchema,
+  SessionPricingUpdatedSchema,
   SessionSubscriptionSchema,
   SubscriptionStatus,
   WalletService,
@@ -200,7 +202,7 @@ type ChargeUsageClaim = {
 };
 
 type OrderLineTotalClaim = {
-  product_id: string;
+  line_item_id?: string;
   gross_cents: number;
   discount_cents: number;
   amount_cents: number;
@@ -210,18 +212,27 @@ type OrderLineTotalClaim = {
   charge_receipt_ids: string[];
 };
 
-type CartLineClaim = {
-  product_id: string;
-  product_version?: number;
+type LineItemClaim = {
+  id: string;
+  version?: number;
   title: string;
   description?: string;
   quantity: number;
-  applies_to_product_id?: string;
+  applies_to_id?: string;
   price:
     | {type: 'fixed'; amount_cents: number}
-    | {type: 'variable'; billing_terms: string; quote_cents?: number; rate?: UnitRateClaim}
+    | {type: 'variable'; billing_terms: string; quote_cents?: number; rate?: UnitRateClaim; estimated_units?: string}
     | {type: 'recurring'; amount_cents: number; frequency: string; quote_cents?: number}
     | {type: 'discount'; amount_cents: number};
+};
+
+type PendingReauthorizationRecord = {
+  reauthorizationId: string;
+  requestedBudgetCents: number;
+  predictedBudgetCents: number;
+  pendingLineQuotes: Map<string, number>;
+  reason?: string;
+  approvalUrl: string;
 };
 
 type SessionRecord = {
@@ -230,8 +241,12 @@ type SessionRecord = {
   cartMandateJws: string;
   cartHash: string;
   merchant: string;
-  products: CartLineClaim[];
+  lineItems: LineItemClaim[];
+  variableLineQuotes: Map<string, number>;
+  predictedBudgetCents: number;
+  description?: string;
   budgetCents: number;
+  heldCents: number;
   accruedCents: number;
   capturedCents: number;
   currency: string;
@@ -243,11 +258,14 @@ type SessionRecord = {
   paymentReceiptJws?: string;
   settlementReceiptJws?: string;
   mandateExpSec?: number;
+  lastReauthorizedMandateId?: string;
+  pendingReauthorization?: PendingReauthorizationRecord;
   charges: Map<string, string>;
-  billedProducts: Set<string>;
-  billedByProduct: Map<string, number>;
-  discountAppliedByProduct: Map<string, number>;
-  subscriptions: Map<string, {productId: string; status: SubscriptionStatus; paidThroughMs: number; idempotencyKey: string}>;
+  billedLineItems: Set<string>;
+  billedByLineItem: Map<string, number>;
+  unattachedBilledCents: number;
+  discountAppliedByLineItem: Map<string, number>;
+  subscriptions: Map<string, {lineItemId: string; status: SubscriptionStatus; paidThroughMs: number; idempotencyKey: string}>;
   closedOrderId?: string;
   committedProofHash?: string;
 };
@@ -292,23 +310,24 @@ function isUnitName(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= 64 && value.trim() === value;
 }
 
-function rateBounds(quantity: string, rate: UnitRateClaim): {floorCents: number; ceilCents: number} | null {
+function rateBounds(quantity: string, rate: UnitRateClaim): {floorCents: number; ceilCents: number; defaultCents: number} | null {
   const q = parsePositiveDecimal(quantity);
   if (!q) return null;
   const num = q.digits * BigInt(rate.unit_price_cents);
   const den = 10n ** BigInt(q.scale) * BigInt(rate.per_units ?? 1);
   const floor = num / den;
   const ceil = (num + den - 1n) / den;
+  const rounded = (2n * num + den) / (2n * den);
   if (ceil > BigInt(Number.MAX_SAFE_INTEGER)) return null;
-  return {floorCents: Number(floor), ceilCents: Number(ceil)};
+  return {floorCents: Number(floor), ceilCents: Number(ceil), defaultCents: Math.max(1, Number(rounded))};
 }
 
-function quotedCentsOfLine(raw: unknown): {line: CartLineClaim; quoted: number} | null {
+function quotedCentsOfLine(raw: unknown): {line: LineItemClaim; quoted: number} | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const line = raw as CartLineClaim;
+  const line = raw as LineItemClaim;
   if (
-    typeof line.product_id !== 'string' ||
-    line.product_id.trim() === '' ||
+    typeof line.id !== 'string' ||
+    line.id.trim() === '' ||
     typeof line.title !== 'string' ||
     line.title.trim() === '' ||
     !Number.isSafeInteger(line.quantity) ||
@@ -320,11 +339,11 @@ function quotedCentsOfLine(raw: unknown): {line: CartLineClaim; quoted: number} 
   }
   const p = line.price;
   if (p.type === 'fixed') {
-    if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents < 0 || line.applies_to_product_id !== undefined) return null;
+    if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents < 0 || line.applies_to_id !== undefined) return null;
     return {line, quoted: p.amount_cents};
   }
   if (p.type === 'variable') {
-    if (typeof p.billing_terms !== 'string' || p.billing_terms.trim() === '' || line.applies_to_product_id !== undefined) return null;
+    if (typeof p.billing_terms !== 'string' || p.billing_terms.trim() === '' || line.applies_to_id !== undefined) return null;
     if (p.quote_cents !== undefined && (!Number.isSafeInteger(p.quote_cents) || p.quote_cents < 0)) return null;
     if (p.rate !== undefined) {
       if (
@@ -338,17 +357,21 @@ function quotedCentsOfLine(raw: unknown): {line: CartLineClaim; quoted: number} 
         return null;
       }
     }
-    return {line, quoted: p.quote_cents ?? 0};
+    if (p.estimated_units !== undefined) {
+      if (!p.rate || !parsePositiveDecimal(p.estimated_units)) return null;
+    }
+    const derived = p.quote_cents ?? (p.rate && p.estimated_units ? (rateBounds(p.estimated_units, p.rate)?.defaultCents ?? 0) : 0);
+    return {line, quoted: derived};
   }
   if (p.type === 'recurring') {
     if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents < 1 || !(p.frequency in FREQ_TO_PROTO)) return null;
     if (p.quote_cents !== undefined && (!Number.isSafeInteger(p.quote_cents) || p.quote_cents < 0)) return null;
-    if (line.applies_to_product_id !== undefined) return null;
+    if (line.applies_to_id !== undefined) return null;
     return {line, quoted: p.quote_cents ?? p.amount_cents};
   }
   if (p.type === 'discount') {
     if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents >= 0) return null;
-    if (typeof line.applies_to_product_id !== 'string' || line.applies_to_product_id.trim() === '' || line.applies_to_product_id.trim() === line.product_id) {
+    if (typeof line.applies_to_id !== 'string' || line.applies_to_id.trim() === '' || line.applies_to_id.trim() === line.id) {
       return null;
     }
     return {line, quoted: p.amount_cents};
@@ -356,10 +379,10 @@ function quotedCentsOfLine(raw: unknown): {line: CartLineClaim; quoted: number} 
   return null;
 }
 
-function discountCentsFor(products: readonly CartLineClaim[], productId: string): number {
+function discountCentsFor(lineItems: readonly LineItemClaim[], lineItemId: string): number {
   let sum = 0;
-  for (const line of products) {
-    if (line.price.type === 'discount' && line.applies_to_product_id === productId) {
+  for (const line of lineItems) {
+    if (line.price.type === 'discount' && line.applies_to_id === lineItemId) {
       sum += line.price.amount_cents;
     }
   }
@@ -367,7 +390,16 @@ function discountCentsFor(products: readonly CartLineClaim[], productId: string)
 }
 
 type VerifiedCartClaims =
-  | {ok: true; cartHash: string; merchant: string; products: CartLineClaim[]; budgetCents: number; currency: string}
+  | {
+      ok: true;
+      cartHash: string;
+      merchant: string;
+      lineItems: LineItemClaim[];
+      budgetCents: number;
+      predictedBudgetCents: number;
+      description?: string;
+      currency: string;
+    }
   | {ok: false; code: RefusalCode; message: string};
 
 function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string): VerifiedCartClaims {
@@ -391,38 +423,53 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
   if (!Array.isArray(acceptedProcessors) || acceptedProcessors.length === 0 || acceptedProcessors.some((p) => typeof p !== 'string' || p.trim() === '')) {
     return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws accepted_processors must be a non-empty list'};
   }
-  if (!Array.isArray(claims.products) || claims.products.length === 0) {
-    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws products must be a non-empty list'};
-  }
-  const products: CartLineClaim[] = [];
-  let quotedTotal = 0;
-  for (const raw of claims.products) {
-    const parsed = quotedCentsOfLine(raw);
-    if (!parsed) return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws contains an invalid product line'};
-    products.push(parsed.line);
-    quotedTotal += parsed.quoted;
-  }
-  const nonDiscountTargets = new Map(products.filter((l) => l.price.type !== 'discount').map((l) => [l.product_id, l]));
-  for (const line of products) {
-    if (line.price.type === 'discount' && (!line.applies_to_product_id || !nonDiscountTargets.has(line.applies_to_product_id))) {
-      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'discount line applies_to_product_id must name a non-discount product on the cart'};
-    }
-  }
-  for (const line of nonDiscountTargets.values()) {
-    if (line.price.type === 'fixed' && line.price.amount_cents + discountCentsFor(products, line.product_id) < 0) {
-      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'discounts on fixed product exceed its price'};
-    }
+  if (!Array.isArray(claims.line_items)) {
+    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws line_items must be an array'};
   }
   const maxTotal = claims.maximum_total_cents;
-  if (typeof maxTotal !== 'number' || !Number.isSafeInteger(maxTotal) || maxTotal < 0 || maxTotal !== quotedTotal) {
-    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws maximum_total_cents does not match cart quoted total'};
+  if (typeof maxTotal !== 'number' || !Number.isSafeInteger(maxTotal) || maxTotal < 0) {
+    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws maximum_total_cents must be a non-negative integer'};
+  }
+  const predictedBudget = claims.predicted_budget_cents !== undefined ? claims.predicted_budget_cents : maxTotal;
+  if (typeof predictedBudget !== 'number' || !Number.isSafeInteger(predictedBudget) || predictedBudget < 0 || predictedBudget > maxTotal) {
+    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws predicted_budget_cents is invalid'};
+  }
+  const description = typeof claims.description === 'string' && claims.description.trim() !== '' ? claims.description.trim() : undefined;
+  const lineItems: LineItemClaim[] = [];
+  let quotedTotal = 0;
+  for (const raw of claims.line_items) {
+    const parsed = quotedCentsOfLine(raw);
+    if (!parsed) return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws contains an invalid line item'};
+    lineItems.push(parsed.line);
+    quotedTotal += parsed.quoted;
+  }
+  if (lineItems.length === 0) {
+    if (maxTotal < 1) {
+      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws without line_items requires positive budget'};
+    }
+  } else {
+    const nonDiscountTargets = new Map(lineItems.filter((l) => l.price.type !== 'discount').map((l) => [l.id, l]));
+    for (const line of lineItems) {
+      if (line.price.type === 'discount' && (!line.applies_to_id || !nonDiscountTargets.has(line.applies_to_id))) {
+        return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'discount line applies_to_id must name a non-discount line item on the cart'};
+      }
+    }
+    for (const line of nonDiscountTargets.values()) {
+      if (line.price.type === 'fixed' && line.price.amount_cents + discountCentsFor(lineItems, line.id) < 0) {
+        return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'discounts on fixed line item exceed its price'};
+      }
+    }
+    if (quotedTotal < 0 || predictedBudget < quotedTotal) {
+      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws predicted_budget_cents is below line items total'};
+    }
   }
   const canonical: Record<string, unknown> = {
     accepted_processors: [...new Set(acceptedProcessors as string[])].sort(),
     checkout_id: expectedCheckoutId,
     currency: 'USD',
+    line_items: lineItems,
     maximum_total_cents: maxTotal,
-    products,
+    predicted_budget_cents: predictedBudget,
     resource: claims.iss,
     session_owner: claims.sub,
     tool_call: {
@@ -432,6 +479,7 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
     },
   };
   if (claims.environment !== undefined) canonical.environment = claims.environment;
+  if (description !== undefined) canonical.description = description;
   if (Array.isArray(claims.requested_buyer_fields) && claims.requested_buyer_fields.length > 0) {
     canonical.requested_buyer_fields = [...new Set(claims.requested_buyer_fields as string[])].sort();
   }
@@ -449,7 +497,16 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
   if (claims.cart_hash !== computed) {
     return {ok: false, code: RefusalCode.AP2_CART_HASH_MISMATCH, message: 'cart_mandate_jws cart_hash does not match canonical cart claims'};
   }
-  return {ok: true, cartHash: computed, merchant: claims.iss, products, budgetCents: maxTotal, currency: 'USD'};
+  return {
+    ok: true,
+    cartHash: computed,
+    merchant: claims.iss,
+    lineItems,
+    budgetCents: maxTotal,
+    predictedBudgetCents: predictedBudget,
+    ...(description !== undefined ? {description} : {}),
+    currency: 'USD',
+  };
 }
 
 async function verifyOrDecode(jws: string, key: JoseCryptoKey | JoseKeyObject | undefined): Promise<JWTPayload> {
@@ -461,7 +518,7 @@ async function verifyOrDecode(jws: string, key: JoseCryptoKey | JoseKeyObject | 
   return decodeJwt(compact);
 }
 
-function toProtoPrice(price: CartLineClaim['price']) {
+function toProtoPrice(price: LineItemClaim['price']) {
   if (price.type === 'fixed') return {type: {case: 'fixed' as const, value: {amountCents: BigInt(price.amount_cents)}}};
   if (price.type === 'discount') return {type: {case: 'discount' as const, value: {amountCents: BigInt(price.amount_cents)}}};
   if (price.type === 'variable') {
@@ -479,6 +536,7 @@ function toProtoPrice(price: CartLineClaim['price']) {
           billingTerms: price.billing_terms,
           ...(price.quote_cents !== undefined ? {quoteCents: BigInt(price.quote_cents)} : {}),
           ...(rate ? {rate} : {}),
+          ...(price.estimated_units !== undefined ? {estimatedUnits: price.estimated_units} : {}),
         },
       },
     };
@@ -555,7 +613,7 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       ...(s.paymentReceiptJws ? {paymentReceiptJws: s.paymentReceiptJws} : {}),
       subscriptions: [...s.subscriptions.values()].map((sub) =>
         create(SessionSubscriptionSchema, {
-          productId: sub.productId,
+          lineItemId: sub.lineItemId,
           status: sub.status,
           paidThrough: timestampFromMs(sub.paidThroughMs),
         }),
@@ -567,6 +625,7 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
     recordedCents: BigInt(s.accruedCents),
     remainingCents: BigInt(Math.max(0, s.budgetCents - s.accruedCents)),
     capturedCents: BigInt(s.capturedCents),
+    predictedBudgetCents: BigInt(s.predictedBudgetCents),
     expiresAt: timestampFromMs((s.mandateExpSec ?? Math.floor(Date.now() / 1000) + 900) * 1000),
   });
 
@@ -594,17 +653,22 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
         cartMandateJws: req.cartMandateJws,
         cartHash: verified.cartHash,
         merchant: verified.merchant,
-        products: verified.products,
+        lineItems: verified.lineItems,
+        variableLineQuotes: new Map(),
+        predictedBudgetCents: verified.predictedBudgetCents,
+        ...(verified.description !== undefined ? {description: verified.description} : {}),
         budgetCents: verified.budgetCents,
+        heldCents: 0,
         accruedCents: 0,
         capturedCents: 0,
         currency: verified.currency,
         approvalUrl: `${baseUrl}/approve/${encodeURIComponent(req.checkoutId)}`,
         ...(req.buyerId ? {buyerId: req.buyerId} : {}),
         charges: new Map(),
-        billedProducts: new Set(),
-        billedByProduct: new Map(),
-        discountAppliedByProduct: new Map(),
+        billedLineItems: new Set(),
+        billedByLineItem: new Map(),
+        unattachedBilledCents: 0,
+        discountAppliedByLineItem: new Map(),
         subscriptions: new Map(),
       };
       sessions.set(req.checkoutId, record);
@@ -672,21 +736,30 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
           return refuse(RefusalCode.INVALID_REQUEST, 'order_confirmation_jws final_total_cents does not match line_totals');
         }
         for (const lt of lineTotals) {
-          const cartLine = s.products.find((p) => p.product_id === lt.product_id);
+          if (lt.line_item_id === undefined) {
+            if (s.lineItems.length > 0) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, 'order line without line_item_id is only allowed on budget-only checkouts');
+            }
+            if (lt.amount_cents > s.unattachedBilledCents) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `unattached order total (${lt.amount_cents}) exceeds recorded charges (${s.unattachedBilledCents})`);
+            }
+            continue;
+          }
+          const cartLine = s.lineItems.find((p) => p.id === lt.line_item_id);
           if (!cartLine || cartLine.price.type === 'discount') {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.product_id}" is not a billable product on the cart`);
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" is not a billable line item on the cart`);
           }
           if (cartLine.price.type === 'variable') {
-            const actual = s.billedByProduct.get(lt.product_id) ?? 0;
+            const actual = s.billedByLineItem.get(lt.line_item_id) ?? 0;
             if (lt.amount_cents > actual) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.product_id}" total (${lt.amount_cents}) exceeds recorded charges (${actual})`);
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) exceeds recorded charges (${actual})`);
             }
           } else if (cartLine.price.type === 'fixed') {
-            const expected = s.billedProducts.has(lt.product_id)
-              ? (s.billedByProduct.get(lt.product_id) ?? 0)
-              : Math.max(0, cartLine.price.amount_cents + discountCentsFor(s.products, lt.product_id));
+            const expected = s.billedLineItems.has(lt.line_item_id)
+              ? (s.billedByLineItem.get(lt.line_item_id) ?? 0)
+              : Math.max(0, cartLine.price.amount_cents + discountCentsFor(s.lineItems, lt.line_item_id));
             if (lt.amount_cents !== expected) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.product_id}" total (${lt.amount_cents}) does not match fixed line amount (${expected})`);
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) does not match fixed line amount (${expected})`);
             }
           }
         }
@@ -709,17 +782,18 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
         s.committedProofHash = orderClaims.proof_hash;
       }
       if (s.closedOrderId === undefined) {
-        for (const line of s.products) {
-          if (line.price.type === 'fixed' && !s.billedProducts.has(line.product_id)) {
-            const netAmount = Math.max(0, line.price.amount_cents + discountCentsFor(s.products, line.product_id));
+        for (const line of s.lineItems) {
+          if (line.price.type === 'fixed' && !s.billedLineItems.has(line.id)) {
+            const netAmount = Math.max(0, line.price.amount_cents + discountCentsFor(s.lineItems, line.id));
             s.accruedCents += netAmount;
-            s.billedByProduct.set(line.product_id, (s.billedByProduct.get(line.product_id) ?? 0) + netAmount);
-            s.billedProducts.add(line.product_id);
+            s.billedByLineItem.set(line.id, (s.billedByLineItem.get(line.id) ?? 0) + netAmount);
+            s.billedLineItems.add(line.id);
           }
         }
         s.closedOrderId = req.orderId;
         s.capturedCents = s.accruedCents;
         s.status = CheckoutSessionStatus.CLOSED;
+        s.pendingReauthorization = undefined;
         if (s.paymentMandateId && s.paymentId) {
           const nowSec = Math.floor(Date.now() / 1000);
           s.settlementReceiptJws = await new SignJWT({
@@ -760,7 +834,11 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
       if (s?.closedOrderId) return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, 'session is already closed');
-      if (s) s.status = CheckoutSessionStatus.CANCELLED;
+      if (s) {
+        s.status = CheckoutSessionStatus.CANCELLED;
+        s.heldCents = s.capturedCents;
+        s.pendingReauthorization = undefined;
+      }
       return {outcome: {case: 'cancelled', value: {}}};
     },
 
@@ -784,6 +862,142 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       }
       if (typeof claims.proof_hash === 'string') s.committedProofHash = claims.proof_hash;
       return {outcome: {case: 'updated', value: {}}};
+    },
+
+    async updateSessionPricing(req) {
+      if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
+      const s = sessions.get(req.checkoutId);
+      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (s.status !== CheckoutSessionStatus.AUTHORIZED) {
+        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
+      }
+      const nextQuotes = new Map(s.variableLineQuotes);
+      let nextPredicted = s.predictedBudgetCents;
+      if (s.lineItems.length === 0) {
+        if (req.lineItemPrices.length > 0) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only checkout has no line items to adjust');
+        }
+        if (req.predictedBudgetCents !== undefined) {
+          const v = Number(req.predictedBudgetCents);
+          if (!Number.isSafeInteger(v) || v < 0) {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'predicted_budget_cents must be a non-negative integer');
+          }
+          nextPredicted = v;
+        }
+      } else {
+        if (req.predictedBudgetCents !== undefined) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'checkout declares line items; adjust variable line items via line_item_prices');
+        }
+        const seen = new Set<string>();
+        for (const adj of req.lineItemPrices) {
+          const id = adj.lineItemId.trim();
+          if (!id) return refuse(RefusalCode.AP2_CHARGE_INVALID, 'line_item_id is required');
+          if (seen.has(id)) return refuse(RefusalCode.AP2_CHARGE_INVALID, `duplicate adjustment for line_item_id "${id}"`);
+          seen.add(id);
+          const line = s.lineItems.find((l) => l.id === id);
+          if (!line) return refuse(RefusalCode.AP2_CHARGE_INVALID, `line_item_id "${id}" is not in the signed cart`);
+          if (line.price.type !== 'variable') {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `line_item_id "${id}" is ${line.price.type}; only variable line items can be adjusted`);
+          }
+          if (adj.quoteCents === undefined && adj.estimatedUnits === undefined) {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `adjustment for "${id}" requires quote_cents or estimated_units`);
+          }
+          let resolved: number;
+          if (adj.estimatedUnits !== undefined) {
+            if (!line.price.rate) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `estimated_units on "${id}" requires a variable line item with a rate`);
+            }
+            const bounds = rateBounds(adj.estimatedUnits, line.price.rate);
+            if (!bounds) return refuse(RefusalCode.AP2_CHARGE_INVALID, `invalid estimated_units for "${id}"`);
+            resolved = bounds.defaultCents;
+            if (adj.quoteCents !== undefined) {
+              const q = Number(adj.quoteCents);
+              if (!Number.isSafeInteger(q) || q < 0 || q !== resolved) {
+                return refuse(RefusalCode.AP2_CHARGE_INVALID, `quote_cents (${q}) does not match rate * estimated_units (${resolved})`);
+              }
+            }
+          } else {
+            const q = Number(adj.quoteCents);
+            if (!Number.isSafeInteger(q) || q < 0) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `quote_cents for "${id}" must be a non-negative integer`);
+            }
+            resolved = q;
+          }
+          nextQuotes.set(id, resolved);
+        }
+        let total = 0;
+        for (const line of s.lineItems) {
+          if (line.price.type === 'discount') continue;
+          let gross = 0;
+          if (line.price.type === 'fixed') gross = line.price.amount_cents;
+          else if (line.price.type === 'recurring') gross = line.price.quote_cents ?? line.price.amount_cents;
+          else {
+            const override = nextQuotes.get(line.id);
+            if (override !== undefined) gross = override;
+            else if (line.price.quote_cents !== undefined) gross = line.price.quote_cents;
+            else if (line.price.rate && line.price.estimated_units) {
+              gross = rateBounds(line.price.estimated_units, line.price.rate)?.defaultCents ?? 0;
+            }
+          }
+          total += Math.max(0, gross + discountCentsFor(s.lineItems, line.id));
+        }
+        nextPredicted = total;
+      }
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const explicitBudget = req.requestedBudgetCents !== undefined ? Number(req.requestedBudgetCents) : undefined;
+      if (explicitBudget !== undefined && (!Number.isSafeInteger(explicitBudget) || explicitBudget < 1)) {
+        return refuse(RefusalCode.INVALID_REQUEST, 'requested_budget_cents must be a positive integer');
+      }
+      const requiredBudget = Math.max(s.accruedCents, nextPredicted, explicitBudget ?? 0);
+      const unexpired = s.mandateExpSec === undefined || nowSec < s.mandateExpSec;
+      const reauthorizedOnRetry =
+        s.lastReauthorizedMandateId !== undefined && s.lastReauthorizedMandateId === s.paymentMandateId;
+      if ((!req.forceApproval || reauthorizedOnRetry) && unexpired && requiredBudget <= s.budgetCents) {
+        s.variableLineQuotes = nextQuotes;
+        s.predictedBudgetCents = nextPredicted;
+        const desiredHold = Math.max(s.accruedCents, nextPredicted);
+        s.heldCents = Math.min(s.budgetCents, desiredHold);
+        if (reauthorizedOnRetry) s.lastReauthorizedMandateId = undefined;
+        return {
+          outcome: {
+            case: 'updated',
+            value: create(SessionPricingUpdatedSchema, {
+              paymentMandateId: s.paymentMandateId ?? '',
+              ...(s.paymentId ? {paymentId: s.paymentId} : {}),
+              ...(s.paymentMandateJws ? {paymentMandateJws: s.paymentMandateJws} : {}),
+              ...(s.paymentReceiptJws ? {paymentReceiptJws: s.paymentReceiptJws} : {}),
+              predictedBudgetCents: BigInt(s.predictedBudgetCents),
+              reauthorized: reauthorizedOnRetry,
+              authorization: authSummary(s),
+            }),
+          },
+        };
+      }
+      const targetBudget = Math.max(requiredBudget, s.budgetCents);
+      const reauthorizationId = `reauth_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      const approvalUrl = `${s.approvalUrl}/reauth/${reauthorizationId}`;
+      s.pendingReauthorization = {
+        reauthorizationId,
+        requestedBudgetCents: targetBudget,
+        predictedBudgetCents: nextPredicted,
+        pendingLineQuotes: nextQuotes,
+        ...(req.reason ? {reason: req.reason} : {}),
+        approvalUrl,
+      };
+      return {
+        outcome: {
+          case: 'reauthorizationRequired',
+          value: create(ProcessorReauthorizationRequiredSchema, {
+            reauthorizationId,
+            approvalUrl,
+            requestedBudgetCents: BigInt(targetBudget),
+            predictedBudgetCents: BigInt(nextPredicted),
+            ...(req.reason ? {reason: req.reason} : {}),
+            authorization: authSummary(s),
+          }),
+        },
+      };
     },
   };
 
@@ -810,7 +1024,7 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
         return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
       }
       let amountCents: number;
-      let productId: string;
+      let lineItemId: string | undefined;
       let usage: ChargeUsageClaim | undefined;
       let discountCents: number | undefined;
       try {
@@ -818,10 +1032,12 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
         if (claims.checkout_id !== req.checkoutId || claims.idempotency_key !== req.idempotencyKey) {
           return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws does not match request');
         }
-        if (typeof claims.product_id !== 'string' || claims.product_id === '') {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws product_id is required');
+        if (claims.line_item_id !== undefined) {
+          if (typeof claims.line_item_id !== 'string' || claims.line_item_id.trim() === '') {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws line_item_id must be non-empty when present');
+          }
+          lineItemId = claims.line_item_id;
         }
-        productId = claims.product_id;
         amountCents = Number(claims.amount_cents ?? 0);
         if (claims.usage !== undefined) {
           const u = claims.usage as Partial<ChargeUsageClaim>;
@@ -839,67 +1055,94 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       } catch { // best-effort: a bad input is a refusal, not an error
         return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws failed verification');
       }
-      const line = s.products.find((p) => p.product_id === productId);
-      if (!line) {
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, `product "${productId}" is not on the signed cart`);
-      }
-      if (line.price.type === 'discount') {
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, `product "${productId}" is a discount and applies to its target product`);
-      }
-      if (line.price.type === 'recurring') {
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, `product "${productId}" is recurring and bills through its subscription`);
-      }
-      const lineDiscount = discountCentsFor(s.products, productId);
-      if (line.price.type === 'fixed') {
-        const netAmount = line.price.amount_cents + lineDiscount;
-        if (netAmount < 0 || amountCents !== netAmount) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed product "${productId}" bills exactly ${netAmount} cents`);
+      if (s.lineItems.length === 0) {
+        if (lineItemId !== undefined) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
         }
-        if (discountCents !== undefined && discountCents !== lineDiscount) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed product "${productId}" discount_cents mismatch`);
+        if (discountCents !== undefined) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only checkout has no line item discounts');
         }
-        if (s.billedProducts.has(productId)) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed product "${productId}" is already billed`);
+        if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only charge requires positive integer amount_cents');
         }
       } else {
-        const priorDiscount = s.discountAppliedByProduct.get(productId) ?? 0;
-        const remainingDiscount = Math.min(0, lineDiscount - priorDiscount);
-        if (line.price.rate) {
-          if (!usage || usage.unit !== line.price.rate.unit) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable product "${productId}" requires usage in unit "${line.price.rate.unit}"`);
+        if (!lineItemId) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws line_item_id is required when cart declares line items');
+        }
+        const line = s.lineItems.find((p) => p.id === lineItemId);
+        if (!line) {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
+        }
+        if (line.price.type === 'discount') {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is a discount and applies to its target line item`);
+        }
+        if (line.price.type === 'recurring') {
+          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is recurring and bills through its subscription`);
+        }
+        const lineDiscount = discountCentsFor(s.lineItems, lineItemId);
+        if (line.price.type === 'fixed') {
+          const netAmount = line.price.amount_cents + lineDiscount;
+          if (netAmount < 0 || amountCents !== netAmount) {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" bills exactly ${netAmount} cents`);
           }
-          const bounds = rateBounds(usage.quantity, line.price.rate);
-          if (!bounds) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `invalid usage quantity for product "${productId}"`);
+          if (discountCents !== undefined && discountCents !== lineDiscount) {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" discount_cents mismatch`);
           }
-          if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable product "${productId}" requires non-negative integer amount_cents`);
-          }
-          const candidates = [...new Set([Math.max(1, bounds.floorCents), Math.max(1, bounds.ceilCents)])];
-          const matched = candidates.some((gross) => {
-            const applied = remainingDiscount < 0 ? -Math.min(gross, -remainingDiscount) : 0;
-            return gross + applied === amountCents && (discountCents ?? 0) === applied;
-          });
-          if (!matched) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable product "${productId}" amount_cents does not match unit rate and discount`);
+          if (s.billedLineItems.has(lineItemId)) {
+            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" is already billed`);
           }
         } else {
-          if (discountCents !== undefined) {
-            if (lineDiscount === 0 || discountCents < remainingDiscount) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `discount_cents exceeds remaining cart discount for product "${productId}"`);
+          const priorDiscount = s.discountAppliedByLineItem.get(lineItemId) ?? 0;
+          const remainingDiscount = Math.min(0, lineDiscount - priorDiscount);
+          if (line.price.rate) {
+            if (!usage || usage.unit !== line.price.rate.unit) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires usage in unit "${line.price.rate.unit}"`);
             }
-          }
-          if (!Number.isSafeInteger(amountCents) || (discountCents !== undefined ? amountCents < 0 : amountCents <= 0)) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable product "${productId}" requires a valid integer amount_cents`);
+            const bounds = rateBounds(usage.quantity, line.price.rate);
+            if (!bounds) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `invalid usage quantity for line item "${lineItemId}"`);
+            }
+            if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires non-negative integer amount_cents`);
+            }
+            const candidates = [...new Set([Math.max(1, bounds.floorCents), Math.max(1, bounds.ceilCents)])];
+            const matched = candidates.some((gross) => {
+              const applied = remainingDiscount < 0 ? -Math.min(gross, -remainingDiscount) : 0;
+              return gross + applied === amountCents && (discountCents ?? 0) === applied;
+            });
+            if (!matched) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" amount_cents does not match unit rate and discount`);
+            }
+          } else {
+            if (discountCents !== undefined) {
+              if (lineDiscount === 0 || discountCents < remainingDiscount) {
+                return refuse(RefusalCode.AP2_CHARGE_INVALID, `discount_cents exceeds remaining cart discount for line item "${lineItemId}"`);
+              }
+            }
+            if (!Number.isSafeInteger(amountCents) || (discountCents !== undefined ? amountCents < 0 : amountCents <= 0)) {
+              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires a valid integer amount_cents`);
+            }
           }
         }
       }
       if (s.accruedCents + amountCents > s.budgetCents) {
+        const reauthorizationId = `reauth_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const approvalUrl = `${s.approvalUrl}/limit/${reauthorizationId}`;
+        const needed = s.accruedCents + amountCents;
+        s.pendingReauthorization = {
+          reauthorizationId,
+          requestedBudgetCents: needed,
+          predictedBudgetCents: Math.max(s.predictedBudgetCents, needed),
+          pendingLineQuotes: new Map(s.variableLineQuotes),
+          approvalUrl,
+        };
         return {
           outcome: {
             case: 'reauthorizationRequired',
             value: create(ProcessorReauthorizationRequiredSchema, {
-              approvalUrl: `${s.approvalUrl}/limit`,
+              reauthorizationId,
+              approvalUrl,
+              requestedBudgetCents: BigInt(needed),
               authorization: authSummary(s),
             }),
           },
@@ -907,10 +1150,14 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       }
       s.accruedCents += amountCents;
       s.charges.set(req.idempotencyKey, req.chargeReceiptJws);
-      s.billedProducts.add(productId);
-      s.billedByProduct.set(productId, (s.billedByProduct.get(productId) ?? 0) + amountCents);
-      if (discountCents !== undefined) {
-        s.discountAppliedByProduct.set(productId, (s.discountAppliedByProduct.get(productId) ?? 0) + discountCents);
+      if (lineItemId !== undefined) {
+        s.billedLineItems.add(lineItemId);
+        s.billedByLineItem.set(lineItemId, (s.billedByLineItem.get(lineItemId) ?? 0) + amountCents);
+        if (discountCents !== undefined) {
+          s.discountAppliedByLineItem.set(lineItemId, (s.discountAppliedByLineItem.get(lineItemId) ?? 0) + discountCents);
+        }
+      } else {
+        s.unattachedBilledCents += amountCents;
       }
       return {
         outcome: {
@@ -925,12 +1172,12 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
     },
 
     async recordSubscription(req) {
-      if (!req.checkoutId || !req.productId || !req.idempotencyKey) {
-        return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id, product_id, and idempotency_key are required');
+      if (!req.checkoutId || !req.lineItemId || !req.idempotencyKey) {
+        return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id, line_item_id, and idempotency_key are required');
       }
       const s = sessions.get(req.checkoutId);
       if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
-      const existing = s.subscriptions.get(req.productId);
+      const existing = s.subscriptions.get(req.lineItemId);
       if (existing?.idempotencyKey === req.idempotencyKey) {
         return {
           outcome: {
@@ -938,7 +1185,7 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
             value: create(ProcessorSubscriptionRecordedSchema, {
               duplicate: true,
               subscription: create(SessionSubscriptionSchema, {
-                productId: existing.productId,
+                lineItemId: existing.lineItemId,
                 status: existing.status,
                 paidThrough: timestampFromMs(existing.paidThroughMs),
               }),
@@ -950,16 +1197,28 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       if (s.status !== CheckoutSessionStatus.AUTHORIZED) {
         return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
       }
-      const line = s.products.find((p) => p.product_id === req.productId);
+      const line = s.lineItems.find((p) => p.id === req.lineItemId);
       if (!line || line.price.type !== 'recurring') {
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, `product "${req.productId}" is not recurring`);
+        return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${req.lineItemId}" is not recurring`);
       }
       if (s.accruedCents + line.price.amount_cents > s.budgetCents) {
+        const reauthorizationId = `reauth_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const approvalUrl = `${s.approvalUrl}/limit/${reauthorizationId}`;
+        const needed = s.accruedCents + line.price.amount_cents;
+        s.pendingReauthorization = {
+          reauthorizationId,
+          requestedBudgetCents: needed,
+          predictedBudgetCents: Math.max(s.predictedBudgetCents, needed),
+          pendingLineQuotes: new Map(s.variableLineQuotes),
+          approvalUrl,
+        };
         return {
           outcome: {
             case: 'reauthorizationRequired',
             value: create(ProcessorReauthorizationRequiredSchema, {
-              approvalUrl: `${s.approvalUrl}/limit`,
+              reauthorizationId,
+              approvalUrl,
+              requestedBudgetCents: BigInt(needed),
               authorization: authSummary(s),
             }),
           },
@@ -967,19 +1226,19 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       }
       s.accruedCents += line.price.amount_cents;
       const sub = {
-        productId: req.productId,
+        lineItemId: req.lineItemId,
         status: SubscriptionStatus.ACTIVE,
         paidThroughMs: Date.now() + 30 * 86_400_000,
         idempotencyKey: req.idempotencyKey,
       };
-      s.subscriptions.set(req.productId, sub);
+      s.subscriptions.set(req.lineItemId, sub);
       return {
         outcome: {
           case: 'recorded',
           value: create(ProcessorSubscriptionRecordedSchema, {
             duplicate: false,
             subscription: create(SessionSubscriptionSchema, {
-              productId: sub.productId,
+              lineItemId: sub.lineItemId,
               status: sub.status,
               paidThrough: timestampFromMs(sub.paidThroughMs),
             }),
@@ -990,8 +1249,8 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
     },
 
     async cancelSessionSubscription(req) {
-      if (!req.checkoutId || !req.productId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and product_id are required');
-      const sub = sessions.get(req.checkoutId)?.subscriptions.get(req.productId);
+      if (!req.checkoutId || !req.lineItemId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and line_item_id are required');
+      const sub = sessions.get(req.checkoutId)?.subscriptions.get(req.lineItemId);
       if (sub) sub.status = SubscriptionStatus.CANCELLED;
       return {outcome: {case: 'cancelled', value: {}}};
     },
@@ -1098,16 +1357,31 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
             cartMandateJws: s.cartMandateJws,
             cartHash: s.cartHash,
             merchant: s.merchant,
-            lines: s.products.map((p) => ({
-              productId: p.product_id,
-              productVersion: p.product_version ?? 1,
+            lineItems: s.lineItems.map((p) => ({
+              id: p.id,
+              version: p.version ?? 1,
               title: p.title,
               ...(p.description ? {description: p.description} : {}),
               quantity: p.quantity,
               price: toProtoPrice(p.price),
-              ...(p.applies_to_product_id ? {appliesToProductId: p.applies_to_product_id} : {}),
+              ...(p.applies_to_id ? {appliesToId: p.applies_to_id} : {}),
             })),
             maximumTotalCents: BigInt(s.budgetCents),
+            predictedBudgetCents: BigInt(s.predictedBudgetCents),
+            ...(s.description !== undefined ? {description: s.description} : {}),
+            ...(s.pendingReauthorization
+              ? {
+                  pendingReauthorization: create(PendingReauthorizationSchema, {
+                    reauthorizationId: s.pendingReauthorization.reauthorizationId,
+                    previousPaymentMandateId: s.paymentMandateId ?? '',
+                    currentBudgetCents: BigInt(s.budgetCents),
+                    recordedCents: BigInt(s.accruedCents),
+                    requestedBudgetCents: BigInt(s.pendingReauthorization.requestedBudgetCents),
+                    predictedBudgetCents: BigInt(s.pendingReauthorization.predictedBudgetCents),
+                    ...(s.pendingReauthorization.reason ? {reason: s.pendingReauthorization.reason} : {}),
+                  }),
+                }
+              : {}),
             currency: s.currency,
           }),
         },
@@ -1124,8 +1398,17 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       }
       const s = sessions.get(req.checkoutId);
       if (!s) return refuse(RefusalCode.NOT_FOUND, `unknown checkout "${req.checkoutId}"`);
-      if (s.status !== CheckoutSessionStatus.AWAITING_APPROVAL) {
+      const isReauth = s.status === CheckoutSessionStatus.AUTHORIZED;
+      if (s.status !== CheckoutSessionStatus.AWAITING_APPROVAL && !isReauth) {
         return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `checkout "${req.checkoutId}" does not await approval`);
+      }
+      if (
+        isReauth &&
+        req.reauthorizationId !== undefined &&
+        s.pendingReauthorization &&
+        req.reauthorizationId !== s.pendingReauthorization.reauthorizationId
+      ) {
+        return refuse(RefusalCode.INVALID_REQUEST, `reauthorization_id "${req.reauthorizationId}" does not match pending reauthorization`);
       }
       let claims: JWTPayload;
       try {
@@ -1141,6 +1424,9 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       if (claims.checkout_id !== s.checkoutId || typeof claims.jti !== 'string') {
         return refuse(RefusalCode.INVALID_REQUEST, 'payment_mandate_jws names another checkout');
       }
+      if (isReauth && claims.jti === s.paymentMandateId) {
+        return refuse(RefusalCode.AP2_MANDATE_REPLAYED, 'reauthorization requires a new OpenPaymentMandate jti');
+      }
       if (constraints?.['payment.reference']?.conditional_transaction_id !== s.cartHash) {
         return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'payment_mandate_jws cart_hash mismatch');
       }
@@ -1150,9 +1436,16 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       }
       const paymentId = `pay_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
       const nowSec = Math.floor(Date.now() / 1000);
-      if (typeof constraints?.['payment.budget']?.max === 'number') {
-        s.budgetCents = constraints['payment.budget'].max;
+      const approvedBudget = typeof constraints?.['payment.budget']?.max === 'number' ? constraints['payment.budget'].max : s.budgetCents;
+      if (isReauth && approvedBudget < s.accruedCents) {
+        return refuse(RefusalCode.INVALID_REQUEST, `replacement mandate budget (${approvedBudget}) is below accrued charges (${s.accruedCents})`);
       }
+      s.budgetCents = approvedBudget;
+      if (isReauth && s.pendingReauthorization) {
+        s.variableLineQuotes = new Map(s.pendingReauthorization.pendingLineQuotes);
+        s.predictedBudgetCents = s.pendingReauthorization.predictedBudgetCents;
+      }
+      s.heldCents = Math.min(approvedBudget, Math.max(s.accruedCents, s.predictedBudgetCents));
       const paymentReceiptJws = await new SignJWT({
         vct: 'ap2.payment_receipt.1',
         iss: issuer,
@@ -1161,6 +1454,7 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
         exp: nowSec + 300,
         payment_mandate_id: claims.jti,
         payment_id: paymentId,
+        amount: {value: s.heldCents, currency: s.currency},
         payment_status: {status: 'funds_escrowed'},
         payment_method_details: {cart_hash: s.cartHash, checkout_id: s.checkoutId, environment: 'sandbox'},
       })
@@ -1169,9 +1463,11 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       if (typeof claims.exp === 'number') s.mandateExpSec = claims.exp;
       s.status = CheckoutSessionStatus.AUTHORIZED;
       s.paymentMandateId = claims.jti;
+      if (isReauth) s.lastReauthorizedMandateId = claims.jti;
       s.paymentId = paymentId;
       s.paymentMandateJws = req.paymentMandateJws;
       s.paymentReceiptJws = paymentReceiptJws;
+      s.pendingReauthorization = undefined;
       const accepted = {checkoutId: s.checkoutId, paymentMandateId: claims.jti, paymentId, paymentReceiptJws};
       if (req.idempotencyKey) acceptedKeys.set(`${req.checkoutId}\n${req.idempotencyKey}`, accepted);
       return {outcome: {case: 'accepted', value: accepted}};
@@ -1181,6 +1477,10 @@ export async function createCustomProcessor(options: CustomProcessorOptions) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
       if (!s) return refuse(RefusalCode.NOT_FOUND, `unknown checkout "${req.checkoutId}"`);
+      if (s.status === CheckoutSessionStatus.AUTHORIZED && s.pendingReauthorization) {
+        s.pendingReauthorization = undefined;
+        return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId}}};
+      }
       if (s.status !== CheckoutSessionStatus.AWAITING_APPROVAL) {
         return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `checkout "${req.checkoutId}" does not await approval`);
       }

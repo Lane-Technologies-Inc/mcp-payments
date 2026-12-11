@@ -21,7 +21,7 @@ function prepared(item: ChargeItem) {
     iat: 1_795_000_000,
     checkout_id: item.checkoutId,
     payment_mandate_id: 'pm_1',
-    product_id: item.productId,
+    ...(item.lineItemId !== undefined ? {line_item_id: item.lineItemId} : {}),
     amount_cents: Number(item.amountCents),
     idempotency_key: item.idempotencyKey,
   });
@@ -59,8 +59,8 @@ async function batch(first: Round, second: Round) {
   });
   try {
     return await lane.as(CALLER).emitCharges([
-      {checkoutId: CHECKOUT, productId: 'p_1', amountCents: 100, idempotencyKey: 'k_r1'},
-      {checkoutId: CHECKOUT, productId: 'p_1', amountCents: 150, idempotencyKey: 'k_r2'},
+      {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_r1'},
+      {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 150, idempotencyKey: 'k_r2'},
     ]);
   } finally {
   }

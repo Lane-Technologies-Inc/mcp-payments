@@ -251,12 +251,15 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         'RecurringPrice or VariablePrice totals mismatch',
       );
       const rate: VariableUnitRate = {unit: 'gpu_minute', unit_price_cents: 20};
-      const rated = new VariablePrice({billing_terms: '$0.20 per GPU minute', quote_cents: 200, rate});
-      expectThat(rated.rate?.unit === 'gpu_minute' && rated.rate.unit_price_cents === 20, 'VariablePrice.rate mismatch');
+      const rated = new VariablePrice({billing_terms: '$0.20 per GPU minute', estimated_units: '10', rate});
+      expectThat(
+        rated.rate?.unit === 'gpu_minute' && rated.rate.unit_price_cents === 20 && rated.quotedCents === 200,
+        'VariablePrice.rate or estimated_units predicted budget mismatch',
+      );
       const smokeUsageInput: ChargeUsageInput = {quantity: '2.5', unit: 'gpu_minute'};
       const smokeUsage: ChargeUsage = {quantity: smokeUsageInput.quantity, unit: smokeUsageInput.unit};
       const smokeLineTotal: OrderLineTotal = {
-        product_id: 'gpu',
+        line_item_id: 'gpu',
         gross_cents: 50,
         discount_cents: 0,
         amount_cents: 50,

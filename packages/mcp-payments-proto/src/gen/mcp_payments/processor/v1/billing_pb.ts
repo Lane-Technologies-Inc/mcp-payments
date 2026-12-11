@@ -8,9 +8,9 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Actor, BuyerField, ChargeUsage, Refusal, SignedMandate, SigningRequired } from "../../common/v1/common_pb.js";
 import { file_mcp_payments_common_v1_common } from "../../common/v1/common_pb.js";
-import type { CartLineInput } from "./cart_pb.js";
+import type { LineItemInput } from "./cart_pb.js";
 import { file_mcp_payments_processor_v1_cart } from "./cart_pb.js";
-import type { ChargeReceipt, Checkout, PaymentRequired, SessionSubscription } from "./checkout_pb.js";
+import type { ChargeReceipt, Checkout, PaymentMethodOption, PaymentMethodRail, PaymentRequired, SessionSubscription } from "./checkout_pb.js";
 import { file_mcp_payments_processor_v1_checkout } from "./checkout_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -18,11 +18,11 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/processor/v1/billing.proto.
  */
 export const file_mcp_payments_processor_v1_billing: GenFile = /*@__PURE__*/
-  fileDesc("CidtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2JpbGxpbmcucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiywYKEUVtaXRDaGFyZ2VSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEiwKBWFjdG9yGAMgASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvchISCgpwcm9kdWN0X2lkGAQgASgJEhkKDGFtb3VudF9jZW50cxgFIAEoA0gBiAEBEhMKBnJlYXNvbhgGIAEoCUgCiAEBEhQKB2ZvbGxvd3MYByABKAlIA4gBARIbCg5jbGllbnRfc2lnbmluZxgIIAEoCEgEiAEBEj4KD3NpZ25lZF9tYW5kYXRlcxgJIAMoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuU2lnbmVkTWFuZGF0ZRIUCgdjYXJ0X2lkGAogASgJSAWIAQESEQoEdG9vbBgLIAEoCUgGiAEBEhYKCWFyZ3NfaGFzaBgMIAEoCUgHiAEBEhoKDWNvbnRyYWN0X2hhc2gYDSABKAlICIgBARIVCghyZXNvdXJjZRgOIAEoCUgJiAEBEjoKCHByb2R1Y3RzGA8gAygLMigubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0TGluZUlucHV0EkEKFXJlcXVpcmVkX2J1eWVyX2ZpZWxkcxgQIAMoDjIiLm1jcF9wYXltZW50cy5jb21tb24udjEuQnV5ZXJGaWVsZBIfChJyZW9wZW5fY2xvc2VkX2NhcnQYESABKAhICogBARIyCgV1c2FnZRgSIAEoCzIjLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2hhcmdlVXNhZ2USGwoOZGlzY291bnRfY2VudHMYEyABKANIC4gBAUISChBfaWRlbXBvdGVuY3lfa2V5Qg8KDV9hbW91bnRfY2VudHNCCQoHX3JlYXNvbkIKCghfZm9sbG93c0IRCg9fY2xpZW50X3NpZ25pbmdCCgoIX2NhcnRfaWRCBwoFX3Rvb2xCDAoKX2FyZ3NfaGFzaEIQCg5fY29udHJhY3RfaGFzaEILCglfcmVzb3VyY2VCFQoTX3Jlb3Blbl9jbG9zZWRfY2FydEIRCg9fZGlzY291bnRfY2VudHMiggIKFEF1dGhvcml6YXRpb25TdW1tYXJ5EhQKDGJ1ZGdldF9jZW50cxgBIAEoAxIWCg5yZWNvcmRlZF9jZW50cxgCIAEoAxIXCg9yZW1haW5pbmdfY2VudHMYAyABKAMSFgoOY2FwdHVyZWRfY2VudHMYBCABKAMSFwoKaGVsZF9jZW50cxgFIAEoA0gAiAEBEi4KCmV4cGlyZXNfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjMKD2hvbGRfZXhwaXJlc19hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCDQoLX2hlbGRfY2VudHMi5AEKDkNoYXJnZVJlY29yZGVkEhEKCWR1cGxpY2F0ZRgBIAEoCBJACg5jaGFyZ2VfcmVjZWlwdBgCIAEoCzIoLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlUmVjZWlwdBI1CghjaGVja291dBgDIAEoCzIjLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hlY2tvdXQSRgoNYXV0aG9yaXphdGlvbhgEIAEoCzIvLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQXV0aG9yaXphdGlvblN1bW1hcnki3AEKF1JlYXV0aG9yaXphdGlvblJlcXVpcmVkEhMKC2NoZWNrb3V0X2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCRIUCgxhcHByb3ZhbF91cmwYAyABKAkSNQoIY2hlY2tvdXQYBCABKAsyIy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0EkYKDWF1dGhvcml6YXRpb24YBSABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5IvcCChJFbWl0Q2hhcmdlUmVzcG9uc2USPQoIcmVjb3JkZWQYASABKAsyKS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoYXJnZVJlY29yZGVkSAASVgoYcmVhdXRob3JpemF0aW9uX3JlcXVpcmVkGAIgASgLMjIubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZWF1dGhvcml6YXRpb25SZXF1aXJlZEgAEjIKB3JlZnVzYWwYAyABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIABJDChBzaWduaW5nX3JlcXVpcmVkGAQgASgLMicubWNwX3BheW1lbnRzLmNvbW1vbi52MS5TaWduaW5nUmVxdWlyZWRIABJGChBwYXltZW50X3JlcXVpcmVkGAUgASgLMioubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5QYXltZW50UmVxdWlyZWRIAEIJCgdvdXRjb21lIuADCgpDaGFyZ2VJdGVtEhMKC2NoZWNrb3V0X2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCRIsCgVhY3RvchgDIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3ISEgoKcHJvZHVjdF9pZBgEIAEoCRIZCgxhbW91bnRfY2VudHMYBSABKANIAIgBARITCgZyZWFzb24YBiABKAlIAYgBARIUCgdmb2xsb3dzGAcgASgJSAKIAQESGwoOY2xpZW50X3NpZ25pbmcYCCABKAhIA4gBARI+Cg9zaWduZWRfbWFuZGF0ZXMYCSADKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlNpZ25lZE1hbmRhdGUSFAoHY2FydF9pZBgKIAEoCUgEiAEBEjIKBXVzYWdlGAsgASgLMiMubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DaGFyZ2VVc2FnZRIbCg5kaXNjb3VudF9jZW50cxgMIAEoA0gFiAEBQg8KDV9hbW91bnRfY2VudHNCCQoHX3JlYXNvbkIKCghfZm9sbG93c0IRCg9fY2xpZW50X3NpZ25pbmdCCgoIX2NhcnRfaWRCEQoPX2Rpc2NvdW50X2NlbnRzIkwKEkVtaXRDaGFyZ2VzUmVxdWVzdBI2CgdjaGFyZ2VzGAEgAygLMiUubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGFyZ2VJdGVtIqkCCgxDaGFyZ2VSZXN1bHQSPQoIcmVjb3JkZWQYASABKAsyKS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoYXJnZVJlY29yZGVkSAASVgoYcmVhdXRob3JpemF0aW9uX3JlcXVpcmVkGAIgASgLMjIubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZWF1dGhvcml6YXRpb25SZXF1aXJlZEgAEjIKB3JlZnVzYWwYAyABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIABJDChBzaWduaW5nX3JlcXVpcmVkGAQgASgLMicubWNwX3BheW1lbnRzLmNvbW1vbi52MS5TaWduaW5nUmVxdWlyZWRIAEIJCgdvdXRjb21lIkkKDUNoYXJnZVJlc3VsdHMSOAoHcmVzdWx0cxgBIAMoCzInLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlUmVzdWx0IpEBChNFbWl0Q2hhcmdlc1Jlc3BvbnNlEjsKB3Jlc3VsdHMYASABKAsyKC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoYXJnZVJlc3VsdHNIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSKiAQoXRW1pdFN1YnNjcmlwdGlvblJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESLAoFYWN0b3IYAyABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9yEhIKCnByb2R1Y3RfaWQYBCABKAlCEgoQX2lkZW1wb3RlbmN5X2tleSK3AQoUU3Vic2NyaXB0aW9uUmVjb3JkZWQSEQoJZHVwbGljYXRlGAEgASgIEkQKDHN1YnNjcmlwdGlvbhgCIAEoCzIuLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuU2Vzc2lvblN1YnNjcmlwdGlvbhJGCg1hdXRob3JpemF0aW9uGAMgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdXRob3JpemF0aW9uU3VtbWFyeSL2AQoYRW1pdFN1YnNjcmlwdGlvblJlc3BvbnNlEkMKCHJlY29yZGVkGAEgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TdWJzY3JpcHRpb25SZWNvcmRlZEgAElYKGHJlYXV0aG9yaXphdGlvbl9yZXF1aXJlZBgCIAEoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmVhdXRob3JpemF0aW9uUmVxdWlyZWRIABIyCgdyZWZ1c2FsGAMgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJyChlDYW5jZWxTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhIKCnByb2R1Y3RfaWQYAiABKAkSLAoFYWN0b3IYAyABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9yIkAKFVN1YnNjcmlwdGlvbkNhbmNlbGxlZBITCgtjaGVja291dF9pZBgBIAEoCRISCgpwcm9kdWN0X2lkGAIgASgJIqIBChpDYW5jZWxTdWJzY3JpcHRpb25SZXNwb25zZRJFCgljYW5jZWxsZWQYASABKAsyMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlN1YnNjcmlwdGlvbkNhbmNlbGxlZEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lYgZwcm90bzM", [file_google_protobuf_timestamp, file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_cart, file_mcp_payments_processor_v1_checkout]);
+  fileDesc("CidtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2JpbGxpbmcucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEi+wcKEUVtaXRDaGFyZ2VSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEiwKBWFjdG9yGAMgASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvchIZCgxsaW5lX2l0ZW1faWQYBCABKAlIAYgBARIZCgxhbW91bnRfY2VudHMYBSABKANIAogBARITCgZyZWFzb24YBiABKAlIA4gBARIUCgdmb2xsb3dzGAcgASgJSASIAQESGwoOY2xpZW50X3NpZ25pbmcYCCABKAhIBYgBARI+Cg9zaWduZWRfbWFuZGF0ZXMYCSADKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlNpZ25lZE1hbmRhdGUSFAoHY2FydF9pZBgKIAEoCUgGiAEBEhEKBHRvb2wYCyABKAlIB4gBARIWCglhcmdzX2hhc2gYDCABKAlICIgBARIaCg1jb250cmFjdF9oYXNoGA0gASgJSAmIAQESFQoIcmVzb3VyY2UYDiABKAlICogBARI8CgpsaW5lX2l0ZW1zGA8gAygLMigubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5MaW5lSXRlbUlucHV0EkEKFXJlcXVpcmVkX2J1eWVyX2ZpZWxkcxgQIAMoDjIiLm1jcF9wYXltZW50cy5jb21tb24udjEuQnV5ZXJGaWVsZBIfChJyZW9wZW5fY2xvc2VkX2NhcnQYESABKAhIC4gBARIyCgV1c2FnZRgSIAEoCzIjLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2hhcmdlVXNhZ2USGwoOZGlzY291bnRfY2VudHMYEyABKANIDIgBARIZCgxidWRnZXRfY2VudHMYFCABKANIDYgBARIjChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGBUgASgDSA6IAQESGAoLZGVzY3JpcHRpb24YFiABKAlID4gBAUISChBfaWRlbXBvdGVuY3lfa2V5Qg8KDV9saW5lX2l0ZW1faWRCDwoNX2Ftb3VudF9jZW50c0IJCgdfcmVhc29uQgoKCF9mb2xsb3dzQhEKD19jbGllbnRfc2lnbmluZ0IKCghfY2FydF9pZEIHCgVfdG9vbEIMCgpfYXJnc19oYXNoQhAKDl9jb250cmFjdF9oYXNoQgsKCV9yZXNvdXJjZUIVChNfcmVvcGVuX2Nsb3NlZF9jYXJ0QhEKD19kaXNjb3VudF9jZW50c0IPCg1fYnVkZ2V0X2NlbnRzQhkKF19wcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzQg4KDF9kZXNjcmlwdGlvbiLlAQoUQXV0aG9yaXphdGlvblN1bW1hcnkSFAoMYnVkZ2V0X2NlbnRzGAEgASgDEhYKDnJlY29yZGVkX2NlbnRzGAIgASgDEhcKD3JlbWFpbmluZ19jZW50cxgDIAEoAxIWCg5jYXB0dXJlZF9jZW50cxgEIAEoAxIjChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGAUgASgDSACIAQESLgoKZXhwaXJlc19hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCGQoXX3ByZWRpY3RlZF9idWRnZXRfY2VudHMi5AEKDkNoYXJnZVJlY29yZGVkEhEKCWR1cGxpY2F0ZRgBIAEoCBJACg5jaGFyZ2VfcmVjZWlwdBgCIAEoCzIoLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlUmVjZWlwdBI1CghjaGVja291dBgDIAEoCzIjLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hlY2tvdXQSRgoNYXV0aG9yaXphdGlvbhgEIAEoCzIvLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQXV0aG9yaXphdGlvblN1bW1hcnkihwQKF1JlYXV0aG9yaXphdGlvblJlcXVpcmVkEhMKC2NoZWNrb3V0X2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCRIUCgxhcHByb3ZhbF91cmwYAyABKAkSNQoIY2hlY2tvdXQYBCABKAsyIy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0EkYKDWF1dGhvcml6YXRpb24YBSABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5Eh8KEnJlYXV0aG9yaXphdGlvbl9pZBgGIAEoCUgAiAEBEiMKFnJlcXVlc3RlZF9idWRnZXRfY2VudHMYByABKANIAYgBARIjChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGAggASgDSAKIAQESEwoGcmVhc29uGAkgASgJSAOIAQESUQoZc3VwcG9ydGVkX3BheW1lbnRfbWV0aG9kcxgKIAMoCzIuLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUGF5bWVudE1ldGhvZE9wdGlvbkIVChNfcmVhdXRob3JpemF0aW9uX2lkQhkKF19yZXF1ZXN0ZWRfYnVkZ2V0X2NlbnRzQhkKF19wcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzQgkKB19yZWFzb24i9wIKEkVtaXRDaGFyZ2VSZXNwb25zZRI9CghyZWNvcmRlZBgBIAEoCzIpLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlUmVjb3JkZWRIABJWChhyZWF1dGhvcml6YXRpb25fcmVxdWlyZWQYAiABKAsyMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlYXV0aG9yaXphdGlvblJlcXVpcmVkSAASMgoHcmVmdXNhbBgDIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAEkMKEHNpZ25pbmdfcmVxdWlyZWQYBCABKAsyJy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlNpZ25pbmdSZXF1aXJlZEgAEkYKEHBheW1lbnRfcmVxdWlyZWQYBSABKAsyKi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRSZXF1aXJlZEgAQgkKB291dGNvbWUiiwEKF1ZhcmlhYmxlUHJpY2VBZGp1c3RtZW50EhQKDGxpbmVfaXRlbV9pZBgBIAEoCRIYCgtxdW90ZV9jZW50cxgCIAEoA0gAiAEBEhwKD2VzdGltYXRlZF91bml0cxgDIAEoCUgBiAEBQg4KDF9xdW90ZV9jZW50c0ISChBfZXN0aW1hdGVkX3VuaXRzIuQDChxVcGRhdGVDaGVja291dFByaWNpbmdSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEiwKBWFjdG9yGAIgASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvchIcCg9pZGVtcG90ZW5jeV9rZXkYAyABKAlIAIgBARJMChBsaW5lX2l0ZW1fcHJpY2VzGAQgAygLMjIubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5WYXJpYWJsZVByaWNlQWRqdXN0bWVudBIjChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGAUgASgDSAGIAQESGQoMYnVkZ2V0X2NlbnRzGAYgASgDSAKIAQESEwoGcmVhc29uGAcgASgJSAOIAQESGwoOZm9yY2VfYXBwcm92YWwYCCABKAhIBIgBARJFCg9wYXltZW50X21ldGhvZHMYCSADKA4yLC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRNZXRob2RSYWlsQhIKEF9pZGVtcG90ZW5jeV9rZXlCGQoXX3ByZWRpY3RlZF9idWRnZXRfY2VudHNCDwoNX2J1ZGdldF9jZW50c0IJCgdfcmVhc29uQhEKD19mb3JjZV9hcHByb3ZhbCKmAgoWQ2hlY2tvdXRQcmljaW5nVXBkYXRlZBITCgtjaGVja291dF9pZBgBIAEoCRIaChJwYXltZW50X21hbmRhdGVfaWQYAiABKAkSFwoKcGF5bWVudF9pZBgDIAEoCUgAiAEBEh4KFnByZWRpY3RlZF9idWRnZXRfY2VudHMYBCABKAMSFAoMcmVhdXRob3JpemVkGAUgASgIEjUKCGNoZWNrb3V0GAYgASgLMiMubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGVja291dBJGCg1hdXRob3JpemF0aW9uGAcgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdXRob3JpemF0aW9uU3VtbWFyeUINCgtfcGF5bWVudF9pZCL8AQodVXBkYXRlQ2hlY2tvdXRQcmljaW5nUmVzcG9uc2USRAoHdXBkYXRlZBgBIAEoCzIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hlY2tvdXRQcmljaW5nVXBkYXRlZEgAElYKGHJlYXV0aG9yaXphdGlvbl9yZXF1aXJlZBgCIAEoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmVhdXRob3JpemF0aW9uUmVxdWlyZWRIABIyCgdyZWZ1c2FsGAMgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSL4AwoKQ2hhcmdlSXRlbRITCgtjaGVja291dF9pZBgBIAEoCRIXCg9pZGVtcG90ZW5jeV9rZXkYAiABKAkSLAoFYWN0b3IYAyABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9yEhkKDGxpbmVfaXRlbV9pZBgEIAEoCUgAiAEBEhkKDGFtb3VudF9jZW50cxgFIAEoA0gBiAEBEhMKBnJlYXNvbhgGIAEoCUgCiAEBEhQKB2ZvbGxvd3MYByABKAlIA4gBARIbCg5jbGllbnRfc2lnbmluZxgIIAEoCEgEiAEBEj4KD3NpZ25lZF9tYW5kYXRlcxgJIAMoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuU2lnbmVkTWFuZGF0ZRIUCgdjYXJ0X2lkGAogASgJSAWIAQESMgoFdXNhZ2UYCyABKAsyIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNoYXJnZVVzYWdlEhsKDmRpc2NvdW50X2NlbnRzGAwgASgDSAaIAQFCDwoNX2xpbmVfaXRlbV9pZEIPCg1fYW1vdW50X2NlbnRzQgkKB19yZWFzb25CCgoIX2ZvbGxvd3NCEQoPX2NsaWVudF9zaWduaW5nQgoKCF9jYXJ0X2lkQhEKD19kaXNjb3VudF9jZW50cyJMChJFbWl0Q2hhcmdlc1JlcXVlc3QSNgoHY2hhcmdlcxgBIAMoCzIlLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlSXRlbSKpAgoMQ2hhcmdlUmVzdWx0Ej0KCHJlY29yZGVkGAEgASgLMikubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGFyZ2VSZWNvcmRlZEgAElYKGHJlYXV0aG9yaXphdGlvbl9yZXF1aXJlZBgCIAEoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmVhdXRob3JpemF0aW9uUmVxdWlyZWRIABIyCgdyZWZ1c2FsGAMgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSAASQwoQc2lnbmluZ19yZXF1aXJlZBgEIAEoCzInLm1jcF9wYXltZW50cy5jb21tb24udjEuU2lnbmluZ1JlcXVpcmVkSABCCQoHb3V0Y29tZSJJCg1DaGFyZ2VSZXN1bHRzEjgKB3Jlc3VsdHMYASADKAsyJy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoYXJnZVJlc3VsdCKRAQoTRW1pdENoYXJnZXNSZXNwb25zZRI7CgdyZXN1bHRzGAEgASgLMigubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGFyZ2VSZXN1bHRzSAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUipAEKF0VtaXRTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEiwKBWFjdG9yGAMgASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvchIUCgxsaW5lX2l0ZW1faWQYBCABKAlCEgoQX2lkZW1wb3RlbmN5X2tleSK3AQoUU3Vic2NyaXB0aW9uUmVjb3JkZWQSEQoJZHVwbGljYXRlGAEgASgIEkQKDHN1YnNjcmlwdGlvbhgCIAEoCzIuLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuU2Vzc2lvblN1YnNjcmlwdGlvbhJGCg1hdXRob3JpemF0aW9uGAMgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdXRob3JpemF0aW9uU3VtbWFyeSL2AQoYRW1pdFN1YnNjcmlwdGlvblJlc3BvbnNlEkMKCHJlY29yZGVkGAEgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TdWJzY3JpcHRpb25SZWNvcmRlZEgAElYKGHJlYXV0aG9yaXphdGlvbl9yZXF1aXJlZBgCIAEoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmVhdXRob3JpemF0aW9uUmVxdWlyZWRIABIyCgdyZWZ1c2FsGAMgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJ0ChlDYW5jZWxTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIsCgVhY3RvchgDIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3IiQgoVU3Vic2NyaXB0aW9uQ2FuY2VsbGVkEhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCSKiAQoaQ2FuY2VsU3Vic2NyaXB0aW9uUmVzcG9uc2USRQoJY2FuY2VsbGVkGAEgASgLMjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TdWJzY3JpcHRpb25DYW5jZWxsZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZWIGcHJvdG8z", [file_google_protobuf_timestamp, file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_cart, file_mcp_payments_processor_v1_checkout]);
 
 /**
- * Charge and subscription messages for `BillingService` and
- * `ProcessorBillingService`.
+ * Charge, subscription, and standalone reauthorization messages for
+ * `BillingService`, `CheckoutService`, and `ProcessorBillingService`.
  *
  * @generated from message mcp_payments.processor.v1.EmitChargeRequest
  */
@@ -46,15 +46,16 @@ export type EmitChargeRequest = Message<"mcp_payments.processor.v1.EmitChargeReq
   actor?: Actor | undefined;
 
   /**
-   * A line of the signed cart.
+   * A line item of the signed cart. Required when the checkout declares line
+   * items; optional on a budget-only checkout with no line items.
    *
-   * @generated from field: string product_id = 4;
+   * @generated from field: optional string line_item_id = 4;
    */
-  productId: string;
+  lineItemId?: string | undefined;
 
   /**
-   * The amount to bill, in integer cents. Required on a variable line; a fixed
-   * line bills its own amount.
+   * The amount to bill, in integer cents. Required on a variable line item or
+   * budget-only checkout; a fixed line item bills its own amount.
    *
    * @generated from field: optional int64 amount_cents = 5;
    */
@@ -140,11 +141,11 @@ export type EmitChargeRequest = Message<"mcp_payments.processor.v1.EmitChargeReq
   resource?: string | undefined;
 
   /**
-   * The lines of a cart that holds no lines of its own.
+   * The line items of a cart that holds no line items of its own.
    *
-   * @generated from field: repeated mcp_payments.processor.v1.CartLineInput products = 15;
+   * @generated from field: repeated mcp_payments.processor.v1.LineItemInput line_items = 15;
    */
-  products: CartLineInput[];
+  lineItems: LineItemInput[];
 
   /**
    * @generated from field: repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 16;
@@ -162,8 +163,8 @@ export type EmitChargeRequest = Message<"mcp_payments.processor.v1.EmitChargeReq
   reopenClosedCart?: boolean | undefined;
 
   /**
-   * Structured billed usage for this charge. Required when the target cart
-   * line is a `VariablePrice` declaring a structured `rate`.
+   * Structured billed usage for this charge. Required when the target line
+   * item is a `VariablePrice` declaring a structured `rate`.
    *
    * @generated from field: mcp_payments.common.v1.ChargeUsage usage = 18;
    */
@@ -171,12 +172,36 @@ export type EmitChargeRequest = Message<"mcp_payments.processor.v1.EmitChargeReq
 
   /**
    * Negative discount adjustment in integer cents (<= -1) applied from a
-   * `DiscountProduct` targeting this line. Computed automatically for fixed
-   * lines and for variable lines with a structured `rate`.
+   * discount line item targeting this line item. Computed automatically for
+   * fixed line items and for variable line items with a structured `rate`.
    *
    * @generated from field: optional int64 discount_cents = 19;
    */
   discountCents?: bigint | undefined;
+
+  /**
+   * Optional explicit budget ceiling in integer cents when opening a checkout
+   * via `cart_id`.
+   *
+   * @generated from field: optional int64 budget_cents = 20;
+   */
+  budgetCents?: bigint | undefined;
+
+  /**
+   * Optional initial predicted total in integer cents when opening a
+   * budget-only checkout via `cart_id`.
+   *
+   * @generated from field: optional int64 predicted_budget_cents = 21;
+   */
+  predictedBudgetCents?: bigint | undefined;
+
+  /**
+   * Optional plain-language description when opening a budget-only checkout via
+   * `cart_id`.
+   *
+   * @generated from field: optional string description = 22;
+   */
+  description?: string | undefined;
 };
 
 /**
@@ -188,24 +213,21 @@ export const EmitChargeRequestSchema: GenMessage<EmitChargeRequest> = /*@__PURE_
 
 /**
  * The admission state of the authorization window of a checkout: the live
- * payment mandate, the billing events recorded under it and what the card
- * work did with them, at the time of the answer. Admission is synchronous: the
- * processor records a billing event or refuses it in the call. Card work is
- * asynchronous: the processor holds and captures on its own clock, so
- * `captured_cents` and `held_cents` can grow after the answer. Every amount is
- * in integer cents and none is negative. While the window is live:
- * `recorded_cents` = `captured_cents` + the recorded amount not yet captured;
- * `remaining_cents` = `budget_cents` - `recorded_cents`, and 0 when the
- * recorded amount reaches the budget; the recorded amount not yet captured is
- * at most `held_cents`. A refused or a reauthorized billing event changes no
- * amount. A repeat of an idempotency key answers the state at the time of the
- * repeat, not the state at the first call.
+ * payment mandate, the billing events recorded under it, settled captures, and
+ * the current predicted total at the time of the answer. Admission is
+ * synchronous: the processor records a billing event or refuses it in the call.
+ * Settlement is asynchronous, so `captured_cents` can grow after the answer.
+ * Every amount is in integer cents and none is negative. While the window is
+ * live: `remaining_cents` = `max(0, budget_cents - recorded_cents)`. A refused
+ * or reauthorization-requiring call changes no amount. A repeat of an
+ * idempotency key answers the state at the time of the repeat, not the state at
+ * the first call.
  *
  * @generated from message mcp_payments.processor.v1.AuthorizationSummary
  */
 export type AuthorizationSummary = Message<"mcp_payments.processor.v1.AuthorizationSummary"> & {
   /**
-   * The budget of the live payment mandate.
+   * The budget ceiling of the live payment mandate.
    *
    * @generated from field: int64 budget_cents = 1;
    */
@@ -227,19 +249,19 @@ export type AuthorizationSummary = Message<"mcp_payments.processor.v1.Authorizat
   remainingCents: bigint;
 
   /**
-   * What the processor captured on the card so far.
+   * What the processor captured on the payment method so far.
    *
    * @generated from field: int64 captured_cents = 4;
    */
   capturedCents: bigint;
 
   /**
-   * What the processor holds on the card and has not captured. Absent when
-   * the processor does not track holds.
+   * The current predicted total of the checkout in integer cents (derived from
+   * line items and any variable price adjustments, or the budget-only estimate).
    *
-   * @generated from field: optional int64 held_cents = 5;
+   * @generated from field: optional int64 predicted_budget_cents = 5;
    */
-  heldCents?: bigint | undefined;
+  predictedBudgetCents?: bigint | undefined;
 
   /**
    * The expiry of the live payment mandate. Always present. A billing event
@@ -248,14 +270,6 @@ export type AuthorizationSummary = Message<"mcp_payments.processor.v1.Authorizat
    * @generated from field: google.protobuf.Timestamp expires_at = 6;
    */
   expiresAt?: Timestamp | undefined;
-
-  /**
-   * The expiry of the current hold. Absent when the processor does not track
-   * holds or holds nothing.
-   *
-   * @generated from field: google.protobuf.Timestamp hold_expires_at = 7;
-   */
-  holdExpiresAt?: Timestamp | undefined;
 };
 
 /**
@@ -307,8 +321,9 @@ export const ChargeRecordedSchema: GenMessage<ChargeRecorded> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_billing, 2);
 
 /**
- * The amount is over the approved budget: the buyer approves a new budget,
- * then the merchant retries.
+ * Buyer reauthorization is required (either because a charge exceeded the live
+ * budget/expiry, or because a pricing update raised the predicted total or
+ * budget ceiling beyond the live mandate or requested fresh buyer approval).
  *
  * @generated from message mcp_payments.processor.v1.ReauthorizationRequired
  */
@@ -320,7 +335,7 @@ export type ReauthorizationRequired = Message<"mcp_payments.processor.v1.Reautho
 
   /**
    * The key of this call. Retry with it after the buyer approves, and the
-   * charge records once.
+   * operation records once.
    *
    * @generated from field: string idempotency_key = 2;
    */
@@ -337,13 +352,49 @@ export type ReauthorizationRequired = Message<"mcp_payments.processor.v1.Reautho
   checkout?: Checkout | undefined;
 
   /**
-   * The admission state of the window that refused the charge: it records
-   * nothing, so no amount changed. Absent when the processor does not report
-   * it.
+   * The admission state of the window before reauthorization: nothing changed.
+   * Absent when the processor does not report it.
    *
    * @generated from field: mcp_payments.processor.v1.AuthorizationSummary authorization = 5;
    */
   authorization?: AuthorizationSummary | undefined;
+
+  /**
+   * Identifier of the pending reauthorization on the processor, when present.
+   *
+   * @generated from field: optional string reauthorization_id = 6;
+   */
+  reauthorizationId?: string | undefined;
+
+  /**
+   * Requested total budget ceiling in integer cents, when known.
+   *
+   * @generated from field: optional int64 requested_budget_cents = 7;
+   */
+  requestedBudgetCents?: bigint | undefined;
+
+  /**
+   * Updated predicted total in integer cents that triggered reauthorization,
+   * when known.
+   *
+   * @generated from field: optional int64 predicted_budget_cents = 8;
+   */
+  predictedBudgetCents?: bigint | undefined;
+
+  /**
+   * Plain-language reason for the reauthorization request, when present.
+   *
+   * @generated from field: optional string reason = 9;
+   */
+  reason?: string | undefined;
+
+  /**
+   * Approval rails (wallet MCP tool and/or hosted card URL) that an agent can
+   * invoke directly to complete the reauthorization handshake.
+   *
+   * @generated from field: repeated mcp_payments.processor.v1.PaymentMethodOption supported_payment_methods = 10;
+   */
+  supportedPaymentMethods: PaymentMethodOption[];
 };
 
 /**
@@ -404,6 +455,218 @@ export const EmitChargeResponseSchema: GenMessage<EmitChargeResponse> = /*@__PUR
   messageDesc(file_mcp_payments_processor_v1_billing, 4);
 
 /**
+ * A merchant submission or adjustment to the estimated price of one variable
+ * line item on an authorized checkout, without emitting a billing event.
+ *
+ * @generated from message mcp_payments.processor.v1.VariablePriceAdjustment
+ */
+export type VariablePriceAdjustment = Message<"mcp_payments.processor.v1.VariablePriceAdjustment"> & {
+  /**
+   * The `id` of a `VariablePrice` line item in the signed cart mandate.
+   *
+   * @generated from field: string line_item_id = 1;
+   */
+  lineItemId: string;
+
+  /**
+   * Updated price estimate for this variable line item in integer cents
+   * (`>= 0`). When `estimated_units` is also present on a rated line item,
+   * `quote_cents` must match `round(estimated_units * unit_price_cents / per_units)`.
+   *
+   * @generated from field: optional int64 quote_cents = 2;
+   */
+  quoteCents?: bigint | undefined;
+
+  /**
+   * Updated estimated unit quantity (positive decimal string, e.g. "40" or
+   * "2.5") for a variable line item that declares a structured `UnitRate`.
+   *
+   * @generated from field: optional string estimated_units = 3;
+   */
+  estimatedUnits?: string | undefined;
+};
+
+/**
+ * Describes the message mcp_payments.processor.v1.VariablePriceAdjustment.
+ * Use `create(VariablePriceAdjustmentSchema)` to create a new message.
+ */
+export const VariablePriceAdjustmentSchema: GenMessage<VariablePriceAdjustment> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_billing, 5);
+
+/**
+ * Submit or adjust variable line item prices (or a budget-only checkout's
+ * predicted total or budget ceiling) on an authorized checkout without emitting
+ * a billing event. The processor refreshes its internal authorization silently
+ * when covered by the live payment mandate, or returns
+ * `reauthorization_required` when buyer approval is needed.
+ *
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutPricingRequest
+ */
+export type UpdateCheckoutPricingRequest = Message<"mcp_payments.processor.v1.UpdateCheckoutPricingRequest"> & {
+  /**
+   * @generated from field: string checkout_id = 1;
+   */
+  checkoutId: string;
+
+  /**
+   * @generated from field: mcp_payments.common.v1.Actor actor = 2;
+   */
+  actor?: Actor | undefined;
+
+  /**
+   * Optional idempotency key for deduplicating pricing updates.
+   *
+   * @generated from field: optional string idempotency_key = 3;
+   */
+  idempotencyKey?: string | undefined;
+
+  /**
+   * Variable line item price or usage estimate adjustments. Each entry must
+   * name a `VariablePrice` line item of the signed cart mandate.
+   *
+   * @generated from field: repeated mcp_payments.processor.v1.VariablePriceAdjustment line_item_prices = 4;
+   */
+  lineItemPrices: VariablePriceAdjustment[];
+
+  /**
+   * Updated expected total in integer cents (`>= 0`) for a budget-only
+   * checkout with no line items. Refused when the checkout declares line items.
+   *
+   * @generated from field: optional int64 predicted_budget_cents = 5;
+   */
+  predictedBudgetCents?: bigint | undefined;
+
+  /**
+   * Optional new total budget ceiling in integer cents (`>= 1`). When omitted,
+   * keeps the current mandate budget unless the updated predicted total exceeds
+   * it.
+   *
+   * @generated from field: optional int64 budget_cents = 6;
+   */
+  budgetCents?: bigint | undefined;
+
+  /**
+   * Plain-language reason displayed by the wallet when buyer reauthorization is
+   * required (e.g. "Raise auction bid on Lot #42").
+   *
+   * @generated from field: optional string reason = 7;
+   */
+  reason?: string | undefined;
+
+  /**
+   * When true, require explicit buyer re-approval through the wallet or hosted
+   * card handshake even if the live mandate already covers the updated pricing.
+   *
+   * @generated from field: optional bool force_approval = 8;
+   */
+  forceApproval?: boolean | undefined;
+
+  /**
+   * Optional approval rails to offer if buyer approval is required.
+   *
+   * @generated from field: repeated mcp_payments.processor.v1.PaymentMethodRail payment_methods = 9;
+   */
+  paymentMethods: PaymentMethodRail[];
+};
+
+/**
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutPricingRequest.
+ * Use `create(UpdateCheckoutPricingRequestSchema)` to create a new message.
+ */
+export const UpdateCheckoutPricingRequestSchema: GenMessage<UpdateCheckoutPricingRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_billing, 6);
+
+/**
+ * The checkout pricing update succeeded under the live or replacement payment
+ * mandate.
+ *
+ * @generated from message mcp_payments.processor.v1.CheckoutPricingUpdated
+ */
+export type CheckoutPricingUpdated = Message<"mcp_payments.processor.v1.CheckoutPricingUpdated"> & {
+  /**
+   * @generated from field: string checkout_id = 1;
+   */
+  checkoutId: string;
+
+  /**
+   * @generated from field: string payment_mandate_id = 2;
+   */
+  paymentMandateId: string;
+
+  /**
+   * @generated from field: optional string payment_id = 3;
+   */
+  paymentId?: string | undefined;
+
+  /**
+   * The updated predicted total of the checkout in integer cents.
+   *
+   * @generated from field: int64 predicted_budget_cents = 4;
+   */
+  predictedBudgetCents: bigint;
+
+  /**
+   * True when a replacement buyer payment mandate completed for this update;
+   * false when the existing live payment mandate covered it.
+   *
+   * @generated from field: bool reauthorized = 5;
+   */
+  reauthorized: boolean;
+
+  /**
+   * @generated from field: mcp_payments.processor.v1.Checkout checkout = 6;
+   */
+  checkout?: Checkout | undefined;
+
+  /**
+   * @generated from field: mcp_payments.processor.v1.AuthorizationSummary authorization = 7;
+   */
+  authorization?: AuthorizationSummary | undefined;
+};
+
+/**
+ * Describes the message mcp_payments.processor.v1.CheckoutPricingUpdated.
+ * Use `create(CheckoutPricingUpdatedSchema)` to create a new message.
+ */
+export const CheckoutPricingUpdatedSchema: GenMessage<CheckoutPricingUpdated> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_billing, 7);
+
+/**
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutPricingResponse
+ */
+export type UpdateCheckoutPricingResponse = Message<"mcp_payments.processor.v1.UpdateCheckoutPricingResponse"> & {
+  /**
+   * @generated from oneof mcp_payments.processor.v1.UpdateCheckoutPricingResponse.outcome
+   */
+  outcome: {
+    /**
+     * @generated from field: mcp_payments.processor.v1.CheckoutPricingUpdated updated = 1;
+     */
+    value: CheckoutPricingUpdated;
+    case: "updated";
+  } | {
+    /**
+     * @generated from field: mcp_payments.processor.v1.ReauthorizationRequired reauthorization_required = 2;
+     */
+    value: ReauthorizationRequired;
+    case: "reauthorizationRequired";
+  } | {
+    /**
+     * @generated from field: mcp_payments.common.v1.Refusal refusal = 3;
+     */
+    value: Refusal;
+    case: "refusal";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutPricingResponse.
+ * Use `create(UpdateCheckoutPricingResponseSchema)` to create a new message.
+ */
+export const UpdateCheckoutPricingResponseSchema: GenMessage<UpdateCheckoutPricingResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_billing, 8);
+
+/**
  * One charge of an `EmitCharges` batch: the fields of one `EmitCharge`.
  *
  * @generated from message mcp_payments.processor.v1.ChargeItem
@@ -428,9 +691,11 @@ export type ChargeItem = Message<"mcp_payments.processor.v1.ChargeItem"> & {
   actor?: Actor | undefined;
 
   /**
-   * @generated from field: string product_id = 4;
+   * Target line item id; optional on budget-only checkouts with no line items.
+   *
+   * @generated from field: optional string line_item_id = 4;
    */
-  productId: string;
+  lineItemId?: string | undefined;
 
   /**
    * @generated from field: optional int64 amount_cents = 5;
@@ -469,8 +734,8 @@ export type ChargeItem = Message<"mcp_payments.processor.v1.ChargeItem"> & {
   cartId?: string | undefined;
 
   /**
-   * Structured billed usage for this charge. Required when the target cart
-   * line is a `VariablePrice` declaring a structured `rate`.
+   * Structured billed usage for this charge. Required when the target line
+   * item is a `VariablePrice` declaring a structured `rate`.
    *
    * @generated from field: mcp_payments.common.v1.ChargeUsage usage = 11;
    */
@@ -478,7 +743,7 @@ export type ChargeItem = Message<"mcp_payments.processor.v1.ChargeItem"> & {
 
   /**
    * Negative discount adjustment in integer cents (<= -1) applied from a
-   * `DiscountProduct` targeting this line.
+   * discount line item targeting this line item.
    *
    * @generated from field: optional int64 discount_cents = 12;
    */
@@ -490,7 +755,7 @@ export type ChargeItem = Message<"mcp_payments.processor.v1.ChargeItem"> & {
  * Use `create(ChargeItemSchema)` to create a new message.
  */
 export const ChargeItemSchema: GenMessage<ChargeItem> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 5);
+  messageDesc(file_mcp_payments_processor_v1_billing, 9);
 
 /**
  * @generated from message mcp_payments.processor.v1.EmitChargesRequest
@@ -509,7 +774,7 @@ export type EmitChargesRequest = Message<"mcp_payments.processor.v1.EmitChargesR
  * Use `create(EmitChargesRequestSchema)` to create a new message.
  */
 export const EmitChargesRequestSchema: GenMessage<EmitChargesRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 6);
+  messageDesc(file_mcp_payments_processor_v1_billing, 10);
 
 /**
  * @generated from message mcp_payments.processor.v1.ChargeResult
@@ -552,7 +817,7 @@ export type ChargeResult = Message<"mcp_payments.processor.v1.ChargeResult"> & {
  * Use `create(ChargeResultSchema)` to create a new message.
  */
 export const ChargeResultSchema: GenMessage<ChargeResult> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 7);
+  messageDesc(file_mcp_payments_processor_v1_billing, 11);
 
 /**
  * @generated from message mcp_payments.processor.v1.ChargeResults
@@ -571,7 +836,7 @@ export type ChargeResults = Message<"mcp_payments.processor.v1.ChargeResults"> &
  * Use `create(ChargeResultsSchema)` to create a new message.
  */
 export const ChargeResultsSchema: GenMessage<ChargeResults> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 8);
+  messageDesc(file_mcp_payments_processor_v1_billing, 12);
 
 /**
  * @generated from message mcp_payments.processor.v1.EmitChargesResponse
@@ -603,7 +868,7 @@ export type EmitChargesResponse = Message<"mcp_payments.processor.v1.EmitCharges
  * Use `create(EmitChargesResponseSchema)` to create a new message.
  */
 export const EmitChargesResponseSchema: GenMessage<EmitChargesResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 9);
+  messageDesc(file_mcp_payments_processor_v1_billing, 13);
 
 /**
  * @generated from message mcp_payments.processor.v1.EmitSubscriptionRequest
@@ -625,11 +890,11 @@ export type EmitSubscriptionRequest = Message<"mcp_payments.processor.v1.EmitSub
   actor?: Actor | undefined;
 
   /**
-   * A recurring line of the signed cart.
+   * A recurring line item of the signed cart.
    *
-   * @generated from field: string product_id = 4;
+   * @generated from field: string line_item_id = 4;
    */
-  productId: string;
+  lineItemId: string;
 };
 
 /**
@@ -637,7 +902,7 @@ export type EmitSubscriptionRequest = Message<"mcp_payments.processor.v1.EmitSub
  * Use `create(EmitSubscriptionRequestSchema)` to create a new message.
  */
 export const EmitSubscriptionRequestSchema: GenMessage<EmitSubscriptionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 10);
+  messageDesc(file_mcp_payments_processor_v1_billing, 14);
 
 /**
  * The processor started the subscription and billed its first period.
@@ -672,7 +937,7 @@ export type SubscriptionRecorded = Message<"mcp_payments.processor.v1.Subscripti
  * Use `create(SubscriptionRecordedSchema)` to create a new message.
  */
 export const SubscriptionRecordedSchema: GenMessage<SubscriptionRecorded> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 11);
+  messageDesc(file_mcp_payments_processor_v1_billing, 15);
 
 /**
  * @generated from message mcp_payments.processor.v1.EmitSubscriptionResponse
@@ -709,7 +974,7 @@ export type EmitSubscriptionResponse = Message<"mcp_payments.processor.v1.EmitSu
  * Use `create(EmitSubscriptionResponseSchema)` to create a new message.
  */
 export const EmitSubscriptionResponseSchema: GenMessage<EmitSubscriptionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 12);
+  messageDesc(file_mcp_payments_processor_v1_billing, 16);
 
 /**
  * @generated from message mcp_payments.processor.v1.CancelSubscriptionRequest
@@ -721,9 +986,9 @@ export type CancelSubscriptionRequest = Message<"mcp_payments.processor.v1.Cance
   checkoutId: string;
 
   /**
-   * @generated from field: string product_id = 2;
+   * @generated from field: string line_item_id = 2;
    */
-  productId: string;
+  lineItemId: string;
 
   /**
    * @generated from field: mcp_payments.common.v1.Actor actor = 3;
@@ -736,7 +1001,7 @@ export type CancelSubscriptionRequest = Message<"mcp_payments.processor.v1.Cance
  * Use `create(CancelSubscriptionRequestSchema)` to create a new message.
  */
 export const CancelSubscriptionRequestSchema: GenMessage<CancelSubscriptionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 13);
+  messageDesc(file_mcp_payments_processor_v1_billing, 17);
 
 /**
  * @generated from message mcp_payments.processor.v1.SubscriptionCancelled
@@ -748,9 +1013,9 @@ export type SubscriptionCancelled = Message<"mcp_payments.processor.v1.Subscript
   checkoutId: string;
 
   /**
-   * @generated from field: string product_id = 2;
+   * @generated from field: string line_item_id = 2;
    */
-  productId: string;
+  lineItemId: string;
 };
 
 /**
@@ -758,7 +1023,7 @@ export type SubscriptionCancelled = Message<"mcp_payments.processor.v1.Subscript
  * Use `create(SubscriptionCancelledSchema)` to create a new message.
  */
 export const SubscriptionCancelledSchema: GenMessage<SubscriptionCancelled> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 14);
+  messageDesc(file_mcp_payments_processor_v1_billing, 18);
 
 /**
  * @generated from message mcp_payments.processor.v1.CancelSubscriptionResponse
@@ -787,5 +1052,5 @@ export type CancelSubscriptionResponse = Message<"mcp_payments.processor.v1.Canc
  * Use `create(CancelSubscriptionResponseSchema)` to create a new message.
  */
 export const CancelSubscriptionResponseSchema: GenMessage<CancelSubscriptionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_billing, 15);
+  messageDesc(file_mcp_payments_processor_v1_billing, 19);
 
