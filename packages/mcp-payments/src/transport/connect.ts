@@ -148,11 +148,16 @@ export function retrySafe(method: DescMethod, message: unknown): boolean {
 }
 
 const providerHeaders =
-  (provider: Provider): Interceptor =>
+  (provider: Provider, extraHeaders?: Readonly<Record<string, string>>): Interceptor =>
   (next) =>
   (req) => {
     req.header.set('user-agent', LANE_USER_AGENT);
     req.header.set(provider.apiVersionHeader, provider.apiVersion);
+    if (extraHeaders) {
+      for (const [name, value] of Object.entries(extraHeaders)) {
+        req.header.set(name, value);
+      }
+    }
     return next(req);
   };
 
@@ -198,7 +203,11 @@ const retrying =
  * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when `options.auth`
  * is missing, invalid, or incompatible with `provider.authScheme`.
  */
-export function channelFor(provider: Provider, options: ChannelOptions = {}): Transport {
+export function channelFor(
+  provider: Provider,
+  options: ChannelOptions = {},
+  extraHeaders?: Readonly<Record<string, string>>,
+): Transport {
   checkProvider(provider, 'provider', Role.PROCESSOR);
   const authenticate = buildAuthInterceptor(provider, options.auth, {
     ...(options.fetchImpl ? {fetchImpl: options.fetchImpl} : {}),
@@ -208,7 +217,11 @@ export function channelFor(provider: Provider, options: ChannelOptions = {}): Tr
     baseUrl: new URL(provider.baseUrl).href,
     useBinaryFormat: true,
     ...(options.fetchImpl ? {fetch: options.fetchImpl} : {}),
-    interceptors: [providerHeaders(provider), authenticate, retrying(options.attemptTimeoutMs ?? RPC_ATTEMPT_TIMEOUT_MS, options.backoff ?? BACKOFF)],
+    interceptors: [
+      providerHeaders(provider, extraHeaders),
+      authenticate,
+      retrying(options.attemptTimeoutMs ?? RPC_ATTEMPT_TIMEOUT_MS, options.backoff ?? BACKOFF),
+    ],
   });
 }
 

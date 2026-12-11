@@ -1,18 +1,41 @@
 # `mcp-use` Starter (`@getonlane/mcp-payments`)
 
-Bootstrap an `mcp-use` 2.x server that charges for one tool with `@getonlane/mcp-payments`
-(`lane.fromContext(ctx).requirePayment(...)` + `lane.registerTools(tools)`). Lane signs, stores and settles
-with your API key, so the server needs no keys of its own. Each payment call is one HTTP call to Lane; the
-server holds no store.
+Bootstrap an `mcp-use` 2.x server that charges for a tool with `@getonlane/mcp-payments`
+(`lane.fromContext(ctx).requirePayment(...)` + `lane.registerTools(tools)`). Lane signs, stores, and settles
+with your API key, so the server needs no keys or database of its own.
+
+## Required setup (do this first)
+
+1. **Create an org and API key** at `https://console.getonlane.com/onboarding?products=acceptance`.
+   Save the sandbox key (`lane_org_sk_test_...`) as `LANE_API_KEY`. Your API key authenticates your org — no
+   server domain claiming is required.
+2. **Turn on sandbox payments.** In the Console under **Payouts**, press **Turn on sandbox payments** and confirm
+   the sandbox merchant is approved. (For live payments, also complete **Turn on payments**, connect a payout bank,
+   sign the PCI DSS SAQ A attestation, and use a live key `lane_org_sk_live_...`.)
+3. **Implement caller authentication in `src/caller.ts`.** Implement `callerFromVerifiedToken` before you test
+   paid calls or deploy: until then, every request with a bearer token fails closed. Verify the token with your
+   authorization server and return `{sub, clientId}` from its verified claims. `sub` is the user (Lane isolates
+   carts and checkouts per `sub`), and `clientId` is the agent's OAuth client id. Never pass the bearer token as
+   either value.
+
+## Run the server
+
+For local sandbox development, `RESOURCE` defaults to `http://localhost:3000/mcp`:
 
 ```bash
-LANE_API_KEY=sk_test_... pnpm dev
+LANE_API_KEY=lane_org_sk_test_... pnpm dev
 ```
 
-Implement `callerFromVerifiedToken` in `src/caller.ts` before you deploy: until then, every request with a
-bearer token fails. Verify the token with your authorization server and answer `{sub, clientId}` from its
-claims. `sub` is the user, and Lane gives each `sub` its own carts and checkouts. `clientId` is the OAuth client
-id of the agent; it is not a secret, and the library sends it to Lane. Never use the token as either value.
+When deploying (or running multiple MCP servers against Lane with one company API key), set `RESOURCE` to your public
+HTTPS MCP endpoint URL and optionally set `LANE_CLIENT_ID` (generated when you register the server in the Lane Console;
+`lane: {clientId}` is optional and Lane-specific — single-server setups and non-Lane processors do not need it):
 
-Set `RESOURCE` to the public URL of your MCP endpoint. The agent sends the same `cart_id` on the first call and
-on the paid retry after the buyer approves.
+```bash
+LANE_API_KEY=lane_org_sk_live_... \
+LANE_CLIENT_ID=mcpc_... \
+RESOURCE=https://mcp.example.com/mcp \
+pnpm dev
+```
+
+The agent sends the same `cart_id` on the initial tool call and on the paid retry after the buyer approves the
+checkout link.

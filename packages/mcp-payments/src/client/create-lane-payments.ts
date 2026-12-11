@@ -12,6 +12,7 @@ import type {McpToolResult} from '../lib/common.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
 import {hookSigner, keySigner, managedSigner} from '../signer/signers.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
+import {laneIntegrationHeaders} from '../transport/lane.js';
 import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../transport/providers.js';
 import {answered, bindActor, ToolContracts, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
@@ -208,12 +209,13 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
-  const {auth, merchant, merchantId, signingJwksUri, resource, signingKeys, signer, resolveCaller, fetchImpl, paymentMethods, savePaymentMethod, webhooks} =
+  const {auth, merchant, merchantId, lane, signingJwksUri, resource, signingKeys, signer, resolveCaller, fetchImpl, paymentMethods, savePaymentMethod, webhooks} =
     config;
   const provider = config.provider ?? LANE_PROCESSOR;
-  const transport = channelFor(provider, {auth, fetchImpl});
-  const wallets = walletsOf(config.wallets ?? [LANE_WALLET]);
   const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource});
+  const extraHeaders = laneIntegrationHeaders(provider, merchantConfig.resource, lane);
+  const transport = channelFor(provider, {auth, fetchImpl}, extraHeaders);
+  const wallets = walletsOf(config.wallets ?? [LANE_WALLET]);
   if (merchantConfig.signingJwksUri && !signingKeys) {
     throw new TypeError('createLanePayments takes `signingJwksUri` only with `signingKeys`: it names where the merchant serves those keys');
   }

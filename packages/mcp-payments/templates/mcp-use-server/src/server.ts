@@ -3,13 +3,14 @@ import {MCPServer} from 'mcp-use';
 import {computeProofHash, createLanePayments, FixedPrice} from '@getonlane/mcp-payments';
 import {z} from 'zod';
 import {authenticateRequest} from './caller.js';
+import {readTemplateConfig} from './config.js';
 
-const PORT = Number(process.env.PORT ?? 3000);
-const RESOURCE = new URL(process.env.RESOURCE ?? `http://localhost:${PORT}/mcp`);
+const {port: PORT, apiKey: LANE_API_KEY, clientId: LANE_CLIENT_ID, resource: RESOURCE} = readTemplateConfig();
 
 const lane = createLanePayments({
-  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
+  auth: {type: 'bearer_api_key', apiKey: LANE_API_KEY},
   resource: RESOURCE,
+  ...(LANE_CLIENT_ID ? {lane: {clientId: LANE_CLIENT_ID}} : {}),
   resolveCaller: (ctx: unknown) => {
     const raw = (ctx as {req?: {raw?: Request}} | undefined)?.req?.raw;
     return raw ? authenticateRequest(raw) : null;

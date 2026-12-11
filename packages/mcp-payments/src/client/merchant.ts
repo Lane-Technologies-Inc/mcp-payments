@@ -9,6 +9,7 @@ import {assertLaneUrl} from '../lib/common.js';
 import type {LaneCryptoKey, LaneKeyPair} from '../lib/crypto.js';
 import type {SignerConfig} from '../signer/signers.js';
 import type {ServiceAuthConfig} from '../transport/auth.js';
+import type {LaneIntegrationConfig} from '../transport/lane.js';
 import type {Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
@@ -39,6 +40,12 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   merchant?: MerchantConfig | MerchantConfigInput;
   /** The Lane merchant id (`mch_...`), merged into `merchant`. With Lane's signer, it names the key set Lane publishes for the merchant. */
   merchantId?: string;
+  /**
+   * Optional Lane-specific integration settings (such as a server `clientId` from the Lane Console to isolate
+   * catalogs, carts, and checkouts across multiple MCP servers sharing one company API key). Not required for the
+   * library to function with Lane or with any other payment processor, merchant host, or wallet.
+   */
+  lane?: LaneIntegrationConfig;
   /**
    * The public URL where the merchant serves `exportPublicJwks(signingKeys)`, merged into `merchant`. Only with
    * `signingKeys`; with any other signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on
