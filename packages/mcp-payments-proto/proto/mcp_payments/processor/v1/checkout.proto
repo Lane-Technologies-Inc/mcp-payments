@@ -137,6 +137,15 @@ message CheckoutSession {
   // The payment receipt that the processor signed, a compact JWS.
   optional string payment_receipt_jws = 10;
   repeated SessionSubscription subscriptions = 11;
+  // The last card decline while the checkout awaits approval. An approval
+  // clears it.
+  LastDecline last_decline = 12;
+}
+
+// A card decline: the processor code and the message for the buyer.
+message LastDecline {
+  string code = 1;
+  string message = 2;
 }
 
 message WalletArguments {
