@@ -3,6 +3,7 @@ syntax = "proto3";
 package mcp_payments.processor.v1;
 
 import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
 import "mcp_payments/common/v1/common.proto";
 import "mcp_payments/processor/v1/billing.proto";
 import "mcp_payments/processor/v1/checkout.proto";
@@ -60,6 +61,7 @@ service ProcessorSessionService {
   // processor updates its internal authorization hold silently when covered by
   // the live payment mandate, or returns `reauthorization_required`.
   rpc UpdateSessionPricing(UpdateSessionPricingRequest) returns (UpdateSessionPricingResponse);
+  rpc ReverseSession(ReverseSessionRequest) returns (ReverseSessionResponse);
 }
 
 // Metered charge recording and recurring subscription billing against the live
@@ -297,6 +299,31 @@ message UpdateSessionPricingResponse {
     SessionPricingUpdated updated = 1;
     ProcessorReauthorizationRequired reauthorization_required = 2;
     mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message ReverseSessionRequest {
+  string checkout_id = 1;
+  optional string idempotency_key = 2;
+  optional int64 amount_cents = 3;
+  optional string reason = 4;
+  optional string session_owner = 5;
+}
+
+message SessionReversed {
+  string reversal_id = 1;
+  ReversalStatus status = 2;
+  int64 reversed_amount_cents = 3;
+  optional string payment_id = 4;
+  optional string reason = 5;
+  google.protobuf.Timestamp reversed_at = 6;
+  bool duplicate = 7;
+}
+
+message ReverseSessionResponse {
+  oneof outcome {
+    SessionReversed reversed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
   }
 }
 

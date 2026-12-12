@@ -24,6 +24,7 @@ import {
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
   PaymentMethodRail as ProtoPaymentMethodRail,
+  ReversalStatus as ProtoReversalStatus,
   SavePaymentMethodMode as ProtoSavePaymentMethodMode,
   SubscriptionStatus as ProtoSubscriptionStatus,
   VaultedCardChargeMode as ProtoVaultedCardChargeMode,
@@ -246,6 +247,14 @@ export const closeStatusCodec = protoEnum('CloseStatus', [
   [ProtoCloseStatus.DELIVERED, 'delivered'],
 ] as const);
 
+/** Codec for proto `ReversalStatus`. */
+export const reversalStatusCodec = protoEnum('ReversalStatus', [
+  [ProtoReversalStatus.REFUNDED, 'refunded'],
+  [ProtoReversalStatus.VOIDED, 'voided'],
+  [ProtoReversalStatus.REVERSED, 'reversed'],
+  [ProtoReversalStatus.PENDING_REVERSAL, 'pending_reversal'],
+] as const);
+
 /** Codec for proto `BuyerIdentitiesSort`. */
 export const buyerIdentitiesSortCodec = protoEnum('BuyerIdentitiesSort', [
   [ProtoBuyerIdentitiesSort.TOP_SPEND, 'top_spend'],
@@ -338,6 +347,15 @@ export type SavePaymentMethodMode = CodecValue<typeof savePaymentMethodCodec>;
 export type VaultedCardChargeMode = CodecValue<typeof vaultedCardChargeModeCodec>;
 /** How a close ended: `closed` without a proof hash, and `delivered` with one. */
 export type CloseStatus = CodecValue<typeof closeStatusCodec>;
+/** Outcome status of a checkout reversal or refund. */
+export const ReversalStatus = Object.freeze({
+  Refunded: 'refunded',
+  Voided: 'voided',
+  Reversed: 'reversed',
+  PendingReversal: 'pending_reversal',
+} as const);
+/** One `ReversalStatus` value. */
+export type ReversalStatus = CodecValue<typeof reversalStatusCodec>;
 /** One sort order of `LaneIdentities.list`. */
 export type BuyerIdentitiesSort = CodecValue<typeof buyerIdentitiesSortCodec>;
 /** One content type of a supporting file of a dispute contest. */

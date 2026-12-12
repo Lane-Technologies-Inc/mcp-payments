@@ -265,6 +265,6 @@ describe('the error of a service client', () => {
       'wallet',
     ]);
     expect(CheckoutService.methods.map((m) => m.localName).every((n) => typeof (rpc.checkout as Record<string, unknown>)[n] === 'function')).toBe(true);
-    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(15);
+    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(16);
   });
 });

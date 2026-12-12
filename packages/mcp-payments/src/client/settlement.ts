@@ -6,8 +6,18 @@
 import {Checkout} from '../checkout/checkout.js';
 import {ACTOR} from '../checkout/identities.js';
 import type {McpToolResult} from '../lib/common.js';
-import {unixSecondsFromInstant} from '../lib/instant.js';
-import {BuyerCheckoutStatus, centsFromProto, closeStatusCodec, instantFromProto, jsonObject, type Ap2ErrorCode} from '../lib/proto.js';
+import {unixSecondsFromInstant, type Instant} from '../lib/instant.js';
+import {
+  BuyerCheckoutStatus,
+  centsFromProto,
+  centsToProto,
+  closeStatusCodec,
+  instantFromProto,
+  jsonObject,
+  reversalStatusCodec,
+  type Ap2ErrorCode,
+  type ReversalStatus,
+} from '../lib/proto.js';
 import type {ReceiptMetadata} from '../mandates/mandate.js';
 import {deliveryAttestationMismatch, orderConfirmationMismatch} from '../mandates/prepared.js';
 import {
@@ -117,6 +127,38 @@ export type UpdateCheckoutReceiptResult = {
   payload: DeliveryAttestationMandate;
   result: McpToolResult;
 };
+
+/** The options of `reverseCheckout`: the closed checkout to refund or reverse, an optional partial amount, idempotency key, and reason. */
+export type ReverseCheckoutOptions = {
+  checkoutId: string;
+  idempotencyKey?: string;
+  amountCents?: number;
+  reason?: string;
+  content?: McpToolResult['content'];
+};
+
+/** The answer of `reverseCheckout`: the recorded reversal details and MCP result, or a refusal with its MCP error result. */
+export type ReverseCheckoutResult =
+  | {
+      ok: true;
+      reversalId: string;
+      checkoutId: string;
+      orderId: string;
+      status: ReversalStatus;
+      reversedAmountCents: number;
+      paymentId?: string;
+      reason?: string;
+      reversedAt: Instant;
+      duplicate: boolean;
+      checkout: Checkout;
+      result: McpToolResult;
+    }
+  | {
+      ok: false;
+      errorCode: Ap2ErrorCode;
+      message: string;
+      response: McpToolResult;
+    };
 
 function closeRefusal(errorCode: Ap2ErrorCode, message: string): CloseCheckoutResult {
   return {ok: false, errorCode, message, response: ap2ErrorResult(errorCode, message)};
@@ -295,5 +337,61 @@ export async function updateCheckoutReceipt(on: Acting, input: UpdateCheckoutRec
       proof_hash: d.proofHash,
       ...(metadata ? {metadata} : {}),
     }),
+  };
+}
+
+/** Reverses or refunds a closed checkout with one `ReverseCheckout` call. */
+export async function reverseCheckout(on: Acting, options: ReverseCheckoutOptions): Promise<ReverseCheckoutResult> {
+  const checkoutId = options.checkoutId?.trim();
+  if (!checkoutId) throw new TypeError('reverseCheckout requires a non-empty checkoutId');
+  const fail = (errorCode: Ap2ErrorCode, message: string): ReverseCheckoutResult => ({
+    ok: false,
+    errorCode,
+    message,
+    response: ap2ErrorResult(errorCode, message),
+  });
+  if (!on.ok) return fail(on.errorCode, on.message);
+  const res = await on.client.rpc.checkout.reverseCheckout({
+    checkoutId,
+    actor: ACTOR.toProto(on.actor),
+    ...(options.idempotencyKey !== undefined ? {idempotencyKey: options.idempotencyKey} : {}),
+    ...(options.amountCents !== undefined ? {amountCents: centsToProto(options.amountCents, 'amount_cents')} : {}),
+    ...(options.reason !== undefined ? {reason: options.reason} : {}),
+  });
+  const o = settled(res.outcome);
+  if (o.case === 'refused') return fail(o.errorCode, o.message);
+  const r = o.value;
+  if (!r.checkout) {
+    throw new LaneManagedApiError(502, 'ReverseCheckout reversed response is missing checkout', undefined, {code: 'internal'});
+  }
+  const checkout = Checkout.fromProto(r.checkout, 'checkout');
+  const status = reversalStatusCodec.fromProto(r.status, 'reversed.status');
+  const reversedAmountCents = centsFromProto(r.reversedAmountCents, 'reversed.reversed_amount_cents');
+  const reversedAt = instantFromProto(r.reversedAt, 'reversed.reversed_at');
+  return {
+    ok: true,
+    reversalId: r.reversalId,
+    checkoutId: r.checkoutId,
+    orderId: r.orderId,
+    status,
+    reversedAmountCents,
+    ...(r.paymentId !== undefined ? {paymentId: r.paymentId} : {}),
+    ...(r.reason !== undefined ? {reason: r.reason} : {}),
+    reversedAt,
+    duplicate: r.duplicate,
+    checkout,
+    result: plainOutboundResult(
+      {
+        status,
+        reversal_id: r.reversalId,
+        checkout_id: r.checkoutId,
+        order_id: r.orderId,
+        reversed_amount_cents: reversedAmountCents,
+        ...(r.paymentId !== undefined ? {payment_id: r.paymentId} : {}),
+        ...(r.reason !== undefined ? {reason: r.reason} : {}),
+        reversed_at: reversedAt,
+      },
+      options.content ? {content: options.content} : undefined,
+    ),
   };
 }

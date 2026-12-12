@@ -20,11 +20,14 @@ import {SessionCart} from './session-cart.js';
 import {
   cancelCheckout,
   closeCheckout,
+  reverseCheckout,
   updateCheckoutReceipt,
   type CancelCheckoutOptions,
   type CancelCheckoutResult,
   type CloseCheckoutOptions,
   type CloseCheckoutResult,
+  type ReverseCheckoutOptions,
+  type ReverseCheckoutResult,
   type UpdateCheckoutReceiptInput,
   type UpdateCheckoutReceiptResult,
 } from './settlement.js';
@@ -109,6 +112,10 @@ export abstract class CheckoutClient extends ActorClient {
   /** Cancels a checkout and releases its hold. For a cancelled checkout, it asks the processor to release the hold again. */
   async cancelCheckout(options: CancelCheckoutOptions): Promise<CancelCheckoutResult> {
     return cancelCheckout(await actingOf(this), options);
+  }
+
+  async reverseCheckout(options: ReverseCheckoutOptions): Promise<ReverseCheckoutResult> {
+    return reverseCheckout(await actingOf(this), options);
   }
 
   /**

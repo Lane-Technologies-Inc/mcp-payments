@@ -65,6 +65,7 @@ service CheckoutService {
   // predicted total or budget ceiling) on an authorized checkout without
   // emitting a billing event.
   rpc UpdateCheckoutPricing(UpdateCheckoutPricingRequest) returns (UpdateCheckoutPricingResponse);
+  rpc ReverseCheckout(ReverseCheckoutRequest) returns (ReverseCheckoutResponse);
 }
 
 // Merchant-facing metered charges and recurring subscriptions.

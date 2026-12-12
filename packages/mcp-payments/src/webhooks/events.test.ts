@@ -15,6 +15,8 @@ const REQUIRED = {
   'subscription.resumed': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'resumed_at'],
   'subscription.cancelled': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'cancelled_by', 'paid_through', 'cancelled_at'],
   'telemetry.events': ['batch_id', 'window_start', 'window_end', 'events', 'dropped_count'],
+  'settlement.succeeded': ['checkout_id', 'order_id', 'payment_mandate_id', 'payment_id', 'cart_hash', 'amount_cents', 'currency', 'settled_at'],
+  'settlement.failed': ['checkout_id', 'order_id', 'payment_mandate_id', 'cart_hash', 'amount_cents', 'currency', 'failure_code', 'failed_at'],
 } as const;
 
 const OPTIONAL: Partial<Record<WebhookEventType, readonly string[]>> = {
@@ -23,6 +25,8 @@ const OPTIONAL: Partial<Record<WebhookEventType, readonly string[]>> = {
   'mandate.expired': ['payment_mandate_id'],
   'mandate.cancelled': ['payment_mandate_id', 'payment_id', 'reason'],
   'subscription.cancelled': ['reason'],
+  'settlement.succeeded': ['cart_id', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
+  'settlement.failed': ['cart_id', 'payment_id', 'failure_message', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
 };
 
 const BODY: readonly BodyEventType[] = WEBHOOK_EVENT_TYPES;

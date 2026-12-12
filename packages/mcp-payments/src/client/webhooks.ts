@@ -4,8 +4,9 @@
  */
 
 import {disputeContestToProto, disputeReceiptFromProto} from '../checkout/delivery.js';
+import {ACTOR} from '../checkout/identities.js';
 import type {WebhookEventType} from '../definitions.js';
-import {refusalCodeCodec} from '../lib/proto.js';
+import {centsFromProto, centsToProto, instantFromProto, refusalCodeCodec, reversalStatusCodec} from '../lib/proto.js';
 import type {ProcessorClients} from '../transport/connect.js';
 import type {WebhookEvent} from '../webhooks/events.js';
 import {
@@ -47,6 +48,41 @@ async function notify<E extends WebhookEventType>(
 }
 
 async function route(rpc: ProcessorClients, on: WebhookHandlers, {event, id, timestamp}: VerifiedWebhook): Promise<WebhookAnswer> {
+  if (event.event === 'settlement.succeeded' || event.event === 'settlement.failed') {
+    const answer =
+      event.event === 'settlement.succeeded'
+        ? await on['settlement.succeeded']?.(event, {id, timestamp})
+        : await on['settlement.failed']?.(event, {id, timestamp});
+    if (!answer || !('reverse' in answer)) return {status: 200};
+    const key = `${event.event}:${event.checkout_id}`;
+    const {outcome} = await rpc.checkout.reverseCheckout({
+      checkoutId: event.checkout_id,
+      actor: ACTOR.toProto('merchant'),
+      idempotencyKey: key,
+      ...(answer.amountCents !== undefined ? {amountCents: centsToProto(answer.amountCents, 'amount_cents')} : {}),
+      ...(answer.reason !== undefined ? {reason: answer.reason} : {}),
+    });
+    if (outcome.case === 'reversed') {
+      const r = outcome.value;
+      return {
+        status: 200,
+        reversal: {
+          reversalId: r.reversalId,
+          checkoutId: r.checkoutId,
+          orderId: r.orderId,
+          status: reversalStatusCodec.fromProto(r.status, 'reversed.status'),
+          reversedAmountCents: centsFromProto(r.reversedAmountCents, 'reversed.reversed_amount_cents'),
+          ...(r.paymentId !== undefined ? {paymentId: r.paymentId} : {}),
+          ...(r.reason !== undefined ? {reason: r.reason} : {}),
+          reversedAt: instantFromProto(r.reversedAt, 'reversed.reversed_at'),
+          duplicate: r.duplicate,
+        },
+      };
+    }
+    if (outcome.case !== 'refusal') return {status: 500, error: 'internal: Lane answered with no outcome'};
+    const code = refusalCodeCodec.fromProto(outcome.value.code, 'refusal.code');
+    return {status: 500, error: `${code}: ${outcome.value.message}`};
+  }
   if (event.event !== 'dispute.evidence_requested') return notify(on, event.event, event, {id, timestamp});
   const answer = await on[event.event]?.(event, {id, timestamp});
   if (!answer) return {status: 200};

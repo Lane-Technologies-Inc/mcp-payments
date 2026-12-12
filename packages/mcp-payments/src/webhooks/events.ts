@@ -352,6 +352,42 @@ export type TelemetryOtlpLogsEvent = {
   raw_body: string;
 };
 
+/** `settlement.succeeded`: the processor settled a closed checkout and captured `amount_cents`. */
+export type SettlementSucceededEvent = {
+  event: 'settlement.succeeded';
+  checkout_id: string;
+  order_id: string;
+  cart_id?: string;
+  payment_mandate_id: string;
+  payment_id: string;
+  cart_hash: string;
+  amount_cents: number;
+  currency: typeof CURRENCY;
+  customer_id?: string;
+  buyer_id?: string;
+  payment_receipt_jws?: string;
+  settled_at: Instant;
+};
+
+/** `settlement.failed`: capture of a closed checkout failed terminally; the merchant can reverse the checkout or order. */
+export type SettlementFailedEvent = {
+  event: 'settlement.failed';
+  checkout_id: string;
+  order_id: string;
+  cart_id?: string;
+  payment_mandate_id: string;
+  payment_id?: string;
+  cart_hash: string;
+  amount_cents: number;
+  currency: typeof CURRENCY;
+  failure_code: string;
+  failure_message?: string;
+  customer_id?: string;
+  buyer_id?: string;
+  payment_receipt_jws?: string;
+  failed_at: Instant;
+};
+
 /** Any webhook event that Lane sends to a merchant. Narrow it on `event`. */
 export type WebhookEvent =
   | DisputeEvidenceRequestedEvent
@@ -364,7 +400,9 @@ export type WebhookEvent =
   | SubscriptionPausedEvent
   | SubscriptionResumedEvent
   | SubscriptionCancelledEvent
-  | TelemetryEventsEvent;
+  | TelemetryEventsEvent
+  | SettlementSucceededEvent
+  | SettlementFailedEvent;
 
 /** A webhook event type that the envelope names in `type`; `telemetry.otlp_logs` has no envelope. */
 export type BodyEventType = Exclude<WebhookEventType, 'telemetry.otlp_logs'>;
@@ -527,6 +565,36 @@ const FIELDS: {readonly [E in BodyEventType]: Fields} = {
     window_end: instant,
     events: (v) => Array.isArray(v) && v.length >= 1 && v.length <= MAX_TELEMETRY_EVENTS_PER_BATCH && v.every((e) => valid(TELEMETRY_EVENT, e)),
     dropped_count: count,
+  },
+  'settlement.succeeded': {
+    checkout_id: text,
+    order_id: text,
+    cart_id: optional(text),
+    payment_mandate_id: text,
+    payment_id: text,
+    cart_hash: hash,
+    amount_cents: cents,
+    currency: usd,
+    customer_id: optional(text),
+    buyer_id: optional(hash),
+    payment_receipt_jws: optional(text),
+    settled_at: instant,
+  },
+  'settlement.failed': {
+    checkout_id: text,
+    order_id: text,
+    cart_id: optional(text),
+    payment_mandate_id: text,
+    payment_id: optional(text),
+    cart_hash: hash,
+    amount_cents: cents,
+    currency: usd,
+    failure_code: text,
+    failure_message: optional(text),
+    customer_id: optional(text),
+    buyer_id: optional(hash),
+    payment_receipt_jws: optional(text),
+    failed_at: instant,
   },
 };
 

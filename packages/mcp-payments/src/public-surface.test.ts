@@ -123,7 +123,7 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
   '.': {
     values: [
       'AP2Mandate', 'Ap2CryptoError', 'DiscountPrice', 'DiscountProduct', 'FixedPrice', 'LANE_PROCESSOR', 'LANE_WALLET',
-      'LaneManagedApiError', 'PaymentNotAdmitted', 'RecurringPrice', 'VariablePrice', 'computeProofHash',
+      'LaneManagedApiError', 'PaymentNotAdmitted', 'RecurringPrice', 'ReversalStatus', 'VariablePrice', 'computeProofHash',
       'createLanePayments', 'defineMandateExtension', 'defineProduct', 'defineProvider', 'exportPublicJwks',
       'extractBuyerId', 'generateLaneKeyPair', 'verifyChargeReceiptJws', 'verifyWebhook',
     ],
@@ -139,12 +139,12 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
       'OpenPaymentMandate', 'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout', 'PaidToolCall',
       'PaidToolCloseOptions', 'PaidToolDefinition', 'PaidToolHandler', 'PaidToolPricingOptions', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
       'PersistedMandateRecord', 'Product', 'ProductInput', 'ProofEvidence', 'Provider',
-      'RequestHeaderContext', 'RequestHeaders', 'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'ResolveCart', 'SavedCard',
-      'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'ToolCall', 'ToolChargeOptions',
+      'RequestHeaderContext', 'RequestHeaders', 'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'ResolveCart', 'ReverseCheckoutOptions', 'ReverseCheckoutResult', 'SavedCard',
+      'SessionCart', 'SettlementFailedEvent', 'SettlementSucceededEvent', 'SettlementWebhookAnswer', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'ToolCall', 'ToolChargeOptions',
       'ToolDefinition', 'ToolHandler', 'ToolProductInput', 'UpdateCheckoutPricingOptions',
       'UpdateCheckoutPricingResult', 'UpdateCheckoutReceiptResult', 'VariablePriceAdjustment',
       'VariableUnitRate', 'VerifiedMandateRecord', 'VerifiedWebhook', 'WebhookAnswer', 'WebhookEvent',
-      'WebhooksConfig',
+      'WebhookReversalReceipt', 'WebhooksConfig',
     ],
   },
   './conformance': {
@@ -203,6 +203,7 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'item', 'lineItems', 'paymentMethod', 'paymentMethods', 'predictedBudgetCents', 'price', 'productId', 'quantity',
     'requiredBuyerFields', 'resource', 'savePaymentMethod', 'savedCards', 'tool',
   ],
+  ReverseCheckoutOptions: ['amountCents', 'checkoutId', 'content', 'idempotencyKey', 'reason'],
   ServiceConformanceOptions: [
     'apiKey', 'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'backoff', 'baseUrl', 'domain', 'fetchImpl', 'fixtures', 'headers', 'issuer', 'jwksUrl',
     'openDispute', 'provider', 'refusedApiKey', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey',

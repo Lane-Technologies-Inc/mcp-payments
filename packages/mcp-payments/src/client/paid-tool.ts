@@ -13,11 +13,12 @@ import type {CallerIdentity} from '../checkout/identities.js';
 import type {SavedCard} from '../checkout/payment-methods.js';
 import {RecordStatus} from '../definitions.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
-import type {McpToolResult} from '../lib/common.js';
+import {retryableStatus, type McpToolResult} from '../lib/common.js';
 import type {JsonValue} from '../lib/json.js';
 import type {BuyerField, PaymentMethodRail} from '../lib/proto.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {ChargeUsageInput, PaymentReceiptMandate} from '../mandates/receipts.js';
+import {LaneManagedApiError} from '../transport/connect.js';
 import {argsHash} from './base.js';
 import type {EmitChargeResult} from './charges.js';
 import type {CallerClient} from './clients.js';
@@ -223,6 +224,26 @@ function resolveOpenInput<Args, Ctx>(
   };
 }
 
+const CLOSE_RETRY_DELAYS_MS = [200, 500] as const;
+
+async function closeWithRetry(client: CallerClient, options: CloseCheckoutOptions): Promise<CloseCheckoutResult> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      const closed = await client.closeCheckout(options);
+      if (closed.ok || closed.errorCode !== 'store_conflict' || attempt >= CLOSE_RETRY_DELAYS_MS.length) {
+        return closed;
+      }
+    } catch (err) {
+      const transient = err instanceof LaneManagedApiError && retryableStatus(err.status);
+      if (!transient || attempt >= CLOSE_RETRY_DELAYS_MS.length) throw err;
+    }
+    const delayMs = CLOSE_RETRY_DELAYS_MS[attempt]!;
+    attempt++;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+}
+
 /**
  * Answers the handler that a paid tool passes to its MCP server library. Before the handler runs, it forces the
  * checkout authorization and processor-wallet handshake via `openCheckout` using the tool's budget, line items, or
@@ -404,7 +425,7 @@ export function paidTool<Args, Ctx>(
       if (billed.status !== RecordStatus.Recorded) return billed.response;
       billedFixedLineIds.add(line.id);
     }
-    const closed = await client.closeCheckout({
+    const closed = await closeWithRetry(client, {
       checkoutId,
       orderId: `ord_${checkoutId}`,
       proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),

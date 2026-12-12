@@ -8,6 +8,7 @@ import {createHmac, timingSafeEqual} from 'node:crypto';
 import type {DisputeEvidenceFile, ProofEvidence, SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {WEBHOOK_EVENT_TYPES, type WebhookEventType} from '../definitions.js';
 import {isInstant, type Instant} from '../lib/instant.js';
+import type {ReversalStatus} from '../lib/proto.js';
 import {otlpLogsOf, webhookEventOf, type TelemetryOtlpLogsEvent, type WebhookEvent} from './events.js';
 
 /**
@@ -34,8 +35,34 @@ export type DisputeWebhookAnswer =
   | {evidence: ProofEvidence; summary: string; files?: readonly DisputeEvidenceFile[]}
   | {accept: true; reason?: string};
 
-/** What the handler of each event answers. Only `dispute.evidence_requested` has an answer that Lane takes. */
-type HandlerAnswers = {[E in WebhookEventType]: E extends 'dispute.evidence_requested' ? DisputeWebhookAnswer | void : void};
+/** What a `settlement.succeeded` or `settlement.failed` handler answers to reverse or refund the checkout directly. */
+export type SettlementWebhookAnswer = {
+  reverse: true;
+  amountCents?: number;
+  reason?: string;
+};
+
+/** Reversal receipt returned in `WebhookAnswer.reversal` when a settlement webhook handler returns `{reverse: true}`. */
+export type WebhookReversalReceipt = {
+  reversalId: string;
+  checkoutId: string;
+  orderId: string;
+  status: ReversalStatus;
+  reversedAmountCents: number;
+  paymentId?: string;
+  reason?: string;
+  reversedAt: Instant;
+  duplicate: boolean;
+};
+
+/** What the handler of each webhook event answers. */
+type HandlerAnswers = {
+  [E in WebhookEventType]: E extends 'dispute.evidence_requested'
+    ? DisputeWebhookAnswer | void
+    : E extends 'settlement.succeeded' | 'settlement.failed'
+      ? SettlementWebhookAnswer | void
+      : void;
+};
 
 /**
  * One optional handler per webhook event, each typed by its event, with the `webhook-id` and the event time as the
@@ -74,7 +101,12 @@ export type WebhookRequest = {rawBody: string; headers: WebhookHeaders};
  * handler threw, or Lane refused or did not take its dispute answer, so that Lane delivers the event again. `receipt`
  * is Lane's receipt of a dispute answer; `error` says why for a 400 or a 500, and never holds the secret or the body.
  */
-export type WebhookAnswer = {status: number; receipt?: SubmitDisputeEvidenceResult; error?: string};
+export type WebhookAnswer = {
+  status: number;
+  receipt?: SubmitDisputeEvidenceResult;
+  reversal?: WebhookReversalReceipt;
+  error?: string;
+};
 
 /** The input of both verifiers: the delivery, the secret or the secrets of its endpoint, and the clock in Unix milliseconds. */
 type VerifyInput = {

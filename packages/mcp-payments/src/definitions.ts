@@ -112,6 +112,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'subscription.resumed',
   'subscription.cancelled',
   'telemetry.events',
+  'settlement.succeeded',
+  'settlement.failed',
 ] as const;
 /** One webhook event name, from `WEBHOOK_EVENT_TYPES`. */
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

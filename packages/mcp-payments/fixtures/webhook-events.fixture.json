@@ -145,6 +145,38 @@
     ],
     "dropped_count": 0
   },
+  "settlement.succeeded": {
+    "event": "settlement.succeeded",
+    "checkout_id": "chk_plan_demo",
+    "order_id": "ord_42",
+    "cart_id": "cart_plan_demo",
+    "payment_mandate_id": "pm_plan_demo",
+    "payment_id": "TR_settled_demo",
+    "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "amount_cents": 1500,
+    "currency": "USD",
+    "customer_id": "cus_8841",
+    "buyer_id": "sha256:3b1f5e0c9a7d4b2e8f6a1c3d5e7f9a0b2c4d6e8f1a3b5c7d9e0f2a4b6c8d0e1f",
+    "payment_receipt_jws": "eyJhbGciOiJFUzI1NiJ9.e30.sig",
+    "settled_at": "2026-12-08T12:01:00.000Z"
+  },
+  "settlement.failed": {
+    "event": "settlement.failed",
+    "checkout_id": "chk_plan_demo",
+    "order_id": "ord_42",
+    "cart_id": "cart_plan_demo",
+    "payment_mandate_id": "pm_plan_demo",
+    "payment_id": "AU_hold_demo",
+    "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "amount_cents": 1500,
+    "currency": "USD",
+    "failure_code": "CAPTURE_FAILED",
+    "failure_message": "Card capture failed after hold expiry.",
+    "customer_id": "cus_8841",
+    "buyer_id": "sha256:3b1f5e0c9a7d4b2e8f6a1c3d5e7f9a0b2c4d6e8f1a3b5c7d9e0f2a4b6c8d0e1f",
+    "payment_receipt_jws": "eyJhbGciOiJFUzI1NiJ9.e30.sig",
+    "failed_at": "2026-12-08T12:01:00.000Z"
+  },
   "telemetry.otlp_logs": {
     "resourceLogs": [
       {

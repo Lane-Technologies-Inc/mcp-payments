@@ -47,8 +47,11 @@ export {
 export {
   type CancelCheckoutResult,
   type CloseCheckoutResult,
+  type ReverseCheckoutOptions,
+  type ReverseCheckoutResult,
   type UpdateCheckoutReceiptResult,
 } from './client/settlement.js';
+export {ReversalStatus} from './lib/proto.js';
 export {
   type CancelSubscriptionResult,
   type EmitSubscriptionResult,
@@ -129,10 +132,16 @@ export {
   type PaymentReceiptAmount,
   type PaymentReceiptMandate,
 } from './mandates/receipts.js';
-export type {WebhookEvent} from './webhooks/events.js';
+export type {
+  SettlementFailedEvent,
+  SettlementSucceededEvent,
+  WebhookEvent,
+} from './webhooks/events.js';
 export {
   verifyWebhook,
+  type SettlementWebhookAnswer,
   type VerifiedWebhook,
   type WebhookAnswer,
+  type WebhookReversalReceipt,
   type WebhooksConfig,
 } from './webhooks/verify-webhook.js';

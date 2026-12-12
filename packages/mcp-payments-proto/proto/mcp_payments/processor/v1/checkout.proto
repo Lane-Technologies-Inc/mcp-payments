@@ -67,6 +67,14 @@ enum CloseStatus {
   CLOSE_STATUS_DELIVERED = 2;
 }
 
+enum ReversalStatus {
+  REVERSAL_STATUS_UNSPECIFIED = 0;
+  REVERSAL_STATUS_REFUNDED = 1;
+  REVERSAL_STATUS_VOIDED = 2;
+  REVERSAL_STATUS_REVERSED = 3;
+  REVERSAL_STATUS_PENDING_REVERSAL = 4;
+}
+
 // Where the buyer approves, while the checkout awaits approval.
 message CheckoutApproval {
   optional string url = 1;
@@ -626,5 +634,33 @@ message UpdateCheckoutReceiptResponse {
     ReceiptUpdated delivered = 1;
     mcp_payments.common.v1.Refusal refusal = 2;
     mcp_payments.common.v1.SigningRequired signing_required = 3;
+  }
+}
+
+message ReverseCheckoutRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  optional string idempotency_key = 3;
+  optional int64 amount_cents = 4;
+  optional string reason = 5;
+}
+
+message CheckoutReversed {
+  string reversal_id = 1;
+  string checkout_id = 2;
+  string order_id = 3;
+  ReversalStatus status = 4;
+  int64 reversed_amount_cents = 5;
+  optional string payment_id = 6;
+  optional string reason = 7;
+  google.protobuf.Timestamp reversed_at = 8;
+  bool duplicate = 9;
+  Checkout checkout = 10;
+}
+
+message ReverseCheckoutResponse {
+  oneof outcome {
+    CheckoutReversed reversed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
   }
 }

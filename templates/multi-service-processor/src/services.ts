@@ -29,8 +29,10 @@ import {
   ProcessorSubscriptionRecordedSchema,
   RecurrenceFrequency,
   RefusalCode,
+  ReversalStatus,
   SavedCardSchema,
   SessionPricingUpdatedSchema,
+  SessionReversedSchema,
   SessionSubscriptionSchema,
   SubscriptionStatus,
   WalletService,
@@ -1009,6 +1011,33 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
             predictedBudgetCents: BigInt(nextPredicted),
             ...(req.reason ? {reason: req.reason} : {}),
             authorization: authSummary(s),
+          }),
+        },
+      };
+    },
+
+    async reverseSession(req) {
+      if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
+      const s = sessions.get(req.checkoutId);
+      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (s.status !== CheckoutSessionStatus.CLOSED) {
+        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not closed`);
+      }
+      const amount = req.amountCents !== undefined ? Number(req.amountCents) : s.capturedCents;
+      if (!Number.isSafeInteger(amount) || amount < 0 || amount > s.capturedCents) {
+        return refuse(RefusalCode.AP2_CHARGE_INVALID, 'amount_cents exceeds captured amount');
+      }
+      return {
+        outcome: {
+          case: 'reversed',
+          value: create(SessionReversedSchema, {
+            reversalId: `rev_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+            status: amount > 0 ? ReversalStatus.REFUNDED : ReversalStatus.REVERSED,
+            reversedAmountCents: BigInt(amount),
+            ...(s.paymentId ? {paymentId: s.paymentId} : {}),
+            ...(req.reason ? {reason: req.reason} : {}),
+            reversedAt: timestampFromMs(Date.now()),
+            duplicate: false,
           }),
         },
       };

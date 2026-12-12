@@ -256,6 +256,38 @@ message TelemetryEventsEvent {
   uint32 dropped_count = 5;
 }
 
+message SettlementSucceededEvent {
+  string checkout_id = 1;
+  string order_id = 2;
+  optional string cart_id = 3;
+  string payment_mandate_id = 4;
+  string payment_id = 5;
+  string cart_hash = 6;
+  int64 amount_cents = 7;
+  string currency = 8;
+  optional string customer_id = 9;
+  optional string buyer_id = 10;
+  optional string payment_receipt_jws = 11;
+  google.protobuf.Timestamp settled_at = 12;
+}
+
+message SettlementFailedEvent {
+  string checkout_id = 1;
+  string order_id = 2;
+  optional string cart_id = 3;
+  string payment_mandate_id = 4;
+  optional string payment_id = 5;
+  string cart_hash = 6;
+  int64 amount_cents = 7;
+  string currency = 8;
+  string failure_code = 9;
+  optional string failure_message = 10;
+  optional string customer_id = 11;
+  optional string buyer_id = 12;
+  optional string payment_receipt_jws = 13;
+  google.protobuf.Timestamp failed_at = 14;
+}
+
 // The event of a webhook that a processor sends to a merchant. The sender and
 // the SDK share this definition; no service sends it as an rpc. A delivery
 // follows Standard Webhooks: its body is the envelope `{type, timestamp, data}`.
@@ -281,5 +313,7 @@ message WebhookEvent {
     SubscriptionResumedEvent subscription_resumed = 9;
     SubscriptionCancelledEvent subscription_cancelled = 10;
     TelemetryEventsEvent telemetry_events = 11;
+    SettlementSucceededEvent settlement_succeeded = 13;
+    SettlementFailedEvent settlement_failed = 14;
   }
 }
