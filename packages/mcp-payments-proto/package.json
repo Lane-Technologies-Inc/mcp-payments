@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments-proto",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Protobuf definitions and generated Protobuf-ES v2 serialization schemas and Connect service descriptors for the open MCP Payments protocol.",
   "license": "MIT",

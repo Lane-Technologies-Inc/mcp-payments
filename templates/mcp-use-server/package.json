@@ -7,7 +7,7 @@
     "dev": "node --import tsx src/server.ts"
   },
   "dependencies": {
-    "@getonlane/mcp-payments": "^0.2.0",
+    "@getonlane/mcp-payments": "^0.3.0",
     "mcp-use": "~2.8.0",
     "zod": "^4.4.3"
   },

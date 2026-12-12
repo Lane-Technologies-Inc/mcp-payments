@@ -11,7 +11,7 @@
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
     "@connectrpc/connect": "^2.3.2",
-    "@getonlane/mcp-payments-proto": "^0.2.0",
+    "@getonlane/mcp-payments-proto": "^0.3.0",
     "jose": "^6.1.3"
   },
   "devDependencies": {

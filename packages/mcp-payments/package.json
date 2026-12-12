@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Zero-adapter AP2 payment-delivery, Managed KMS (apiKey) + optional self-managed signing, declarative flat Product Catalog library for any MCP server.",
   "license": "MIT",
