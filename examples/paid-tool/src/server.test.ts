@@ -406,13 +406,13 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     const outbound = fakeLaneConnectApi({merchant: merchantSig, wallet: walletIss, processor: procSig});
     const srv = createPaidToolServer({
       resource: new URL(RESOURCE),
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_paid_tool'},
+      apiKey: 'sk_test_paid_tool',
       signingKeys: merchantSig,
       fetchImpl: outbound.fetchImpl,
       webhookSecret: WEBHOOK_SECRET,
       authenticateRequest(req): CallerIdentity | null {
         const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-        if (token === 'agent') return {sub: BUYER_SUB, clientId: AGENT_CLIENT};
+        if (token === 'agent') return {sub: BUYER_SUB, clientResource: AGENT_CLIENT};
         return null;
       },
     });
@@ -642,10 +642,10 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     const outbound = fakeLaneConnectApi({merchant: merchantSig, wallet: walletIss, processor: procSig});
     const srv = createPaidToolServer({
       resource: new URL(RESOURCE),
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_paid_tool'},
+      apiKey: 'sk_test_paid_tool',
       signingKeys: merchantSig,
       fetchImpl: outbound.fetchImpl,
-      authenticateRequest: () => ({sub: BUYER_SUB, clientId: AGENT_CLIENT}),
+      authenticateRequest: () => ({sub: BUYER_SUB, clientResource: AGENT_CLIENT}),
     });
     const agent = await makeClient(srv.fetch, 'agent');
     const screen = async (tickers: string[]) =>

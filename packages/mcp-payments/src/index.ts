@@ -73,9 +73,8 @@ export {
   type Product,
   type ProductInput,
 } from './catalog/products.js';
-export {type ServiceAuthConfig} from './transport/auth.js';
+export {type RequestHeaderContext, type RequestHeaders} from './transport/auth.js';
 export {LaneManagedApiError} from './transport/connect.js';
-export {type LaneIntegrationConfig} from './transport/lane.js';
 export {defineProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from './transport/providers.js';
 export {
   type AuthorizationSummary,

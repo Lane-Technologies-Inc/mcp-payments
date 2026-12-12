@@ -91,7 +91,7 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
     expect(() => lineFields({item: promo, price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
     expect(() =>
       requirePaymentFields('cart_1', {
-        caller: {sub: 'buyer_1', clientId: 'agent_1'},
+        caller: {sub: 'buyer_1'},
         tool: 'buy',
         argsHash: '0'.repeat(64),
         price: discount,
@@ -99,7 +99,7 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
     ).toThrow(TypeError);
     expect(() =>
       requirePaymentFields('cart_1', {
-        caller: {sub: 'buyer_1', clientId: 'agent_1'},
+        caller: {sub: 'buyer_1'},
         tool: 'buy',
         argsHash: '0'.repeat(64),
         item: report,

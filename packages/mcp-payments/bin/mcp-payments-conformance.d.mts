@@ -10,13 +10,14 @@ export type ConformanceCliArgs = {
   url?: string;
   services: string[];
   domain?: ConformanceDomain | 'all' | string;
-  authScheme?: string;
   issuer?: string;
   apiKey?: string;
-  authJson?: string;
+  headers: Record<string, string>;
+  headersJson?: string;
   resource?: string;
   refusedApiKey?: string;
-  refusedAuthJson?: string;
+  refusedHeaders: Record<string, string>;
+  refusedHeadersJson?: string;
   signingKeyJwk?: string;
   walletKeyJwk?: string;
 };

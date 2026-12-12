@@ -46,7 +46,7 @@ describe('multi-service-processor template', () => {
       walletPublicKey: walletKey.publicKey as CryptoKey,
     });
     const report = await runConformance(defineProvider(single.providerJson), {
-      auth: AUTH,
+      apiKey: API_KEY,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -69,7 +69,7 @@ describe('multi-service-processor template', () => {
     });
     const splitProvider = defineProvider(split.providerJson);
     const report = await runConformance(splitProvider, {
-      auth: AUTH,
+      apiKey: API_KEY,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -92,7 +92,7 @@ describe('multi-service-processor template', () => {
     expect((await split.vault(sessionRequest.clone())).status).toBe(404);
     expect((await split.wallet(sessionRequest.clone())).status).toBe(404);
 
-    const rpc = processorClients(channelFor(splitProvider, {auth: AUTH, fetchImpl: split.fetch}));
+    const rpc = processorClients(channelFor(splitProvider, {apiKey: API_KEY, fetchImpl: split.fetch}));
     const buyerId = `sha256:${'9'.repeat(64)}`;
     const vaulted = await rpc.buyerVault.vaultBuyerPaymentMethod({
       buyerId,
@@ -105,7 +105,7 @@ describe('multi-service-processor template', () => {
     const isolatedVault = await runServiceConformance({
       baseUrl: 'http://127.0.0.1:3010',
       services: ['BuyerVaultService'],
-      auth: AUTH,
+      apiKey: API_KEY,
       fetchImpl: ((input: string | URL | Request, init?: RequestInit) => split.vault(new Request(input, init))) as typeof fetch,
     });
     expect(isolatedVault.ok).toBe(true);

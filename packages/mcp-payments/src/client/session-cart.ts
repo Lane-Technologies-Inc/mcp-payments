@@ -7,7 +7,7 @@
 import {Cart} from '../catalog/cart.js';
 import {lineFields, type LineItemInput} from '../catalog/products.js';
 import {Checkout} from '../checkout/checkout.js';
-import {ACTOR} from '../checkout/identities.js';
+import {ACTOR, callerToProto} from '../checkout/identities.js';
 import type {CheckoutState} from '../lib/proto.js';
 import {ActorClient, answered, callerOf, type ActingCaller} from './base.js';
 import type {ResolveCart} from './merchant.js';
@@ -57,7 +57,7 @@ function cartCaller(on: ActingCaller): Extract<ActingCaller, {ok: true}> {
 
 const write = (cartId: string, caller: Extract<ActingCaller, {ok: true}>['caller'], options: ClearSessionCartOptions) => ({
   cartId,
-  caller,
+  caller: callerToProto(caller),
   idempotencyKey: options.idempotencyKey,
   reason: options.reason,
 });
@@ -167,12 +167,12 @@ async function clearCart(on: ActingCaller, cartId: string, options: ClearSession
 
 async function cartItems(on: ActingCaller, cartId: string): Promise<Cart> {
   const {client, caller} = cartCaller(on);
-  return Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller})).outcome).value);
+  return Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller: callerToProto(caller)})).outcome).value);
 }
 
 async function cartStatus(on: ActingCaller, cartId: string): Promise<CartStatus> {
   const {client, caller} = cartCaller(on);
-  const cart = Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller})).outcome).value);
+  const cart = Cart.fromProto(answered((await client.rpc.cart.getCart({cartId, caller: callerToProto(caller)})).outcome).value);
   if (!cart.frozenFor) {
     return {cartId, status: 'open', cart, checkout: null};
   }

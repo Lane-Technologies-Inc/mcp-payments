@@ -28,9 +28,9 @@ describe('merchantConfigFrom with a MerchantConfig instance', () => {
 
   it('refuses signingJwksUri without signingKeys in createLanePayments for the instance form too', async () => {
     const merchant = MerchantConfig.create({resource: RESOURCE, signingJwksUri: JWKS});
-    expect(() => createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_1'}, merchant})).toThrow(/signingJwksUri.*signingKeys/);
-    expect(() => createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_1'}, merchant: MerchantConfig.create({resource: RESOURCE}), signingJwksUri: JWKS})).toThrow(RangeError);
+    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant})).toThrow(/signingJwksUri.*signingKeys/);
+    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant: MerchantConfig.create({resource: RESOURCE}), signingJwksUri: JWKS})).toThrow(RangeError);
     const signingKeys = await generateLaneKeyPair();
-    expect(() => createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_1'}, merchant, signingJwksUri: JWKS, signingKeys})).not.toThrow();
+    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant, signingJwksUri: JWKS, signingKeys})).not.toThrow();
   });
 });

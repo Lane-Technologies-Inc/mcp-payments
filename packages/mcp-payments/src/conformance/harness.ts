@@ -42,7 +42,7 @@ export type ConformanceContext = {
 export const ARGS_HASH = '0'.repeat(64);
 
 /** Synthetic caller identity shared by conformance requests. */
-export const CALLER = {sub: 'conformance-buyer', clientId: 'https://conformance.example/agent'};
+export const CALLER = {sub: 'conformance-buyer', clientResource: 'https://conformance.example/agent'};
 
 /** Protobuf `Actor` wrapper around `CALLER`. */
 export const CALLER_ACTOR = {type: {case: 'caller' as const, value: CALLER}};

@@ -24,7 +24,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
     });
     const provider = defineProvider(server.providerJson);
     const report = await runConformance(provider, {
-      auth: AUTH,
+      apiKey: KEY,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -52,7 +52,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
     const vaultReport = await runServiceConformance({
       provider,
       services: ['BuyerVaultService'],
-      auth: AUTH,
+      apiKey: KEY,
       fetchImpl: server.fetch,
     });
     expect(vaultReport.ok).toBe(true);
@@ -70,7 +70,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       walletPublicKey: walletKey.publicKey as CryptoKey,
     });
     const provider = defineProvider(server.providerJson);
-    const rpc = processorClients(channelFor(provider, {auth: AUTH, fetchImpl: server.fetch}));
+    const rpc = processorClients(channelFor(provider, {apiKey: KEY, fetchImpl: server.fetch}));
     const now = Math.floor(Date.now() / 1000);
     const checkoutId = 'chk_custom_budget_1';
     const lineItems = [{id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'per call', quote_cents: 500})}];

@@ -7,13 +7,14 @@ import {
   FixedPrice,
   type CallerIdentity,
   type LaneKeyPair,
-  type ServiceAuthConfig,
+  type RequestHeaders,
 } from '@getonlane/mcp-payments';
 import {z} from 'zod';
 
 export type McpUsePaidToolOptions = {
   resource: URL;
-  auth: ServiceAuthConfig;
+  apiKey?: string;
+  headers?: RequestHeaders;
   signingKeys: LaneKeyPair;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
   resolveCaller?: (ctx: unknown) => CallerIdentity | null | Promise<CallerIdentity | null>;
@@ -43,7 +44,8 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
   };
 
   const lane = createLanePayments({
-    auth: opts.auth,
+    apiKey: opts.apiKey,
+    headers: opts.headers,
     resource: opts.resource,
     signingKeys: opts.signingKeys,
     resolveCaller: resolveCallerFromCtx,

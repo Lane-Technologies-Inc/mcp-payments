@@ -14,8 +14,7 @@ import {existsSync, readFileSync, realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {importJWK} from 'jose';
-import {listConformanceChecks, runConformance, runServiceConformance, runSmokeChecks} from '../dist/conformance.js';
-import {authSchemeName} from '../dist/transport/auth.js';
+import {generateConformanceFixtures, listConformanceChecks, runConformance, runServiceConformance, runSmokeChecks} from '../dist/conformance.js';
 import {defineProvider} from '../dist/transport/providers.js';
 
 const HELP = `Usage:
@@ -23,6 +22,7 @@ const HELP = `Usage:
   mcp-payments-conformance --provider <path-or-json> [options]
   mcp-payments-conformance --url <base-url> [--service <name>] [--domain <domain>] [options]
   mcp-payments-conformance --list [--smoke] [--service <name>] [--domain <domain>] [--json]
+  mcp-payments-conformance --fixtures [--service <name>] [--domain <domain>]
 
 Validate the packaged @getonlane/mcp-payments SDK (--smoke) and/or any merchant,
 payment processor, or wallet service implementation against the open
@@ -34,43 +34,57 @@ Target options (choose --smoke, --provider, or --url):
   --url <base-url>                Base URL of a running Connect server (alternative to --provider)
   --service <name[,name...]>      Filter to one or more services (repeatable; e.g. BuyerVaultService)
   --domain <domain>               Filter to a domain: merchant, payment_processor, wallet, or all
-  --auth-scheme <scheme>          Auth scheme for --url (bearer_api_key, api_key_header, basic,
-                                  oauth2_client_credentials, hmac_sha256, mtls, none)
   --issuer <url>                  Processor issuer URL for --url (defaults to <base-url>/client)
+  --fixtures-file <path|json>     Run a custom JSON conformance fixture suite instead of the built-in fixtures
 
-Credentials & keys:
-  --api-key <key>                 API key for bearer_api_key or api_key_header (falls back to LANE_API_KEY)
-  --auth-json <json>              JSON ServiceAuthConfig (all 7 auth methods supported)
-  --refused-api-key <key>         API key expected to be rejected as unauthenticated
-  --refused-auth-json <json>      JSON ServiceAuthConfig expected to be rejected as unauthenticated
+Credentials & headers:
+  --api-key <key>                 Bearer API key (falls back to LANE_API_KEY)
+  --header <Name: Value>          Custom request header (repeatable)
+  --headers-json <json>           JSON object of custom request headers
+  --refused-api-key <key>         Bearer API key expected to be rejected as unauthenticated
+  --refused-header <Name: Value>  Custom request header expected to be rejected (repeatable)
+  --refused-headers-json <json>   JSON object of custom headers expected to be rejected
   --resource <url>                Merchant MCP resource URL
   --signing-key-jwk <path|json>   Merchant signing private key JWK file or inline JSON
   --wallet-key-jwk <path|json>    Wallet signing private key JWK file or inline JSON
 
 Output & inspection:
   --list                          List available conformance checks and exit
+  --fixtures                      Print the generated JSON conformance fixture suite and exit
   --json                          Print output as JSON
   -h, --help                      Show this help message
 `;
+
+function parseHeaderFlag(raw, flag) {
+  const sep = raw.indexOf(':');
+  if (sep <= 0) throw new Error(`${flag} must be formatted as "Name: Value"`);
+  const name = raw.slice(0, sep).trim();
+  const value = raw.slice(sep + 1).trim();
+  if (!name) throw new Error(`${flag} requires a non-empty header name`);
+  return [name, value];
+}
 
 /** Parses CLI flags from `argv`. */
 export function parseConformanceArgs(argv) {
   const out = {
     help: false,
     list: false,
+    fixtures: false,
+    fixturesFile: undefined,
     smoke: false,
     json: false,
     provider: undefined,
     url: undefined,
     services: [],
     domain: undefined,
-    authScheme: undefined,
     issuer: undefined,
     apiKey: undefined,
-    authJson: undefined,
+    headers: {},
+    headersJson: undefined,
     resource: undefined,
     refusedApiKey: undefined,
-    refusedAuthJson: undefined,
+    refusedHeaders: {},
+    refusedHeadersJson: undefined,
     signingKeyJwk: undefined,
     walletKeyJwk: undefined,
   };
@@ -82,6 +96,10 @@ export function parseConformanceArgs(argv) {
     }
     if (arg === '--list') {
       out.list = true;
+      continue;
+    }
+    if (arg === '--fixtures') {
+      out.fixtures = true;
       continue;
     }
     if (arg === '--smoke') {
@@ -123,14 +141,14 @@ export function parseConformanceArgs(argv) {
       out.domain = domain;
       continue;
     }
-    const authScheme = readValue('--auth-scheme');
-    if (authScheme !== undefined) {
-      out.authScheme = authScheme;
-      continue;
-    }
     const issuer = readValue('--issuer');
     if (issuer !== undefined) {
       out.issuer = issuer;
+      continue;
+    }
+    const fixturesFile = readValue('--fixtures-file');
+    if (fixturesFile !== undefined) {
+      out.fixturesFile = fixturesFile;
       continue;
     }
     const apiKey = readValue('--api-key');
@@ -138,9 +156,15 @@ export function parseConformanceArgs(argv) {
       out.apiKey = apiKey;
       continue;
     }
-    const authJson = readValue('--auth-json');
-    if (authJson !== undefined) {
-      out.authJson = authJson;
+    const header = readValue('--header');
+    if (header !== undefined) {
+      const [name, value] = parseHeaderFlag(header, '--header');
+      out.headers[name] = value;
+      continue;
+    }
+    const headersJson = readValue('--headers-json');
+    if (headersJson !== undefined) {
+      out.headersJson = headersJson;
       continue;
     }
     const resource = readValue('--resource');
@@ -153,9 +177,15 @@ export function parseConformanceArgs(argv) {
       out.refusedApiKey = refusedApiKey;
       continue;
     }
-    const refusedAuthJson = readValue('--refused-auth-json');
-    if (refusedAuthJson !== undefined) {
-      out.refusedAuthJson = refusedAuthJson;
+    const refusedHeader = readValue('--refused-header');
+    if (refusedHeader !== undefined) {
+      const [name, value] = parseHeaderFlag(refusedHeader, '--refused-header');
+      out.refusedHeaders[name] = value;
+      continue;
+    }
+    const refusedHeadersJson = readValue('--refused-headers-json');
+    if (refusedHeadersJson !== undefined) {
+      out.refusedHeadersJson = refusedHeadersJson;
       continue;
     }
     const signingKeyJwk = readValue('--signing-key-jwk');
@@ -270,6 +300,21 @@ export async function runConformanceCli(argv, deps = {}) {
     return 0;
   }
 
+  if (args.fixtures) {
+    let generated;
+    try {
+      generated = generateConformanceFixtures({
+        ...(args.services.length > 0 ? {services: args.services} : {}),
+        ...(args.domain !== undefined ? {domain: args.domain} : {}),
+      });
+    } catch (err) {
+      stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
+    }
+    stdout(`${JSON.stringify(generated, null, 2)}\n`);
+    return 0;
+  }
+
   if (!args.provider && !args.url && !args.smoke) {
     stderr(`Error: --provider, --url, or --smoke is required\n\n${HELP}`);
     return 1;
@@ -308,35 +353,30 @@ export async function runConformanceCli(argv, deps = {}) {
     }
   }
 
-  let auth;
-  const schemeName = provider ? authSchemeName(provider.authScheme) : args.authScheme;
-  if (args.authJson !== undefined) {
+  let headers;
+  if (args.headersJson !== undefined) {
     try {
-      auth = JSON.parse(args.authJson);
+      headers = {...JSON.parse(args.headersJson), ...args.headers};
     } catch (err) {
-      stderr(`Error parsing --auth-json: ${err instanceof Error ? err.message : String(err)}\n`);
+      stderr(`Error parsing --headers-json: ${err instanceof Error ? err.message : String(err)}\n`);
       return 1;
     }
-  } else {
-    const apiKey = args.apiKey ?? env.LANE_API_KEY;
-    if (apiKey !== undefined) {
-      auth = schemeName === 'api_key_header' ? {type: 'api_key_header', apiKey} : {type: 'bearer_api_key', apiKey};
-    }
+  } else if (Object.keys(args.headers).length > 0) {
+    headers = args.headers;
   }
 
-  let refusedAuth;
-  if (args.refusedAuthJson !== undefined) {
+  const apiKey = args.apiKey ?? (headers === undefined ? env.LANE_API_KEY : undefined);
+
+  let refusedHeaders;
+  if (args.refusedHeadersJson !== undefined) {
     try {
-      refusedAuth = JSON.parse(args.refusedAuthJson);
+      refusedHeaders = {...JSON.parse(args.refusedHeadersJson), ...args.refusedHeaders};
     } catch (err) {
-      stderr(`Error parsing --refused-auth-json: ${err instanceof Error ? err.message : String(err)}\n`);
+      stderr(`Error parsing --refused-headers-json: ${err instanceof Error ? err.message : String(err)}\n`);
       return 1;
     }
-  } else if (args.refusedApiKey !== undefined) {
-    refusedAuth =
-      schemeName === 'api_key_header'
-        ? {type: 'api_key_header', apiKey: args.refusedApiKey}
-        : {type: 'bearer_api_key', apiKey: args.refusedApiKey};
+  } else if (Object.keys(args.refusedHeaders).length > 0) {
+    refusedHeaders = args.refusedHeaders;
   }
 
   let resource;
@@ -369,12 +409,25 @@ export async function runConformanceCli(argv, deps = {}) {
     }
   }
 
+  let fixtures;
+  if (args.fixturesFile !== undefined) {
+    try {
+      fixtures = loadJsonInput(args.fixturesFile, readFile);
+    } catch (err) {
+      stderr(`Error loading --fixtures-file: ${err instanceof Error ? err.message : String(err)}\n`);
+      return 1;
+    }
+  }
+
   const sharedOptions = {
-    ...(auth !== undefined ? {auth} : {}),
+    ...(apiKey !== undefined ? {apiKey} : {}),
+    ...(headers !== undefined ? {headers} : {}),
     ...(resource !== undefined ? {resource} : {}),
-    ...(refusedAuth !== undefined ? {refusedAuth} : {}),
+    ...(args.refusedApiKey !== undefined ? {refusedApiKey: args.refusedApiKey} : {}),
+    ...(refusedHeaders !== undefined ? {refusedHeaders} : {}),
     ...(args.services.length > 0 ? {services: args.services} : {}),
     ...(args.domain !== undefined ? {domain: args.domain} : {}),
+    ...(fixtures !== undefined ? {fixtures} : {}),
     ...(deps.fetchImpl !== undefined ? {fetchImpl: deps.fetchImpl} : {}),
     ...(signingKeys !== undefined ? {signingKeys} : {}),
     ...(walletKey !== undefined ? {walletKey} : {}),
@@ -392,7 +445,6 @@ export async function runConformanceCli(argv, deps = {}) {
     } else {
       const report = await runServiceConformance({
         baseUrl: args.url,
-        ...(args.authScheme !== undefined ? {authScheme: args.authScheme} : {}),
         ...(args.issuer !== undefined ? {issuer: args.issuer} : {}),
         ...sharedOptions,
       });

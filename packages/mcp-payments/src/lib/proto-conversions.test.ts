@@ -182,6 +182,7 @@ describe('a checkout', () => {
     approval: {url: 'https://pay.example/approve/chk_1'},
     customerId: 'cus_9',
     buyerId: `sha256:${'a'.repeat(64)}`,
+    clientResource: 'https://agent.example/mcp',
     cartId: 'cart_7',
     authorization: {paymentMandateId: 'pm_1', paymentId: 'pay_1', processorClientId: 'https://pay.example/meta.json', at: INSTANT},
     order: {orderId: 'ord_1', confirmationJws: 'eyJ.order.sig'},
@@ -288,8 +289,9 @@ describe('sessions, handoffs and the authorized answer', () => {
 
 describe('actors, flat metadata, mandates and disputes', () => {
   it('round trips both actors, and reads an absent actor as null', () => {
-    const caller = {sub: 'user_1', clientId: 'https://agent.example'};
+    const caller = {sub: 'user_1', clientResource: 'https://agent.example/mcp'};
     expect(ACTOR.fromProto(wire(ActorSchema, ACTOR.toProto(caller)))).toEqual(caller);
+    expect(ACTOR.fromProto(wire(ActorSchema, ACTOR.toProto({sub: 'user_2'})))).toEqual({sub: 'user_2'});
     expect(ACTOR.fromProto(wire(ActorSchema, ACTOR.toProto('merchant')))).toBe('merchant');
     expect([ACTOR.fromProto(undefined), ACTOR.fromProto(wire(ActorSchema, {}))]).toEqual([null, null]);
   });

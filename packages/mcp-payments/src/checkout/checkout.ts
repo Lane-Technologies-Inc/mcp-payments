@@ -134,6 +134,7 @@ export type CheckoutData = {
   authorization?: Authorization;
   order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   delivery?: CheckoutDelivery;
+  clientResource?: string;
 };
 
 /** Decodes the cart mandate of a checkout without a signature check. */
@@ -186,6 +187,7 @@ export class Checkout {
   declare readonly authorization?: Authorization;
   declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   declare readonly delivery?: CheckoutDelivery;
+  declare readonly clientResource?: string;
   #cart?: CartMandate;
   #proofHash?: string | null;
 
@@ -242,6 +244,7 @@ export class Checkout {
           }
         : {}),
       ...(this.delivery ? {delivery: {attestationJws: this.delivery.attestationJws}} : {}),
+      ...(this.clientResource ? {clientResource: this.clientResource} : {}),
     };
   }
 
@@ -281,6 +284,7 @@ export class Checkout {
           }
         : {}),
       ...(p.delivery ? {delivery: {attestationJws: p.delivery.attestationJws}} : {}),
+      ...(p.clientResource ? {clientResource: p.clientResource} : {}),
     });
   }
 }

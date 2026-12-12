@@ -25,7 +25,7 @@ const readSigned = (list: readonly ProtoSignedMandate[]) =>
   list.map((m) => ({kind: mandateKindCodec.fromProto(m.kind, 'signed_mandate.kind'), jws: m.jws}));
 
 const RESOURCE = new URL('https://shop.signing.example/mcp');
-const CALLER = {sub: 'buyer_sig_1', clientId: 'https://agent.example/client'};
+const CALLER = {sub: 'buyer_sig_1', clientResource: 'https://agent.example/client'};
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -337,7 +337,7 @@ describe('thin client SigningRequired flow over Connect', () => {
       const {receivedJws, server} = buildMockSigningServer(merchantKey.publicKey);
 
       const lane = createLanePayments({
-        auth: {type: 'bearer_api_key', apiKey: 'sk_test_client_signing'},
+        apiKey: 'sk_test_client_signing',
         resource: RESOURCE,
         ...(mode === 'signingKeys' ? {signingKeys: merchantKey} : {signer: hook!.signer}),
         fetchImpl: server.fetch,
@@ -415,7 +415,7 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
 
     const lane = createLanePayments({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_managed'},
+      apiKey: 'sk_test_managed',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });
@@ -452,7 +452,7 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
 
     const lane = createLanePayments({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_res'},
+      apiKey: 'sk_test_res',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });

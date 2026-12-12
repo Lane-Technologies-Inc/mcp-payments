@@ -49,16 +49,19 @@ message Refusal {
   string message = 2;
 }
 
-// The end user and the agent client that the merchant authenticated in its own
-// middleware. The processor trusts the merchant for it and scopes the cart and the
-// checkout to `sub`.
+// The end user and optional calling AI agent that the merchant authenticated in
+// its own middleware. The processor trusts the merchant for it and scopes the
+// cart and the checkout to `sub`.
 message Caller {
   // The subject of the end user, as the merchant authenticated it
   // (`token.sub`).
   string sub = 1;
-  // The OAuth client of the agent that made the call (`token.client_id` or
-  // `azp`).
-  string client_id = 2;
+  // Deprecated: opaque per-merchant OAuth `client_id` / `azp` is no longer
+  // required. Use `client_resource` to identify the calling agent.
+  string client_id = 2 [deprecated = true];
+  // Optional canonical HTTPS resource URL (or CIMD URL) of the calling AI agent
+  // or MCP client, used to attribute calls and checkouts to a specific agent.
+  optional string client_resource = 3;
 }
 
 // The call acts for the merchant itself, for example from a background worker,

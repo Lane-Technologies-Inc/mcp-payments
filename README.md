@@ -42,9 +42,10 @@ environment. `resolveCaller` reads the caller from the request context that
 `lane.fromContext(extra)` receives. An operation without a caller is refused
 with `ap2_caller_unauthenticated`. Build the caller from the verified claims of
 the request token: `sub` is the user, and Lane gives each `sub` its own carts
-and checkouts. `clientId` is the OAuth client id of the agent. It is not a
-secret, and the library sends it to Lane; never use the bearer token as
-`clientId`.
+and checkouts. Optional `clientResource` is the calling AI agent's canonical
+HTTPS resource URL (for example its Client ID Metadata Document URL) so Lane and
+your server can track which agent initiated each checkout and billing event;
+never pass the bearer token as `sub` or `clientResource`.
 
 ```ts
 import {
@@ -55,10 +56,11 @@ import {
 } from '@getonlane/mcp-payments';
 
 const lane = createLanePayments({
-  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
+  apiKey: process.env.LANE_API_KEY!,
   resource: new URL('https://reports.acme.example/mcp'),
-  // Optional: set when multiple MCP servers share one Lane company API key.
-  // lane: {clientId: process.env.LANE_CLIENT_ID},
+  // Optional: set custom static or per-request headers (undefined entries are skipped).
+  // Use x-lane-client-id when multiple MCP servers share one Lane company API key.
+  // headers: {'x-lane-client-id': process.env.LANE_CLIENT_ID},
   resolveCaller: (extra) => callerFromAuth(extra),
 });
 
@@ -435,7 +437,7 @@ that is not https; a signature of the wrong length rejects with
 
 ```ts
 const lane = createLanePayments({
-  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
+  apiKey: process.env.LANE_API_KEY!,
   resource: new URL('https://shop.example/mcp'),
   signer: {
     kid: 'shop-sig-2026',
@@ -466,12 +468,12 @@ The record holds `merchant`, `products`, `identities`,
 your own reference to a `signer` hook that you pass. An operation refuses
 a record that `createLanePayments` did not return.
 
-`createLanePayments` refuses missing or mismatched `auth` for the provider's
-auth scheme, `signingKeys` together with `signer`, `signingJwksUri` without
-`signingKeys`, also when `merchant` carries it, and a `provider` whose role,
-protocol, auth scheme, API version, version header or base URL it cannot use,
-with a `TypeError` that names the field. A conflicting top-level `resource`,
-`merchantId`, or `signingJwksUri` throws `RangeError`; set each field once.
+`createLanePayments` refuses blank `apiKey`, malformed `headers`, `signingKeys`
+together with `signer`, `signingJwksUri` without `signingKeys`, also when
+`merchant` carries it, and a `provider` whose role, protocol, API version,
+version header or base URL it cannot use, with a `TypeError` that names the
+field. A conflicting top-level `resource`, `merchantId`, or `signingJwksUri`
+throws `RangeError`; set each field once.
 
 The SDK calls only the `mcp_payments.processor.v1` services of the processor.
 The processor calls its wallet and its settlement backend; the SDK never does.
@@ -526,18 +528,18 @@ defines the wire between a merchant and a payment processor, in four packages:
 | `mcp_payments.registry.v1` | `Provider` and `ProviderRegistry`, the config of a provider (section 8) |
 
 Lane is one processor that serves this interface. A refusal is an answer: each response has `oneof outcome`
-with a `Refusal refusal` member. `@getonlane/mcp-payments-proto` ships only `proto/`, `buf.yaml`
-(BSR module `buf.build/lane/mcp-payments`), and generated Protobuf-ES v2 serialization schemas and
+with a `Refusal refusal` member. `@getonlane/mcp-payments-proto` ships `proto/`, `buf.yaml`
+(BSR module `buf.build/lane/mcp-payments`), `buf.gen.yaml`, and generated Protobuf-ES v2 serialization schemas and
 Connect service descriptors (`@bufbuild/protobuf`), with zero SDK classes or business logic. Neither
 the merchant SDK nor any processor server shares domain types across the proto boundary: each side
 serializes and deserializes generated protobuf messages directly.
 
 Over HTTP, the SDK posts each call in the binary protobuf format to
 `<base URL>/mcp_payments.processor.v1.<Service>/<Method>` of the provider
-(`https://api.getonlane.com` for `LANE_PROCESSOR`), with three headers on every
-call: `authorization: Bearer <apiKey>` for the scheme `bearer_api_key`, the SDK
-`user-agent`, and the API version in the header of the provider
-(`mcp-payments-version: 2026-12-08`). Each attempt
+(`https://pay.getonlane.com` for `LANE_PROCESSOR`), sending `authorization: Bearer <apiKey>`
+when `apiKey` is set, any entries returned by `headers` (which can add custom headers such as
+`x-lane-client-id` or override `authorization`), the SDK `user-agent`, and the API version in
+the header of the provider (`mcp-payments-version: 2026-12-08`). Each attempt
 waits at most 30 seconds by default (`attemptTimeoutMs`). The SDK retries a call
 only when a repeat cannot do harm: a read (`NO_SIDE_EFFECTS` in the proto), an
 `IDEMPOTENT` rpc (`ArchiveProduct`, `DetachPaymentMethod`, `EmitCharges`), or a
@@ -545,9 +547,37 @@ request with a non-blank idempotency key. It retries a network failure, a
 timeout, `unavailable`, `resource_exhausted` and `unknown`, at most five times
 with jittered exponential backoff. A server that answers the SDK mounts the
 services at those paths with the Connect protocol and the binary format, and
-reads the three headers.
+reads the headers it requires.
 
-Four scripts in `@getonlane/mcp-payments-proto` maintain the contract:
+### Inspecting service definitions & code generation
+
+Import `@getonlane/mcp-payments/services` to inspect every generated Connect service descriptor,
+its typed `*ServiceHandlers`, its exact `.proto` source file and RPC method catalog
+(`SERVICE_DEFINITIONS`), and the `buf generate` codegen recipe (`SERVICE_CODEGEN`):
+
+```ts
+import {
+  MERCHANT_SERVICES,
+  PAYMENT_PROCESSOR_SERVICES,
+  SERVICE_CODEGEN,
+  SERVICE_DEFINITIONS,
+  WALLET_SERVICES,
+} from '@getonlane/mcp-payments/services';
+
+console.log(SERVICE_CODEGEN);
+// { packageName: '@getonlane/mcp-payments-proto', command: 'buf generate',
+//   bufConfig: 'buf.yaml', genConfig: 'buf.gen.yaml', plugin: '@bufbuild/protoc-gen-es', ... }
+
+for (const svc of SERVICE_DEFINITIONS) {
+  console.log(`${svc.name} (${svc.domain}) <- ${svc.protoFile}`);
+  for (const rpc of svc.methods) {
+    console.log(`  ${rpc.path} [${rpc.idempotency}] ${rpc.inputType} -> ${rpc.outputType}`);
+  }
+}
+```
+
+Four scripts in `@getonlane/mcp-payments-proto` maintain and verify code generation from `proto/`
+using `buf.yaml` and `buf.gen.yaml` (`@bufbuild/protoc-gen-es`):
 
 ```sh
 pnpm proto:lint      # buf lint (STANDARD)
@@ -575,7 +605,7 @@ import acmeWallet from './acme-wallet.provider.json' with {type: 'json'};
 export const lane = createLanePayments({
   provider: defineProvider(acmePay),
   wallets: [defineProvider(acmeWallet)],
-  auth: {type: 'bearer_api_key', apiKey: process.env.ACME_PAY_API_KEY!},
+  apiKey: process.env.ACME_PAY_API_KEY!,
   resource: new URL('https://shop.example/mcp'),
 });
 ```
@@ -625,7 +655,7 @@ const localProcessor = defineProvider({
 export const lane = createLanePayments({
   provider: localProcessor,
   wallets: [LANE_WALLET],
-  auth: {type: 'bearer_api_key', apiKey: process.env.LANE_API_KEY!},
+  apiKey: process.env.LANE_API_KEY!,
   resource: new URL('https://shop.example/mcp'),
 });
 ```
@@ -672,24 +702,31 @@ To build a custom payment processor (with zero catalog, cart, or CRM state):
      --service BuyerVaultService \
      --api-key "$PROCESSOR_API_KEY"
 
-   # Verify one domain (merchant | payment_processor | wallet), run SDK smoke checks, or inspect all checks
+   # Verify one domain (merchant | payment_processor | wallet), run SDK smoke checks, or inspect checks and generated JSON fixtures
    npx mcp-payments-conformance --provider ./provider.json --domain payment_processor --api-key "$PROCESSOR_API_KEY"
    npx mcp-payments-conformance --smoke
    npx mcp-payments-conformance --list
+   npx mcp-payments-conformance --fixtures --service BuyerVaultService
    ```
    For live servers that verify merchant or wallet JWS signatures against pinned public keys, pass `--signing-key-jwk <path-or-json>` and `--wallet-key-jwk <path-or-json>`. Every declared check passes; undeclared services report `unsupported`.
 
-   TypeScript and Node test suites can also call the conformance runner programmatically via `@getonlane/mcp-payments/conformance`:
+   Conformance checks and per-service RPC liveness scenarios are generated directly from the protobuf service definitions in `@getonlane/mcp-payments-proto`, and all 20 chained multi-step scenarios (inputs, `{{steps.<id>.*}}` bindings, and expected protobuf JSON outputs) live in one single fixture file shipped at `@getonlane/mcp-payments/conformance/fixtures.json` (`CONFORMANCE_FIXTURES`). Call `generateConformanceFixtures()` (or pass `--fixtures`) to export the complete generated JSON fixture suite for other languages, or pass `fixtures` (`--fixtures-file`) to run custom JSON scenarios:
    ```ts
-   import {runServiceConformance, runSmokeChecks} from '@getonlane/mcp-payments/conformance';
+   import {
+     CONFORMANCE_FIXTURES,
+     generateConformanceFixtures,
+     runServiceConformance,
+     runSmokeChecks,
+   } from '@getonlane/mcp-payments/conformance';
 
    const smoke = await runSmokeChecks();
    if (!smoke.ok) throw new Error(JSON.stringify(smoke.checks, null, 2));
 
+   const vaultFixtures = generateConformanceFixtures({services: ['BuyerVaultService']});
    const report = await runServiceConformance({
      baseUrl: 'http://127.0.0.1:3010',
      services: ['BuyerVaultService'],
-     auth: {type: 'bearer_api_key', apiKey: process.env.PROCESSOR_API_KEY!},
+     apiKey: process.env.PROCESSOR_API_KEY!,
    });
    if (!report.ok) throw new Error(JSON.stringify(report.checks, null, 2));
    ```
@@ -702,8 +739,8 @@ To build a custom payment processor (with zero catalog, cart, or CRM state):
 
 | Package | Purpose |
 |---|---|
-| `@getonlane/mcp-payments` | Merchant SDK surface (`.`): `createLanePayments`, price classes (`FixedPrice`, `VariablePrice`, `RecurringPrice`, `DiscountPrice`), `DiscountProduct`, `defineProduct`, `computeProofHash`, `extractBuyerId`, `generateLaneKeyPair`, `exportPublicJwks`, `verifyWebhook`, `AP2Mandate`, `defineMandateExtension`, `verifyChargeReceiptJws`, error classes (`PaymentNotAdmitted`, `LaneManagedApiError`, `Ap2CryptoError`), built-in providers (`LANE_PROCESSOR`, `LANE_WALLET`, `defineProvider`), and portable caller/result types |
-| `@getonlane/mcp-payments/conformance` | Black-box service conformance and packaged SDK smoke harness (`runConformance`, `runServiceConformance`, `runSmokeChecks`, `listConformanceChecks`, `CONFORMANCE_SERVICES`, `CONFORMANCE_DOMAINS`) covering all 13 `mcp_payments.processor.v1` services over Connect/protobuf |
-| `@getonlane/mcp-payments-proto` | Pure protobuf wire contract: `.proto` definitions (`merchant.proto`, `payment_processor.proto`, `wallet.proto`, `common.proto`, `registry.proto`, `webhook.proto`), `buf.yaml`, and generated Protobuf-ES v2 serialization schemas and Connect service descriptors |
+| `@getonlane/mcp-payments` | Merchant SDK surface (`.`): `createLanePayments`, price classes (`FixedPrice`, `VariablePrice`, `RecurringPrice`, `DiscountPrice`), `DiscountProduct`, `defineProduct`, `computeProofHash`, `extractBuyerId`, `generateLaneKeyPair`, `exportPublicJwks`, `verifyWebhook`, `AP2Mandate`, `defineMandateExtension`, `verifyChargeReceiptJws`, error classes (`PaymentNotAdmitted`, `LaneManagedApiError`, `Ap2CryptoError`), built-in providers (`LANE_PROCESSOR`, `LANE_WALLET`, `defineProvider`), and portable caller/header/result types |
+| `@getonlane/mcp-payments/conformance` | Service-definition-generated conformance suite and JSON fixture harness (`CONFORMANCE_FIXTURES`, `generateConformanceFixtures`, `runConformance`, `runServiceConformance`, `runSmokeChecks`, `listConformanceChecks`, `CONFORMANCE_SERVICES`, `CONFORMANCE_DOMAINS`) plus the single declarative fixture file at `@getonlane/mcp-payments/conformance/fixtures.json` |
+| `@getonlane/mcp-payments-proto` | Pure protobuf wire contract: `.proto` definitions (`merchant.proto`, `payment_processor.proto`, `wallet.proto`, `common.proto`, `registry.proto`, `webhook.proto`), `buf.yaml`, `buf.gen.yaml`, and generated Protobuf-ES v2 serialization schemas and Connect service descriptors |
 
 `AGENTS.md` describes the source layout.

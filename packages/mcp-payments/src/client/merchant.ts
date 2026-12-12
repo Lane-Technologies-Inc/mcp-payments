@@ -8,8 +8,7 @@ import type {ResolveCaller} from '../checkout/identities.js';
 import {assertLaneUrl} from '../lib/common.js';
 import type {LaneCryptoKey, LaneKeyPair} from '../lib/crypto.js';
 import type {SignerConfig} from '../signer/signers.js';
-import type {ServiceAuthConfig} from '../transport/auth.js';
-import type {LaneIntegrationConfig} from '../transport/lane.js';
+import type {RequestHeaders} from '../transport/auth.js';
 import type {Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
@@ -21,17 +20,21 @@ export type ResolveCart<Ctx = unknown> = (
 ) => string | null | undefined | Promise<string | null | undefined>;
 
 /**
- * The config of `createLanePayments`. It names the merchant, the processor, the authentication method for that
- * processor, the wallets and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
+ * The config of `createLanePayments`. It names the merchant, the processor, an optional bearer `apiKey` and custom
+ * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
  * checkout.
  */
 export type LanePaymentsConfig<Ctx = unknown> = {
   /**
-   * Authentication method for calling the processor service (`bearer_api_key`, `api_key_header`, `basic`,
-   * `bearer_token`, `oauth2_client_credentials`, `hmac_sha256`, `mtls`, or `none`). Required whenever
-   * `provider.authScheme` requires credentials (such as the default `LANE_PROCESSOR`).
+   * Optional bearer API key sent as `authorization: Bearer <apiKey>` on every outbound processor RPC.
    */
-  auth?: ServiceAuthConfig;
+  apiKey?: string;
+  /**
+   * Optional custom HTTP headers (a static object or per-request sync/async function) sent on every outbound processor
+   * RPC — for example `{'x-lane-client-id': process.env.LANE_CLIENT_ID}` to isolate multiple servers sharing one Lane
+   * key, `{'x-api-key': ...}`, or dynamic auth headers. Entries with `undefined` values are omitted.
+   */
+  headers?: RequestHeaders;
   /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
   provider?: Provider;
   /**
@@ -46,12 +49,6 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   merchant?: MerchantConfig | MerchantConfigInput;
   /** The Lane merchant id (`mch_...`), merged into `merchant`. With Lane's signer, it names the key set Lane publishes for the merchant. */
   merchantId?: string;
-  /**
-   * Optional Lane-specific integration settings (such as a server `clientId` from the Lane Console to isolate
-   * catalogs, carts, and checkouts across multiple MCP servers sharing one company API key). Not required for the
-   * library to function with Lane or with any other payment processor, merchant host, or wallet.
-   */
-  lane?: LaneIntegrationConfig;
   /**
    * The public URL where the merchant serves `exportPublicJwks(signingKeys)`, merged into `merchant`. Only with
    * `signingKeys`; with any other signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on

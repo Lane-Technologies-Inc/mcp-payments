@@ -12,7 +12,7 @@ import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 import {webCryptoHook} from '../../fixtures/signer-hook.fixture.js';
 
 const RESOURCE = new URL('https://shop.prepared.example/mcp');
-const CALLER = {sub: 'buyer_prep_1', clientId: 'https://agent.example/client'};
+const CALLER = {sub: 'buyer_prep_1', clientResource: 'https://agent.example/client'};
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
 const CHECKOUT = 'chk_prep_1';
 const OTHER = 'chk_forged_9';
@@ -234,7 +234,7 @@ const RPCS: Rpc[] = ['requirePayment', 'emitCharge', 'emitChargeOnCart', 'emitCh
 async function attempt(rpc: Rpc, tamper: Tamper) {
   const hook = webCryptoHook(await generateLaneKeyPair({kid: `k_${rpc}`}));
   const server = tamperingServer(tamper);
-  const lane = createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_prepared'}, resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
+  const lane = createLanePayments({apiKey: 'sk_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
   try {
     return {hook, outcome: await CALLS[rpc](lane.as(CALLER)).then((value) => ({value}), (error: unknown) => ({error}))};
   } finally {
@@ -315,7 +315,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
   it('refuses a cart that drops requested buyer fields or mismatches expiresInSeconds', async () => {
     const hook = webCryptoHook(await generateLaneKeyPair({kid: 'k_fields'}));
     const server = tamperingServer((a) => a);
-    const lane = createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_prepared'}, resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
+    const lane = createLanePayments({apiKey: 'sk_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
     await expect(
       lane.as(CALLER).requirePayment({
         tool: 'buy_widget',

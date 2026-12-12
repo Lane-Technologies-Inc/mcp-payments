@@ -2,7 +2,6 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import ts from 'typescript';
-import {AuthScheme} from '@getonlane/mcp-payments-proto/registry/v1';
 import {describe, expect, expectTypeOf, it} from 'vitest';
 import {
   AP2Mandate,
@@ -134,13 +133,13 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
       'CartMandate', 'CartSelector', 'CartStatus', 'CartStatusState', 'CatalogSyncResult', 'ChargeReceipt', 'ChargeUsage',
       'ChargeUsageInput', 'Checkout', 'CheckoutPricingUpdatedResult', 'CloseCheckoutResult', 'DeliveryAttestationMandate',
       'DiscountProductInput', 'EmitChargeOptions', 'EmitChargeResult', 'EmitSubscriptionResult', 'Instant',
-      'JsonExtensions', 'JsonValue', 'LaneCryptoKey', 'LaneIdentities', 'LaneIntegrationConfig', 'LaneKeyPair', 'LanePayments',
+      'JsonExtensions', 'JsonValue', 'LaneCryptoKey', 'LaneIdentities', 'LaneKeyPair', 'LanePayments',
       'LanePaymentsConfig', 'LaneProducts', 'LineItem', 'LineItemInput', 'LineItemPrice',
       'MandateExtensionDefinition', 'MandateGraph', 'McpToolResult', 'MerchantClient', 'MerchantConfig',
       'OpenPaymentMandate', 'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout', 'PaidToolCall',
       'PaidToolCloseOptions', 'PaidToolDefinition', 'PaidToolHandler', 'PaidToolPricingOptions', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
       'PersistedMandateRecord', 'Product', 'ProductInput', 'ProofEvidence', 'Provider',
-      'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'ResolveCart', 'SavedCard', 'ServiceAuthConfig',
+      'RequestHeaderContext', 'RequestHeaders', 'RequirePaymentOptions', 'RequirePaymentResult', 'ResolveCaller', 'ResolveCart', 'SavedCard',
       'SessionCart', 'SignerConfig', 'SubmitDisputeEvidenceResult', 'ToolCall', 'ToolChargeOptions',
       'ToolDefinition', 'ToolHandler', 'ToolProductInput', 'UpdateCheckoutPricingOptions',
       'UpdateCheckoutPricingResult', 'UpdateCheckoutReceiptResult', 'VariablePriceAdjustment',
@@ -151,20 +150,27 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
   './conformance': {
     values: [
       'CONFORMANCE_DOMAINS',
+      'CONFORMANCE_FIXTURES',
       'CONFORMANCE_SERVICES',
+      'generateConformanceFixtures',
       'listConformanceChecks',
       'runConformance',
       'runServiceConformance',
       'runSmokeChecks',
     ],
     types: [
+      'ConformanceArtifactSpec',
       'ConformanceCheck',
       'ConformanceCheckSpec',
       'ConformanceDomain',
+      'ConformanceExpectation',
+      'ConformanceFixtureSuite',
       'ConformanceOptions',
       'ConformanceReport',
+      'ConformanceScenarioFixture',
       'ConformanceServiceInfo',
       'ConformanceStatus',
+      'ConformanceStepFixture',
       'ServiceConformanceOptions',
     ],
   },
@@ -173,16 +179,15 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
 const OPTION_FIELDS: Record<string, readonly string[]> = {
   AP2MandateBaseInit: ['aud', 'checkoutId', 'exp', 'extensions', 'iat', 'id', 'iss', 'jti', 'jws', 'links', 'mandate_links', 'sub'],
   ChargeUsageInput: ['periodEnd', 'periodStart', 'quantity', 'unit'],
-  ConformanceOptions: ['attemptTimeoutMs', 'auth', 'backoff', 'domain', 'fetchImpl', 'now', 'openDispute', 'refusedAuth', 'resource', 'services', 'signingKeys', 'walletKey'],
+  ConformanceOptions: ['apiKey', 'attemptTimeoutMs', 'backoff', 'domain', 'fetchImpl', 'fixtures', 'headers', 'openDispute', 'refusedApiKey', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey'],
   DiscountProductInput: ['appliesToProductId', 'description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
   EmitChargeOptions: [
     'amountCents', 'args', 'budgetCents', 'cartId', 'checkoutId', 'description', 'discountCents', 'follows',
     'idempotencyKey', 'lineItemId', 'lineItems', 'predictedBudgetCents', 'reason', 'reopenClosedCart',
     'requiredBuyerFields', 'tool', 'usage',
   ],
-  LaneIntegrationConfig: ['clientId'],
   LanePaymentsConfig: [
-    'auth', 'fetchImpl', 'lane', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveCaller', 'resolveCart', 'resource', 'savePaymentMethod',
+    'apiKey', 'fetchImpl', 'headers', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveCaller', 'resolveCart', 'resource', 'savePaymentMethod',
     'signer', 'signingJwksUri', 'signingKeys', 'wallets', 'webhooks',
   ],
   LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'price', 'productId', 'quantity', 'title', 'version'],
@@ -198,13 +203,9 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'item', 'lineItems', 'paymentMethod', 'paymentMethods', 'predictedBudgetCents', 'price', 'productId', 'quantity',
     'requiredBuyerFields', 'resource', 'savePaymentMethod', 'savedCards', 'tool',
   ],
-  ServiceAuthConfig: [
-    'apiKey', 'clientId', 'clientSecret', 'getToken', 'headerName', 'keyId', 'keyIdHeader', 'password', 'scopes', 'secret',
-    'timestampHeader', 'tokenUrl', 'type', 'username',
-  ],
   ServiceConformanceOptions: [
-    'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'auth', 'authScheme', 'backoff', 'baseUrl', 'domain', 'fetchImpl', 'issuer', 'jwksUrl',
-    'now', 'openDispute', 'provider', 'refusedAuth', 'resource', 'services', 'signingKeys', 'walletKey',
+    'apiKey', 'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'backoff', 'baseUrl', 'domain', 'fetchImpl', 'fixtures', 'headers', 'issuer', 'jwksUrl',
+    'openDispute', 'provider', 'refusedApiKey', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey',
   ],
   SignerConfig: ['alg', 'kid', 'sign', 'signingJwksUri'],
   ToolChargeOptions: ['cartId', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'reason', 'usage'],
@@ -289,8 +290,8 @@ function declaredFields(symbol: ts.Symbol): string[] {
 }
 
 describe('the public surface exports only what a merchant passes, receives, implements or verifies', () => {
-  it('exports only the root merchant entry point, ./conformance, and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
-    expect(Object.keys(pkg.exports).sort()).toEqual(['.', './conformance', './package.json']);
+  it('exports only the root merchant entry point, ./conformance, ./conformance/fixtures.json, and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
+    expect(Object.keys(pkg.exports).sort()).toEqual(['.', './conformance', './conformance/fixtures.json', './package.json']);
     expect(publicBarrels.map((b) => b.subpath).sort()).toEqual(Object.keys(SURFACE).sort());
   });
 
@@ -350,17 +351,17 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       return Response.json({code: 'not_found', message: 'not found'}, {status: 404});
     }) as typeof fetch;
     const lane = createLanePayments({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_surface'},
+      apiKey: 'sk_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       ...({apiBaseUrl: new URL('https://evil.example'), processorClient: {}, acceptedProcessors: []} as object),
     });
-    await lane.as({sub: 'buyer_1', clientId: 'https://agent.example/client'}).getCheckout('chk_1').catch(() => null);
+    await lane.as({sub: 'buyer_1', clientResource: 'https://agent.example/client'}).getCheckout('chk_1').catch(() => null);
     await lane.products.get('p_1');
-    expect(urls.map((u) => new URL(u).origin)).toEqual(['https://api.getonlane.com', 'https://api.getonlane.com']);
+    expect(urls.map((u) => new URL(u).origin)).toEqual(['https://pay.getonlane.com', 'https://pay.getonlane.com']);
     urls.length = 0;
     const other = createLanePayments({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_surface'},
+      apiKey: 'sk_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       provider: {...LANE_PROCESSOR, id: 'acme', baseUrl: 'https://pay.acme.example'},
@@ -368,7 +369,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     await other.products.get('p_1');
     expect(urls.map((u) => new URL(u).origin)).toEqual(['https://pay.acme.example']);
     expect(() =>
-      createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_surface'}, resource: new URL('https://shop.surface.example/mcp'), provider: LANE_WALLET}),
+      createLanePayments({apiKey: 'sk_test_surface', resource: new URL('https://shop.surface.example/mcp'), provider: LANE_WALLET}),
     ).toThrow(/role/);
   });
 
@@ -432,13 +433,13 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     }) as typeof fetch;
     const store = {getCheckout: () => Promise.reject(new Error('a merchant store was read'))};
     const lane = createLanePayments({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_surface'},
+      apiKey: 'sk_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       ...({store} as object),
     });
-    await expect(lane.as({sub: 'buyer_1', clientId: 'https://agent.example/client'}).getCheckout('chk_1')).rejects.toThrow(/not_found/);
-    expect(urls.map((u) => new URL(u).href)).toEqual(['https://api.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout']);
+    await expect(lane.as({sub: 'buyer_1', clientResource: 'https://agent.example/client'}).getCheckout('chk_1')).rejects.toThrow(/not_found/);
+    expect(urls.map((u) => new URL(u).href)).toEqual(['https://pay.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout']);
   });
 
   it('exports defineMandateExtension, which trims the namespace and refuses a blank one', () => {
@@ -458,25 +459,30 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     });
   });
 
-  it('refuses a public config without auth for an authenticated provider, and accepts a none provider without credentials', async () => {
+  it('accepts createLanePayments with optional apiKey and custom headers, and refuses blank apiKey', async () => {
     const signingKeys = await generateLaneKeyPair();
-    expect(() =>
+    expect(
       createLanePayments({resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
-    ).toThrow(/auth/);
+    ).toBeDefined();
     expect(
       createLanePayments({
-        provider: {...LANE_PROCESSOR, authScheme: AuthScheme.NONE},
         resource: new URL('https://shop.surface.example/mcp'),
+        headers: {'x-lane-client-id': 'mcpc_surface'},
         signingKeys,
       }),
     ).toBeDefined();
+    expect(() =>
+      createLanePayments({apiKey: '  ', resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
+    ).toThrow(/apiKey/);
   });
 });
 
 export function refusedAtCompileTime(lane: LanePayments, signingKeys: Parameters<typeof createLanePayments>[0]['signingKeys']): void {
-  const base = {auth: {type: 'bearer_api_key', apiKey: 'sk_test_x'} as const, resource: new URL('https://shop.example/mcp'), signingKeys};
+  const base = {apiKey: 'sk_test_x', resource: new URL('https://shop.example/mcp'), signingKeys};
   // @ts-expect-error
-  createLanePayments({...base, apiKey: 'sk_test_x'});
+  createLanePayments({...base, auth: {type: 'bearer_api_key', apiKey: 'sk_test_x'}});
+  // @ts-expect-error
+  createLanePayments({...base, lane: {clientId: 'mcpc_1'}});
   // @ts-expect-error
   createLanePayments({...base, apiBaseUrl: new URL('https://api.example')});
   // @ts-expect-error
@@ -488,7 +494,7 @@ export function refusedAtCompileTime(lane: LanePayments, signingKeys: Parameters
   // @ts-expect-error
   createLanePayments({...base, hostedCheckout: {baseUrl: new URL('https://checkout.example')}});
   // @ts-expect-error
-  createLanePayments({...base, auth: {type: 'bearer_api_key'}});
+  lane.as({sub: 'u1', clientId: 'opaque_1'});
   const hook = {kid: 'k', signingJwksUri: new URL('https://shop.example/jwks.json')};
   // @ts-expect-error
   createLanePayments({...base, signingKeys: undefined, signer: {...hook, alg: 'HS256', sign: async (d: Uint8Array) => d}});

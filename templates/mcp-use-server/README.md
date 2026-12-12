@@ -14,9 +14,9 @@ with your API key, so the server needs no keys or database of its own.
    sign the PCI DSS SAQ A attestation, and use a live key `lane_org_sk_live_...`.)
 3. **Implement caller authentication in `src/caller.ts`.** Implement `callerFromVerifiedToken` before you test
    paid calls or deploy: until then, every request with a bearer token fails closed. Verify the token with your
-   authorization server and return `{sub, clientId}` from its verified claims. `sub` is the user (Lane isolates
-   carts and checkouts per `sub`), and `clientId` is the agent's OAuth client id. Never pass the bearer token as
-   either value.
+   authorization server and return `{sub, clientResource}` from its verified claims. `sub` is the user (Lane isolates
+   carts and checkouts per `sub`), and optional `clientResource` is the calling agent's canonical HTTPS URL (for example
+   its Client ID Metadata Document URL). Never pass the bearer token as either value.
 
 ## Run the server
 
@@ -27,8 +27,9 @@ LANE_API_KEY=lane_org_sk_test_... pnpm dev
 ```
 
 When deploying (or running multiple MCP servers against Lane with one company API key), set `RESOURCE` to your public
-HTTPS MCP endpoint URL and optionally set `LANE_CLIENT_ID` (generated when you register the server in the Lane Console;
-`lane: {clientId}` is optional and Lane-specific — single-server setups and non-Lane processors do not need it):
+HTTPS MCP endpoint URL and optionally set `LANE_CLIENT_ID` (generated when you register the server in the Lane Console,
+forwarded via `headers: {'x-lane-client-id': LANE_CLIENT_ID}` — single-server setups and non-Lane processors do not
+need it):
 
 ```bash
 LANE_API_KEY=lane_org_sk_live_... \

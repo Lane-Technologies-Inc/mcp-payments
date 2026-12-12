@@ -167,9 +167,9 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const refuseFetch: typeof fetch = async (input) => {
         throw new Error(`the smoke check sent a request to ${String(input)}`);
       };
-      const auth = {type: 'bearer_api_key', apiKey: 'sk_test_smoke'} as const;
+      const apiKey = 'sk_test_smoke';
       const resource = new URL('https://shop.example/mcp');
-      const lane = createLanePayments({auth, resource, fetchImpl: refuseFetch});
+      const lane = createLanePayments({apiKey, resource, fetchImpl: refuseFetch});
       expectThat(
         Object.keys(lane).sort().join(',') === 'disputes,identities,merchant,paymentMethods,products,webhooks',
         `unexpected LanePayments keys: ${Object.keys(lane).sort().join(',')}`,
@@ -180,11 +180,11 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       expectThat(lane.capability().signing_mode === 'managed', 'default signing_mode was not managed');
       expectThrows(() => lane.capability.call({...lane} as typeof lane), TypeError, 'detached capability() did not throw TypeError');
 
-      const ignored = createLanePayments({auth, resource, fetchImpl: refuseFetch, ...({store: {}} as object)});
+      const ignored = createLanePayments({apiKey, resource, fetchImpl: refuseFetch, ...({store: {}} as object)});
       expectThat(ignored.capability().signing_mode === 'managed', 'legacy store option altered signing_mode');
 
       const signingKeys = await generateLaneKeyPair();
-      const inProcess = createLanePayments({auth, resource, signingKeys, fetchImpl: refuseFetch});
+      const inProcess = createLanePayments({apiKey, resource, signingKeys, fetchImpl: refuseFetch});
       expectThat(inProcess.capability().signing_mode === 'self_managed', 'signingKeys did not enable self_managed mode');
       expectThat(typeof inProcess.products.get === 'function', 'inProcess.products.get is not a function');
       expectThat(typeof inProcess.identities.get === 'function', 'inProcess.identities.get is not a function');
@@ -205,7 +205,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
           return new Uint8Array(signature);
         },
       };
-      const hooked = createLanePayments({auth, resource, signer, fetchImpl: refuseFetch});
+      const hooked = createLanePayments({apiKey, resource, signer, fetchImpl: refuseFetch});
       const signed = await hooked.signMandate(new SmokeMandate({iss: resource.href}));
       const verified = await AP2Mandate.verify(signed.jws!, signingKeys.publicKey, 'smoke+jwt');
       expectThat(verified.kid === signingKeys.kid, 'AP2Mandate.verify returned a different kid');
@@ -213,16 +213,20 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         new TextDecoder().decode(seen[0]) === signed.jws!.split('.').slice(0, 2).join('.'),
         'custom signer hook did not receive exact JWS signing input',
       );
-      expectThrows(() => createLanePayments({auth, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
+      expectThrows(() => createLanePayments({apiKey, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
       expectThat(lane.capability().version === '1.0', `unexpected capability version: ${lane.capability().version}`);
       expectThat(typeof lane.as(null).requirePayment === 'function', 'lane.as(null).requirePayment is not a function');
       expectThat(!('requirePayment' in lane.asMerchant()), 'lane.asMerchant() exposed requirePayment');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: `whsec_${'A'.repeat(32)}`}), /webhook-id/, 'verifyWebhook did not require webhook-id');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
       await expectRejects(lane.webhooks.handle({rawBody: '{}', headers: {}}), TypeError, 'webhooks.handle without secret did not reject with TypeError');
-      expectThrows(() => createLanePayments({resource}), /auth/, 'createLanePayments without auth did not throw');
+      expectThat(
+        createLanePayments({resource, headers: {'x-lane-client-id': 'mcpc_smoke'}, fetchImpl: refuseFetch}).capability().version === '1.0',
+        'createLanePayments with custom headers and no apiKey failed',
+      );
+      expectThrows(() => createLanePayments({apiKey: '  ', resource}), TypeError, 'createLanePayments with blank apiKey did not throw TypeError');
       expectThrows(
-        () => createLanePayments({auth, resource: resource.href as unknown as URL}),
+        () => createLanePayments({apiKey, resource: resource.href as unknown as URL}),
         TypeError,
         'createLanePayments with string resource did not throw TypeError',
       );
@@ -311,7 +315,9 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const conformanceSpecifier = `${PACKAGE_NAME}/conformance`;
       const mod = (await import(conformanceSpecifier)) as {
         CONFORMANCE_DOMAINS?: readonly string[];
+        CONFORMANCE_FIXTURES?: {scenarios: readonly unknown[]};
         CONFORMANCE_SERVICES?: readonly unknown[];
+        generateConformanceFixtures?: (filter?: {services?: readonly string[]}) => {scenarios: readonly {name: string}[]};
         listConformanceChecks?: (filter?: {services?: readonly string[]; smoke?: boolean}) => readonly {name: string}[];
         runConformance?: unknown;
         runServiceConformance?: unknown;
@@ -319,6 +325,12 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       };
       expectThat(mod.CONFORMANCE_DOMAINS?.length === 3, 'CONFORMANCE_DOMAINS did not list 3 domains');
       expectThat(mod.CONFORMANCE_SERVICES?.length === 13, 'CONFORMANCE_SERVICES did not list 13 services');
+      expectThat(mod.CONFORMANCE_FIXTURES?.scenarios.length === 20, 'CONFORMANCE_FIXTURES did not list 20 chained scenarios');
+      expectThat(
+        mod.generateConformanceFixtures?.({services: ['BuyerVaultService']}).scenarios.map((s) => s.name).join(',') ===
+          'rpcs.BuyerVaultService,buyer_vault.round_trip',
+        'generateConformanceFixtures({services: [BuyerVaultService]}) did not generate expected scenarios',
+      );
       expectThat(
         mod.listConformanceChecks?.({services: ['BuyerVaultService']}).some((c) => c.name === 'buyer_vault.round_trip') === true,
         'listConformanceChecks({services: [BuyerVaultService]}) did not include buyer_vault.round_trip',

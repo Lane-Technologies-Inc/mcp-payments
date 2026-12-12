@@ -4,7 +4,7 @@ import {
   defineProduct,
   FixedPrice,
   type CallerIdentity,
-  type ServiceAuthConfig,
+  type RequestHeaders,
 } from '@getonlane/mcp-payments';
 import {z} from 'zod';
 
@@ -24,12 +24,14 @@ function callerFromExtra(extra: unknown): CallerIdentity | null {
 
 export function createMultiToolCartServer(opts: {
   resource: URL;
-  auth: ServiceAuthConfig;
+  apiKey?: string;
+  headers?: RequestHeaders;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
   fetchImpl?: typeof fetch;
 }) {
   const lane = createLanePayments({
-    auth: opts.auth,
+    apiKey: opts.apiKey,
+    headers: opts.headers,
     resource: opts.resource,
     ...(opts.fetchImpl ? {fetchImpl: opts.fetchImpl} : {}),
     resolveCaller: callerFromExtra,
@@ -197,7 +199,7 @@ export function createMultiToolCartServer(opts: {
     return mcp.fetch(req, {
       authInfo: {
         token: req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '',
-        clientId: caller.clientId,
+        clientId: caller.clientResource ?? caller.sub,
         scopes: [],
         extra: {merchantCaller: caller},
       },

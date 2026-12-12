@@ -61,7 +61,7 @@ function noNetwork() {
 }
 
 const lane = (config: Partial<LanePaymentsConfig>, fetchImpl = noNetwork().fetchImpl) =>
-  createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_sign'}, resource: RESOURCE, fetchImpl, ...config});
+  createLanePayments({apiKey: 'sk_test_sign', resource: RESOURCE, fetchImpl, ...config});
 
 describe('lane.signMandate signs a merchant mandate with the configured way to sign', () => {
   it('signs a mandate extension with signingKeys, keeps the JWS and answers the record', async () => {

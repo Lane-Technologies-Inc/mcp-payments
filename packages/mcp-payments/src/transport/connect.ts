@@ -13,7 +13,7 @@ import {Role} from '@getonlane/mcp-payments-proto/registry/v1';
 import {LANE_USER_AGENT, REQUEST_ERROR_CODES, type RequestErrorCode} from '../definitions.js';
 import {BACKOFF, RPC_ATTEMPT_TIMEOUT_MS, backoffDelayMs, sleep, type Backoff} from '../lib/common.js';
 import {AP2_ERROR_CODES, refusalCodeCodec, type Ap2ErrorCode} from '../lib/proto.js';
-import {buildAuthInterceptor, type ServiceAuthConfig} from './auth.js';
+import {buildHeadersInterceptor, type RequestHeaders} from './auth.js';
 import {checkProvider, type Provider} from './providers.js';
 import {PROCESSOR_SERVICES} from './services.js';
 
@@ -124,15 +124,15 @@ export function httpApiError(status: number, body: unknown, fallback: string): L
 }
 
 /**
- * The options of `channelFor`: the authentication method matching `provider.authScheme`, a `fetch` to use in place
- * of the global one, the timeout of one attempt, the retry rule, and an optional clock in milliseconds.
+ * The options of `channelFor`: an optional bearer `apiKey`, optional custom `headers` (static map or per-request
+ * callback), a `fetch` to use in place of the global one, the timeout of one attempt, and the retry rule.
  */
 export type ChannelOptions = {
-  auth?: ServiceAuthConfig;
+  apiKey?: string;
+  headers?: RequestHeaders;
   fetchImpl?: typeof fetch;
   attemptTimeoutMs?: number;
   backoff?: Backoff;
-  now?: () => number;
 };
 
 const RETRYABLE: ReadonlySet<Code> = new Set([Code.Unknown, Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted]);
@@ -148,16 +148,11 @@ export function retrySafe(method: DescMethod, message: unknown): boolean {
 }
 
 const providerHeaders =
-  (provider: Provider, extraHeaders?: Readonly<Record<string, string>>): Interceptor =>
+  (provider: Provider): Interceptor =>
   (next) =>
   (req) => {
     req.header.set('user-agent', LANE_USER_AGENT);
     req.header.set(provider.apiVersionHeader, provider.apiVersion);
-    if (extraHeaders) {
-      for (const [name, value] of Object.entries(extraHeaders)) {
-        req.header.set(name, value);
-      }
-    }
     return next(req);
   };
 
@@ -192,34 +187,29 @@ const retrying =
 
 /**
  * The Connect transport to the processor `provider`, in the binary protobuf format over `fetch`, so it runs where
- * only `fetch` exists. Every call applies the authentication method configured in `options.auth` for
- * `provider.authScheme`, the SDK user agent, and the API version of the provider in its version header. Each attempt
- * waits at most `attemptTimeoutMs` (`RPC_ATTEMPT_TIMEOUT_MS`). A call that `retrySafe` allows is retried after a
- * network failure (a `TypeError` of `fetch`), a timeout, `unavailable`, `resource_exhausted` or `unknown`, at most
- * `backoff.maxRetries` times with the delays of `BACKOFF`. `internal`, which also stands for an answer that is not the
- * Connect protocol, is never retried.
+ * only `fetch` exists. Every call attaches the SDK user agent, the API version of the provider in its version header,
+ * an optional bearer `apiKey`, and any custom `headers`. Each attempt waits at most `attemptTimeoutMs`
+ * (`RPC_ATTEMPT_TIMEOUT_MS`). A call that `retrySafe` allows is retried after a network failure (a `TypeError` of
+ * `fetch`), a timeout, `unavailable`, `resource_exhausted` or `unknown`, at most `backoff.maxRetries` times with the
+ * delays of `BACKOFF`. `internal`, which also stands for an answer that is not the Connect protocol, is never retried.
  *
  * Throws a `TypeError` that names the field of the provider when `checkProvider` refuses it as a processor (its
- * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when `options.auth`
- * is missing, invalid, or incompatible with `provider.authScheme`.
+ * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when `options.apiKey`
+ * or `options.headers` is malformed.
  */
-export function channelFor(
-  provider: Provider,
-  options: ChannelOptions = {},
-  extraHeaders?: Readonly<Record<string, string>>,
-): Transport {
+export function channelFor(provider: Provider, options: ChannelOptions = {}): Transport {
   checkProvider(provider, 'provider', Role.PROCESSOR);
-  const authenticate = buildAuthInterceptor(provider, options.auth, {
-    ...(options.fetchImpl ? {fetchImpl: options.fetchImpl} : {}),
-    ...(options.now ? {now: options.now} : {}),
+  const attachHeaders = buildHeadersInterceptor({
+    ...(options.apiKey !== undefined ? {apiKey: options.apiKey} : {}),
+    ...(options.headers !== undefined ? {headers: options.headers} : {}),
   });
   return createConnectTransport({
     baseUrl: new URL(provider.baseUrl).href,
     useBinaryFormat: true,
     ...(options.fetchImpl ? {fetch: options.fetchImpl} : {}),
     interceptors: [
-      providerHeaders(provider, extraHeaders),
-      authenticate,
+      providerHeaders(provider),
+      attachHeaders,
       retrying(options.attemptTimeoutMs ?? RPC_ATTEMPT_TIMEOUT_MS, options.backoff ?? BACKOFF),
     ],
   });

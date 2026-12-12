@@ -42,12 +42,12 @@ export async function startPaidToolDemoServer(opts?: {port?: number; host?: stri
 
   const srv = createPaidToolServer({
     resource,
-    auth: {type: 'bearer_api_key', apiKey},
+    apiKey,
     signingKeys: signing,
     ...(process.env.LANE_WEBHOOK_SECRET ? {webhookSecret: process.env.LANE_WEBHOOK_SECRET} : {}),
     authenticateRequest(req): CallerIdentity | null {
       const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-      if (token === DEMO_AGENT_TOKEN) return {sub: 'user_demo_1', clientId: 'https://id.lane.xyz/c/demo-agent'};
+      if (token === DEMO_AGENT_TOKEN) return {sub: 'user_demo_1', clientResource: 'https://id.lane.xyz/c/demo-agent'};
       return null;
     },
   });

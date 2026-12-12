@@ -10,7 +10,6 @@ import {LANE_PROCESSOR, LANE_WALLET, type Provider} from './providers.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const KEY = 'sk_test_transport';
-const AUTH = {type: 'bearer_api_key', apiKey: KEY} as const;
 const ACTOR = {type: {case: 'merchant' as const, value: {}}};
 
 const served = () =>
@@ -36,7 +35,7 @@ function failing(status: number, body: object | string, after?: typeof fetch) {
   return {fetch: fetchImpl, urls};
 }
 
-const rpcOver = (fetchImpl: typeof fetch) => processorClients(channelFor(LANE_PROCESSOR, {auth: AUTH, fetchImpl}));
+const rpcOver = (fetchImpl: typeof fetch) => processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl}));
 
 async function settle<T>(p: Promise<T>): Promise<T> {
   const done = p.then(
@@ -55,7 +54,7 @@ describe('the HTTP transport', () => {
     const res = await rpcOver(fetch).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
     expect(res.outcome.case).toBe('read');
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.url).toBe('https://api.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout');
+    expect(sent[0]!.url).toBe('https://pay.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout');
     expect(sent[0]!.method).toBe('POST');
     expect(sent[0]!.headers.get('content-type')).toBe('application/proto');
     expect(sent[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`);
@@ -65,9 +64,9 @@ describe('the HTTP transport', () => {
 
   it('sends the headers on every call, and trims the key', async () => {
     const {fetch, sent} = served();
-    const rpc = processorClients(channelFor(LANE_PROCESSOR, {auth: {type: 'bearer_api_key', apiKey: `  ${KEY} `}, fetchImpl: fetch}));
+    const rpc = processorClients(channelFor(LANE_PROCESSOR, {apiKey: `  ${KEY} `, fetchImpl: fetch}));
     await rpc.checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
-    await rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}});
+    await rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}});
     expect(sent.map((s) => [s.headers.get('authorization'), s.headers.get(API_VERSION_HEADER)])).toEqual([
       [`Bearer ${KEY}`, API_VERSION],
       [`Bearer ${KEY}`, API_VERSION],
@@ -75,10 +74,10 @@ describe('the HTTP transport', () => {
   });
 
   it('refuses an empty apiKey', () => {
-    expect(() => channelFor(LANE_PROCESSOR, {auth: {type: 'bearer_api_key', apiKey: ' '}})).toThrow(TypeError);
+    expect(() => channelFor(LANE_PROCESSOR, {apiKey: ' '})).toThrow(TypeError);
   });
 
-  it('opens the channel that a provider describes: its base URL, its version header and no key for the scheme none', async () => {
+  it('opens the channel that a provider describes: its base URL, its version header and no key when omitted', async () => {
     const urls: string[] = [];
     const headers: Headers[] = [];
     const other: Provider = {...LANE_PROCESSOR, id: 'acme', baseUrl: 'https://pay.acme.example', authScheme: AuthScheme.NONE, apiVersionHeader: 'acme-version'};
@@ -87,7 +86,7 @@ describe('the HTTP transport', () => {
       headers.push(new Headers(init?.headers));
       return new Response(null, {status: 404});
     }) as typeof fetch;
-    await processorClients(channelFor(other, {auth: {type: 'none'}, fetchImpl}))
+    await processorClients(channelFor(other, {fetchImpl}))
       .catalog.getProduct({productId: 'p'})
       .catch(() => null);
     expect(urls).toEqual(['https://pay.acme.example/mcp_payments.processor.v1.CatalogService/GetProduct']);
@@ -104,8 +103,8 @@ describe('the HTTP transport', () => {
     ['base_url', {...LANE_PROCESSOR, baseUrl: 'not a url'}],
     ['base_url', {...LANE_PROCESSOR, baseUrl: 'http://pay.acme.example'}],
   ] as const)('refuses a provider whose %s it cannot use, with a TypeError that names the field', (field, provider) => {
-    expect(() => channelFor(provider as Provider, {auth: AUTH})).toThrow(new RegExp(field));
-    expect(() => channelFor(provider as Provider, {auth: AUTH})).toThrow(TypeError);
+    expect(() => channelFor(provider as Provider, {apiKey: KEY})).toThrow(new RegExp(field));
+    expect(() => channelFor(provider as Provider, {apiKey: KEY})).toThrow(TypeError);
   });
 });
 
@@ -148,20 +147,20 @@ describe('the retry rule', () => {
 
   it('never retries a write without an idempotency key', async () => {
     const {fetch, urls} = failing(503, unavailable);
-    const err = await settle(rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}})).catch((e: unknown) => e);
+    const err = await settle(rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch((e: unknown) => e);
     expect(err).toMatchObject({code: 'unavailable'});
     expect(urls).toHaveLength(1);
   });
 
   it('retries a write that carries an idempotency key, and an IDEMPOTENT rpc', async () => {
     const keyed = failing(503, unavailable);
-    await settle(rpcOver(keyed.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: 'k1', caller: {sub: 's', clientId: 'a'}})).catch(() => null);
+    await settle(rpcOver(keyed.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: 'k1', caller: {sub: 's'}})).catch(() => null);
     expect(keyed.urls).toHaveLength(BACKOFF.maxRetries + 1);
     const blank = failing(503, unavailable);
-    await settle(rpcOver(blank.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: ' ', caller: {sub: 's', clientId: 'a'}})).catch(() => null);
+    await settle(rpcOver(blank.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: ' ', caller: {sub: 's'}})).catch(() => null);
     expect(blank.urls).toHaveLength(1);
     const batch = failing(503, unavailable);
-    await settle(processorClients(channelFor(LANE_PROCESSOR, {auth: AUTH, fetchImpl: batch.fetch})).billing.emitCharges({charges: []})).catch(() => null);
+    await settle(processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl: batch.fetch})).billing.emitCharges({charges: []})).catch(() => null);
     expect(batch.urls).toHaveLength(BACKOFF.maxRetries + 1);
     const archive = failing(503, unavailable);
     await settle(rpcOver(archive.fetch).catalog.archiveProduct({productId: 'p'})).catch(() => null);
@@ -198,7 +197,7 @@ describe('the retry rule', () => {
     expect(err).toMatchObject({code: 'deadline_exceeded'});
     expect(attempts).toBe(BACKOFF.maxRetries + 1);
     attempts = 0;
-    const once = await settle(rpcOver(hanging).cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}})).catch((e: unknown) => e);
+    const once = await settle(rpcOver(hanging).cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch((e: unknown) => e);
     expect(once).toMatchObject({code: 'deadline_exceeded'});
     expect(attempts).toBe(1);
   });
@@ -213,8 +212,8 @@ describe('the retry rule', () => {
           reject(init.signal!.reason);
         }),
       )) as typeof fetch;
-    const rpc = processorClients(channelFor(LANE_PROCESSOR, {auth: AUTH, fetchImpl: hanging, attemptTimeoutMs: 1000}));
-    await settle(rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}})).catch(() => null);
+    const rpc = processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl: hanging, attemptTimeoutMs: 1000}));
+    await settle(rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch(() => null);
     expect(at).toBe(1000);
   });
 });
@@ -226,7 +225,7 @@ describe('the error of a service client', () => {
     [403, {code: 'permission_denied', message: 'no'}, 'permission_denied', 403],
   ])('maps HTTP %s to one LaneManagedApiError with a stable code', async (status, body, code, httpStatus) => {
     const {fetch} = failing(status, body);
-    const err = await rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}}).catch((e: unknown) => e);
+    const err = await rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's'}}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LaneManagedApiError);
     expect(err).not.toBeInstanceOf(ConnectError);
     expect(err).toMatchObject({code, status: httpStatus});
@@ -238,7 +237,7 @@ describe('the error of a service client', () => {
     const fetchImpl = (async () => {
       throw down;
     }) as typeof fetch;
-    const err = await rpcOver(fetchImpl).cart.addCartLine({cartId: 'c', caller: {sub: 's', clientId: 'a'}}).catch((e: unknown) => e);
+    const err = await rpcOver(fetchImpl).cart.addCartLine({cartId: 'c', caller: {sub: 's'}}).catch((e: unknown) => e);
     expect(err).toMatchObject({code: 'unavailable', cause: down});
   });
 

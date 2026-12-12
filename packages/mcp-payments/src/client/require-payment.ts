@@ -5,7 +5,7 @@
 import {lineFields, type LineItemInput} from '../catalog/products.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {authorizedOf, requirePaymentFields, type CheckoutHandoffPayload, type RequirePaymentOptions} from '../checkout/handoff.js';
-import type {CallerIdentity} from '../checkout/identities.js';
+import {callerToProto, type CallerIdentity} from '../checkout/identities.js';
 import {outboundSavedCard, type SavedCard} from '../checkout/payment-methods.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import type {McpToolResult} from '../lib/common.js';
@@ -274,7 +274,7 @@ export async function openCheckout<Args = unknown>(
   const rails = options.paymentMethods?.length ? options.paymentMethods : paymentMethods;
   const request = {
     cartId,
-    caller: {sub: on.caller.sub, clientId: on.caller.clientId},
+    caller: callerToProto(on.caller),
     ...(options.tool !== undefined ? {tool: options.tool} : {}),
     ...(hash !== undefined ? {argsHash: hash} : {}),
     ...(contractHash ? {contractHash} : {}),

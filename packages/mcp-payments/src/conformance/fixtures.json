@@ -1,0 +1,2627 @@
+{
+  "schemaVersion": "2026-12-08",
+  "defaults": {
+    "caller": {
+      "sub": "conformance-buyer",
+      "clientResource": "https://conformance.example/agent"
+    },
+    "argsHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "currency": "USD"
+  },
+  "scenarios": [
+    {
+      "name": "catalog.round_trip",
+      "description": "CatalogService supports create, get, update, list, sync (including DiscountProduct), and archive.",
+      "vars": {
+        "productId": "conformance-{{run}}",
+        "promoId": "conformance-promo-{{run}}"
+      },
+      "steps": [
+        {
+          "id": "create_product",
+          "service": "CatalogService",
+          "method": "CreateProduct",
+          "prepare": [
+            {
+              "as": "productHash",
+              "type": "product_hash",
+              "product": {
+                "id": "{{vars.productId}}",
+                "title": "Conformance product"
+              }
+            }
+          ],
+          "request": {
+            "id": "{{vars.productId}}",
+            "version": 1,
+            "productHash": "{{artifacts.productHash}}",
+            "title": "Conformance product",
+            "fulfillment": {}
+          },
+          "expect": {
+            "outcome": "product",
+            "equals": {
+              "product.id": "{{vars.productId}}",
+              "product.title": "Conformance product"
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "GetProduct",
+          "request": {
+            "productId": "{{vars.productId}}"
+          },
+          "expect": {
+            "outcome": "product",
+            "equals": {
+              "product.title": "Conformance product"
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "UpdateProduct",
+          "request": {
+            "productId": "{{vars.productId}}",
+            "title": "Conformance product updated"
+          },
+          "expect": {
+            "outcome": "product",
+            "equals": {
+              "product.title": "Conformance product updated"
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "ListProducts",
+          "request": {},
+          "expect": {
+            "outcome": "page",
+            "contains": {
+              "page.products": {
+                "id": "{{vars.productId}}"
+              }
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "SyncCatalog",
+          "prepare": [
+            {
+              "as": "promoHash",
+              "type": "product_hash",
+              "product": {
+                "id": "{{vars.promoId}}",
+                "title": "Conformance promo",
+                "appliesToProductId": "{{vars.productId}}"
+              }
+            }
+          ],
+          "request": {
+            "mode": "CATALOG_SYNC_MODE_UPSERT",
+            "products": [
+              {
+                "id": "{{vars.promoId}}",
+                "version": 1,
+                "productHash": "{{artifacts.promoHash}}",
+                "title": "Conformance promo",
+                "fulfillment": {},
+                "appliesToProductId": "{{vars.productId}}"
+              }
+            ]
+          },
+          "expect": {
+            "outcome": "result",
+            "equals": {
+              "result.mode": "CATALOG_SYNC_MODE_UPSERT"
+            },
+            "minSum": {
+              "paths": ["result.created", "result.updated"],
+              "min": 1
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "GetProduct",
+          "request": {
+            "productId": "{{vars.promoId}}"
+          },
+          "expect": {
+            "outcome": "product",
+            "equals": {
+              "product.appliesToProductId": "{{vars.productId}}"
+            }
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "ArchiveProduct",
+          "request": {
+            "productId": "{{vars.promoId}}"
+          },
+          "expect": {
+            "outcome": "archived"
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "ArchiveProduct",
+          "request": {
+            "productId": "{{vars.productId}}"
+          },
+          "expect": {
+            "outcome": "archived"
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "GetProduct",
+          "request": {
+            "productId": "{{vars.productId}}"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "CatalogService",
+          "method": "ListProducts",
+          "request": {},
+          "expect": {
+            "outcome": "page",
+            "notContains": {
+              "page.products": {
+                "id": "{{vars.productId}}"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.round_trip",
+      "description": "CartService supports adding, reading, removing, and clearing cart lines.",
+      "vars": {
+        "cartId": "conformance-cart-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 1
+            },
+            "failDetail": "the cart rpc answered {{outcome}}"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "b",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 200
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 2
+            }
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "GetCart",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}"
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 2
+            }
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "RemoveCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "lineItemId": "a"
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 1
+            },
+            "equals": {
+              "cart.lineItems.0.lineItem.id": "b"
+            }
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "ClearCart",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}"
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.conflicting_lines",
+      "description": "CartService refuses conflicting price shapes for the same product_id with ap2_cart_lines_conflict.",
+      "vars": {
+        "cartId": "conformance-conflict-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "variable": {
+                "billingTerms": "per use"
+              }
+            }
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_lines_conflict"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.idempotent_add",
+      "description": "CartService deduplicates AddCartLine calls sharing an idempotency_key.",
+      "vars": {
+        "cartId": "conformance-idempotent-{{run}}",
+        "idempotencyKey": "conformance-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "idempotencyKey": "{{vars.idempotencyKey}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "idempotencyKey": "{{vars.idempotencyKey}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart",
+            "length": {
+              "cart.lineItems": 1
+            },
+            "equals": {
+              "cart.lineItems.0.lineItem.quantity": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.discount_rules",
+      "description": "CartService applies DiscountProduct discounts to target lines and refuses invalid discount attachments.",
+      "vars": {
+        "cartId": "conformance-discount-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "item",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 200
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "promo",
+              "version": 1,
+              "title": "$0.50 off",
+              "fulfillment": {},
+              "appliesToId": "item"
+            },
+            "price": {
+              "discount": {
+                "amountCents": -50
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart",
+            "cartPredictedBudgetCents": 150
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "plain-bad",
+              "title": "Plain"
+            },
+            "price": {
+              "discount": {
+                "amountCents": -50
+              }
+            },
+            "currency": "{{defaults.currency}}"
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "ClearCart",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}"
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.frozen",
+      "description": "Opening a checkout freezes its session cart so later cart mutations return ap2_cart_frozen.",
+      "vars": {
+        "cartId": "conformance-frozen-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "RequirePayment",
+          "attachResource": true,
+          "signRequired": true,
+          "onUnimplemented": "unsupported",
+          "onUnimplementedDetail": "RequirePayment answered unimplemented",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "tool": "conformance_tool",
+            "argsHash": "{{defaults.argsHash}}"
+          },
+          "expect": {
+            "outcome": "paymentRequired"
+          }
+        },
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "b",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 100
+              }
+            }
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_frozen"
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkout.lifecycle",
+      "description": "CheckoutService opens, reads, lists mandates/graph, cancels, and returns empty read for unknown checkouts.",
+      "vars": {
+        "cartId": "conformance-checkout-{{run}}",
+        "budgetCartId": "conformance-budget-{{run}}",
+        "missingCheckoutId": "chk_missing_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "CartService",
+          "method": "AddCartLine",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}",
+            "item": {
+              "id": "a",
+              "version": 1,
+              "title": "Conformance line",
+              "fulfillment": {}
+            },
+            "price": {
+              "fixed": {
+                "amountCents": 300
+              }
+            }
+          },
+          "expect": {
+            "outcome": "cart"
+          }
+        },
+        {
+          "id": "open",
+          "service": "CheckoutService",
+          "method": "OpenCheckout",
+          "attachResource": true,
+          "signRequired": true,
+          "onUnimplemented": "unsupported",
+          "onUnimplementedDetail": "OpenCheckout answered unimplemented",
+          "request": {
+            "cartId": "{{vars.cartId}}",
+            "caller": "{{defaults.caller}}"
+          },
+          "expect": {
+            "outcome": "paymentRequired"
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "GetCheckout",
+          "request": {
+            "checkoutId": "{{steps.open.paymentRequired.checkoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            }
+          },
+          "expect": {
+            "outcome": "read",
+            "equals": {
+              "read.checkout.checkoutId": "{{steps.open.paymentRequired.checkoutId}}",
+              "read.checkout.state": "CHECKOUT_STATE_AWAITING_APPROVAL"
+            }
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "ListCheckoutMandates",
+          "request": {
+            "checkoutId": "{{steps.open.paymentRequired.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "mandates",
+            "minLength": {
+              "mandates.mandates": 1
+            }
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "GetCheckoutMandateGraph",
+          "request": {
+            "checkoutId": "{{steps.open.paymentRequired.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "graph"
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "UpdateCheckoutPricing",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "budgetCents": 1000
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "CancelCheckout",
+          "request": {
+            "checkoutId": "{{steps.open.paymentRequired.checkoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "GetCheckout",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            }
+          },
+          "expect": {
+            "outcome": "read",
+            "absent": ["read.checkout"]
+          }
+        },
+        {
+          "id": "budget_open",
+          "service": "CheckoutService",
+          "method": "OpenCheckout",
+          "attachResource": true,
+          "signRequired": true,
+          "request": {
+            "cartId": "{{vars.budgetCartId}}",
+            "caller": "{{defaults.caller}}",
+            "budgetCents": 2500,
+            "predictedBudgetCents": 1000,
+            "description": "Conformance budget envelope"
+          },
+          "expect": {
+            "outcome": "paymentRequired",
+            "length": {
+              "paymentRequired.lineItems": 0
+            },
+            "equals": {
+              "paymentRequired.maximumTotalCents": 2500,
+              "paymentRequired.predictedBudgetCents": 1000
+            }
+          }
+        },
+        {
+          "service": "CheckoutService",
+          "method": "CancelCheckout",
+          "request": {
+            "checkoutId": "{{steps.budget_open.paymentRequired.checkoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        }
+      ]
+    },
+    {
+      "name": "billing.validation",
+      "description": "BillingService returns structured refusals for unknown checkouts across charge, batch, and subscription RPCs.",
+      "vars": {
+        "missingCheckoutId": "chk_missing_bill_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "BillingService",
+          "method": "EmitCharge",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "lineItemId": "conformance-usage",
+            "amountCents": 100,
+            "idempotencyKey": "bill_{{run}}"
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "BillingService",
+          "method": "EmitCharges",
+          "request": {
+            "charges": []
+          },
+          "expect": {
+            "outcome": "results",
+            "length": {
+              "results.results": 0
+            }
+          }
+        },
+        {
+          "service": "BillingService",
+          "method": "EmitCharges",
+          "request": {
+            "charges": [
+              {
+                "checkoutId": "{{vars.missingCheckoutId}}",
+                "actor": {
+                  "caller": "{{defaults.caller}}"
+                },
+                "lineItemId": "conformance-usage",
+                "amountCents": 100,
+                "idempotencyKey": "bill_b_{{run}}"
+              }
+            ]
+          },
+          "expect": {
+            "outcome": "results",
+            "length": {
+              "results.results": 1
+            },
+            "exists": ["results.results.0.refusal"]
+          }
+        },
+        {
+          "service": "BillingService",
+          "method": "EmitSubscription",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "lineItemId": "conformance-plan",
+            "idempotencyKey": "sub_{{run}}"
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "BillingService",
+          "method": "CancelSubscription",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "actor": {
+              "caller": "{{defaults.caller}}"
+            },
+            "lineItemId": "conformance-plan"
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "identity.round_trip",
+      "description": "IdentityService lists identities, returns not_found for unknown buyers, and answers empty history and cards.",
+      "vars": {
+        "missingBuyer": "sha256:{{runPadA}}"
+      },
+      "steps": [
+        {
+          "service": "IdentityService",
+          "method": "ListIdentities",
+          "request": {
+            "limit": 10
+          },
+          "expect": {
+            "outcome": "list"
+          }
+        },
+        {
+          "service": "IdentityService",
+          "method": "GetIdentity",
+          "request": {
+            "buyerId": "{{vars.missingBuyer}}"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "IdentityService",
+          "method": "UpdateIdentity",
+          "request": {
+            "buyerId": "{{vars.missingBuyer}}",
+            "metadata": {
+              "tier": "conformance"
+            }
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "IdentityService",
+          "method": "GetIdentityHistory",
+          "request": {
+            "buyerId": "{{vars.missingBuyer}}",
+            "limit": 5
+          },
+          "expect": {
+            "anyOf": [
+              {
+                "outcome": "history",
+                "length": {
+                  "history.history": 0
+                }
+              },
+              {
+                "outcome": "refusal:not_found"
+              }
+            ]
+          }
+        },
+        {
+          "service": "IdentityService",
+          "method": "ListIdentityPaymentMethods",
+          "request": {
+            "buyerId": "{{vars.missingBuyer}}"
+          },
+          "expect": {
+            "anyOf": [
+              {
+                "outcome": "list",
+                "length": {
+                  "list.paymentMethods": 0
+                }
+              },
+              {
+                "outcome": "refusal:not_found"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "payment_method.round_trip",
+      "description": "PaymentMethodService lists empty cards for unknown customers and refuses detaching unknown cards with not_found.",
+      "steps": [
+        {
+          "service": "PaymentMethodService",
+          "method": "ListCustomerPaymentMethods",
+          "request": {
+            "customerId": "cust_missing_{{run}}"
+          },
+          "expect": {
+            "outcome": "list",
+            "length": {
+              "list.paymentMethods": 0
+            }
+          }
+        },
+        {
+          "service": "PaymentMethodService",
+          "method": "DetachPaymentMethod",
+          "request": {
+            "cardId": "card_missing_{{run}}"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dispute.validation",
+      "description": "DisputeService returns not_found for unknown disputes and invalid_request for missing evidence.",
+      "vars": {
+        "missingDisputeId": "dsp_missing_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "DisputeService",
+          "method": "SubmitDisputeEvidence",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "summary": "Conformance check"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "DisputeService",
+          "method": "SubmitDisputeEvidence",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "summary": "Conformance evidence",
+            "evidence": {
+              "text": "conformance-evidence"
+            }
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "DisputeService",
+          "method": "AcceptDispute",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        }
+      ]
+    },
+    {
+      "name": "mandate_signing.round_trip",
+      "description": "MandateSigningService refuses invalid kinds/claims and signs valid merchant mandates when configured.",
+      "steps": [
+        {
+          "service": "MandateSigningService",
+          "method": "SignMandate",
+          "onUnimplemented": "unsupported",
+          "onUnimplementedDetail": "SignMandate answered unimplemented",
+          "request": {
+            "kind": "MANDATE_KIND_UNSPECIFIED",
+            "claims": {}
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "MandateSigningService",
+          "method": "SignMandate",
+          "request": {
+            "kind": "MANDATE_KIND_ORDER_CONFIRMATION",
+            "claims": {}
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "when": "hasResource",
+          "service": "MandateSigningService",
+          "method": "SignMandate",
+          "request": {
+            "kind": "MANDATE_KIND_ORDER_CONFIRMATION",
+            "claims": {
+              "iss": "https://untrusted-merchant.example/mcp",
+              "iat": "{{now}}",
+              "checkout_id": "chk_sign_{{run}}",
+              "order_id": "ord_sign_{{run}}",
+              "cart_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "payment_mandate_id": "pm_sign_{{run}}"
+            }
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "when": "hasResource",
+          "service": "MandateSigningService",
+          "method": "SignMandate",
+          "onUnimplemented": "unsupported",
+          "onUnimplementedDetail": "SignMandate has no managed signing key configured",
+          "request": {
+            "kind": "MANDATE_KIND_ORDER_CONFIRMATION",
+            "claims": {
+              "iss": "{{resource}}",
+              "iat": "{{now}}",
+              "checkout_id": "chk_sign_{{run}}",
+              "order_id": "ord_sign_{{run}}",
+              "cart_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "payment_mandate_id": "pm_sign_{{run}}"
+            }
+          },
+          "expect": {
+            "outcome": "signed",
+            "jwtParts": ["signed.jws"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor.session_round_trip",
+      "description": "ProcessorSessionService creates, reads, lists session payment methods, cancels, and returns empty read for unknown sessions.",
+      "vars": {
+        "checkoutId": "chk_conf_sess_{{run}}",
+        "missingCheckoutId": "chk_conf_missing_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session",
+            "equals": {
+              "session.checkoutId": "{{vars.checkoutId}}",
+              "session.status": "CHECKOUT_SESSION_STATUS_AWAITING_APPROVAL"
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "GetSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "read",
+            "equals": {
+              "read.session.checkoutId": "{{vars.checkoutId}}"
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "ListSessionPaymentMethods",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "list"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CancelSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "GetSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "read",
+            "equals": {
+              "read.session.status": "CHECKOUT_SESSION_STATUS_CANCELLED"
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionPricing",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}",
+            "requestedBudgetCents": 1000
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "GetSession",
+          "request": {
+            "checkoutId": "{{vars.missingCheckoutId}}"
+          },
+          "expect": {
+            "outcome": "read",
+            "absent": ["read.session"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor.cart_immutability",
+      "description": "ProcessorSessionService enforces write-once CreateSession, canonical cart_hash recomputation, and total/discount integrity.",
+      "vars": {
+        "checkoutId": "chk_conf_imm_{{run}}",
+        "forgedCheckoutId": "chk_conf_forged_{{run}}",
+        "badTotalCheckoutId": "chk_conf_total_{{run}}",
+        "zeroBudgetCheckoutId": "chk_conf_zero_budget_{{run}}",
+        "orphanDiscountCheckoutId": "chk_conf_disc_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "quoteCents": 500
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session",
+            "equals": {
+              "session.checkoutId": "{{vars.checkoutId}}"
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "swappedCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "quoteCents": 9900
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.swappedCart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_frozen"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "forgedCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.forgedCheckoutId}}",
+              "cartHashOverride": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.forgedCheckoutId}}",
+            "cartMandateJws": "{{artifacts.forgedCart.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_hash_mismatch"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "badTotalCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.badTotalCheckoutId}}",
+              "quoteCents": 500,
+              "maximumTotalCents": 100
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.badTotalCheckoutId}}",
+            "cartMandateJws": "{{artifacts.badTotalCart.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "zeroBudgetCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.zeroBudgetCheckoutId}}",
+              "lineItems": [],
+              "maximumTotalCents": 0,
+              "predictedBudgetCents": 0
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.zeroBudgetCheckoutId}}",
+            "cartMandateJws": "{{artifacts.zeroBudgetCart.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "orphanDiscountCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.orphanDiscountCheckoutId}}",
+              "maximumTotalCents": 100,
+              "lineItems": [
+                {
+                  "id": "item",
+                  "version": 1,
+                  "title": "Item",
+                  "quantity": 1,
+                  "price": {
+                    "type": "fixed",
+                    "amountCents": 200
+                  }
+                },
+                {
+                  "id": "promo",
+                  "version": 1,
+                  "title": "Orphan Promo",
+                  "quantity": 1,
+                  "appliesToId": "missing-target",
+                  "price": {
+                    "type": "discount",
+                    "amountCents": -100
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.orphanDiscountCheckoutId}}",
+            "cartMandateJws": "{{artifacts.orphanDiscountCart.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CancelSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor.wallet_approval_and_charge",
+      "description": "End-to-end settlement across session creation, wallet approval, metered charges, budget limit, close, and receipt update.",
+      "vars": {
+        "checkoutId": "chk_conf_pay_{{run}}",
+        "mandateJti": "opm_conf_{{run}}",
+        "acceptKey": "acc_{{run}}",
+        "chargeKey": "chg_conf_{{run}}",
+        "orderId": "ord_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "maximumTotalCents": 400,
+              "lineItems": [
+                {
+                  "id": "conformance-usage",
+                  "version": 1,
+                  "title": "Conformance Usage",
+                  "quantity": 1,
+                  "price": {
+                    "type": "variable",
+                    "billingTerms": "$0.20 per GPU minute",
+                    "quoteCents": 500,
+                    "rate": {
+                      "unit": "gpu_minute",
+                      "unitPriceCents": 20
+                    }
+                  }
+                },
+                {
+                  "id": "conformance-promo",
+                  "version": 1,
+                  "title": "Conformance Credit",
+                  "quantity": 1,
+                  "appliesToId": "conformance-usage",
+                  "price": {
+                    "type": "discount",
+                    "amountCents": -100
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "GetApprovalCheckout",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "checkout",
+            "equals": {
+              "checkout.cartHash": "{{artifacts.cart.cartHash}}"
+            },
+            "contains": {
+              "checkout.lineItems": {
+                "id": "conformance-usage",
+                "price.variable.rate.unit": "gpu_minute",
+                "price.variable.rate.unitPriceCents": 20
+              }
+            }
+          }
+        },
+        {
+          "id": "accept",
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "paymentMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "mandateJti": "{{vars.mandateJti}}",
+              "budgetCents": 500
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.paymentMandate.jws}}",
+            "idempotencyKey": "{{vars.acceptKey}}"
+          },
+          "expect": {
+            "outcome": "accepted",
+            "exists": ["accepted.paymentReceiptJws"]
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.paymentMandate.jws}}",
+            "idempotencyKey": "{{vars.acceptKey}}"
+          },
+          "expect": {
+            "outcome": "accepted",
+            "equals": {
+              "accepted.paymentId": "{{steps.accept.accepted.paymentId}}"
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "GetSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "read",
+            "equals": {
+              "read.session.status": "CHECKOUT_SESSION_STATUS_AUTHORIZED"
+            }
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "foreignReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_foreign_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "chg_foreign_{{run}}",
+              "lineItemId": "not-in-signed-cart",
+              "amountCents": 10
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "chg_foreign_{{run}}",
+            "chargeReceiptJws": "{{artifacts.foreignReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "missingUsageReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_nousage_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "chg_nousage_{{run}}",
+              "lineItemId": "conformance-usage",
+              "amountCents": 100
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "chg_nousage_{{run}}",
+            "chargeReceiptJws": "{{artifacts.missingUsageReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "wrongUnitReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_unit_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "chg_unit_{{run}}",
+              "lineItemId": "conformance-usage",
+              "amountCents": 100,
+              "usage": {
+                "quantity": "10",
+                "unit": "token"
+              },
+              "discountCents": -100
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "chg_unit_{{run}}",
+            "chargeReceiptJws": "{{artifacts.wrongUnitReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "badRateReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_rate_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "chg_rate_{{run}}",
+              "lineItemId": "conformance-usage",
+              "amountCents": 200,
+              "usage": {
+                "quantity": "10",
+                "unit": "gpu_minute"
+              }
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "chg_rate_{{run}}",
+            "chargeReceiptJws": "{{artifacts.badRateReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "validReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_conf_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "{{vars.chargeKey}}",
+              "lineItemId": "conformance-usage",
+              "amountCents": 100,
+              "usage": {
+                "quantity": "10",
+                "unit": "gpu_minute"
+              },
+              "discountCents": -100
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "{{vars.chargeKey}}",
+            "chargeReceiptJws": "{{artifacts.validReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "recorded",
+            "equals": {
+              "recorded.duplicate": false
+            }
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "{{vars.chargeKey}}",
+            "chargeReceiptJws": "{{artifacts.validReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "recorded",
+            "equals": {
+              "recorded.duplicate": true
+            }
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "overBudgetReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_over_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "idempotencyKey": "chg_over_{{run}}",
+              "lineItemId": "conformance-usage",
+              "amountCents": 600,
+              "usage": {
+                "quantity": "30",
+                "unit": "gpu_minute"
+              }
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "chg_over_{{run}}",
+            "chargeReceiptJws": "{{artifacts.overBudgetReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "reauthorizationRequired"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CloseSession",
+          "prepare": [
+            {
+              "as": "badOrder",
+              "type": "order_confirmation",
+              "jti": "ord_bad_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "paymentMandateId": "{{vars.mandateJti}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "orderId": "{{vars.orderId}}",
+            "orderConfirmationJws": "{{artifacts.badOrder.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_hash_mismatch"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CloseSession",
+          "prepare": [
+            {
+              "as": "mismatchOrder",
+              "type": "order_confirmation",
+              "jti": "ord_mismatch_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "overrideTotals": {
+                "finalTotalCents": 999,
+                "lineTotals": [
+                  {
+                    "lineItemId": "conformance-usage",
+                    "grossCents": 999,
+                    "discountCents": 0,
+                    "amountCents": 999,
+                    "chargeCount": 1,
+                    "chargeReceiptIds": ["{{artifacts.validReceipt.id}}"]
+                  }
+                ]
+              }
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "orderId": "{{vars.orderId}}",
+            "orderConfirmationJws": "{{artifacts.mismatchOrder.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CloseSession",
+          "prepare": [
+            {
+              "as": "validOrder",
+              "type": "order_confirmation",
+              "jti": "ord_conf_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "rollup": {
+                "cartArtifact": "cart",
+                "receiptArtifacts": ["validReceipt"]
+              }
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "orderId": "{{vars.orderId}}",
+            "orderConfirmationJws": "{{artifacts.validOrder.jws}}"
+          },
+          "expect": {
+            "outcome": "closed",
+            "equalsIfPresent": {
+              "closed.settledAmountCents": 100
+            },
+            "settlementReceiptIfPresent": {
+              "path": "closed.paymentReceiptJws",
+              "status": "funds_settled",
+              "amountCents": 100
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionReceipt",
+          "prepare": [
+            {
+              "as": "tamperedProofHash",
+              "type": "proof_hash",
+              "value": "tampered-delivery"
+            },
+            {
+              "as": "badDelivery",
+              "type": "delivery_attestation",
+              "jti": "dlv_bad_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "proofHash": "{{artifacts.tamperedProofHash}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "deliveryAttestationJws": "{{artifacts.badDelivery.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_hash_mismatch"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionReceipt",
+          "prepare": [
+            {
+              "as": "deliveryProofHash",
+              "type": "proof_hash",
+              "value": "conformance-delivery-{{run}}"
+            },
+            {
+              "as": "validDelivery",
+              "type": "delivery_attestation",
+              "jti": "dlv_conf_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "proofHash": "{{artifacts.deliveryProofHash}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "deliveryAttestationJws": "{{artifacts.validDelivery.jws}}"
+          },
+          "expect": {
+            "outcome": "updated"
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor.subscription_lifecycle",
+      "description": "ProcessorBillingService starts a recurring subscription on a recurring cart line, refuses non-recurring lines, and cancels.",
+      "vars": {
+        "checkoutId": "chk_conf_sub_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "maximumTotalCents": 400,
+              "lineItems": [
+                {
+                  "id": "conformance-plan",
+                  "version": 1,
+                  "title": "Conformance Monthly Plan",
+                  "quantity": 1,
+                  "price": {
+                    "type": "recurring",
+                    "amountCents": 400,
+                    "frequency": "MONTHLY",
+                    "quoteCents": 400
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "paymentMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "mandateJti": "opm_sub_{{run}}",
+              "budgetCents": 400
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.paymentMandate.jws}}",
+            "idempotencyKey": "acc_sub_{{run}}"
+          },
+          "expect": {
+            "outcome": "accepted"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordSubscription",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "lineItemId": "not-a-plan",
+            "idempotencyKey": "sub_bad_{{run}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_charge_invalid"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordSubscription",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "lineItemId": "conformance-plan",
+            "idempotencyKey": "sub_ok_{{run}}"
+          },
+          "expect": {
+            "outcome": "recorded",
+            "equals": {
+              "recorded.subscription.status": "SUBSCRIPTION_STATUS_ACTIVE"
+            }
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "CancelSessionSubscription",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "lineItemId": "conformance-plan"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor.budget_only_and_reauthorization",
+      "description": "Budget-only checkouts without line items, variable line item price adjustments via UpdateSessionPricing without billing, wallet reauthorization handshake, unattached capture, and close.",
+      "vars": {
+        "checkoutId": "chk_conf_bud_{{run}}",
+        "firstMandateJti": "opm_bud_1_{{run}}",
+        "secondMandateJti": "opm_bud_2_{{run}}",
+        "chargeKey": "chg_bud_{{run}}",
+        "orderId": "ord_bud_{{run}}",
+        "varCheckoutId": "chk_conf_varadj_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "lineItems": [],
+              "maximumTotalCents": 1000,
+              "predictedBudgetCents": 400,
+              "description": "Auction bid authorization"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "GetApprovalCheckout",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "checkout",
+            "length": {
+              "checkout.lineItems": 0
+            },
+            "equals": {
+              "checkout.predictedBudgetCents": 400
+            }
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "firstMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "mandateJti": "{{vars.firstMandateJti}}",
+              "budgetCents": 1000
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.firstMandate.jws}}",
+            "idempotencyKey": "acc_bud_1_{{run}}"
+          },
+          "expect": {
+            "outcome": "accepted"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionPricing",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "predictedBudgetCents": 800,
+            "reason": "Raise auction bid estimate within live budget"
+          },
+          "expect": {
+            "outcome": "updated",
+            "equals": {
+              "updated.reauthorized": false,
+              "updated.predictedBudgetCents": 800,
+              "updated.authorization.recordedCents": 0
+            }
+          }
+        },
+        {
+          "id": "need_reauth",
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionPricing",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "predictedBudgetCents": 1500,
+            "requestedBudgetCents": 2000,
+            "reason": "Raise auction bid limit to $20"
+          },
+          "expect": {
+            "outcome": "reauthorizationRequired",
+            "exists": ["reauthorizationRequired.reauthorizationId"],
+            "equals": {
+              "reauthorizationRequired.predictedBudgetCents": 1500
+            }
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "GetApprovalCheckout",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "checkout",
+            "equals": {
+              "checkout.pendingReauthorization.reauthorizationId": "{{steps.need_reauth.reauthorizationRequired.reauthorizationId}}",
+              "checkout.pendingReauthorization.requestedBudgetCents": 2000,
+              "checkout.pendingReauthorization.predictedBudgetCents": 1500
+            }
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "secondMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "mandateJti": "{{vars.secondMandateJti}}",
+              "budgetCents": 2000
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.secondMandate.jws}}",
+            "idempotencyKey": "acc_bud_2_{{run}}",
+            "reauthorizationId": "{{steps.need_reauth.reauthorizationRequired.reauthorizationId}}"
+          },
+          "expect": {
+            "outcome": "accepted"
+          }
+        },
+        {
+          "service": "ProcessorBillingService",
+          "method": "RecordCharge",
+          "prepare": [
+            {
+              "as": "budgetReceipt",
+              "type": "charge_receipt",
+              "jti": "rcp_bud_{{run}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "paymentMandateId": "{{vars.secondMandateJti}}",
+              "idempotencyKey": "{{vars.chargeKey}}",
+              "amountCents": 1500,
+              "reason": "Winning auction settlement"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "idempotencyKey": "{{vars.chargeKey}}",
+            "chargeReceiptJws": "{{artifacts.budgetReceipt.jws}}"
+          },
+          "expect": {
+            "outcome": "recorded"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "varCart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.varCheckoutId}}",
+              "maximumTotalCents": 2000,
+              "predictedBudgetCents": 600,
+              "lineItems": [
+                {
+                  "id": "conf-fixed",
+                  "version": 1,
+                  "title": "Base fee",
+                  "quantity": 1,
+                  "price": {
+                    "type": "fixed",
+                    "amountCents": 200
+                  }
+                },
+                {
+                  "id": "conf-var",
+                  "version": 1,
+                  "title": "Variable usage",
+                  "quantity": 1,
+                  "price": {
+                    "type": "variable",
+                    "billingTerms": "per unit",
+                    "quoteCents": 400
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.varCheckoutId}}",
+            "cartMandateJws": "{{artifacts.varCart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "varMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.varCheckoutId}}",
+              "cartHash": "{{artifacts.varCart.cartHash}}",
+              "mandateJti": "opm_varadj_{{run}}",
+              "budgetCents": 2000
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.varCheckoutId}}",
+            "paymentMandateJws": "{{artifacts.varMandate.jws}}",
+            "idempotencyKey": "acc_varadj_{{run}}"
+          },
+          "expect": {
+            "outcome": "accepted"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionPricing",
+          "request": {
+            "checkoutId": "{{vars.varCheckoutId}}",
+            "lineItemPrices": [
+              {
+                "lineItemId": "conf-var",
+                "quoteCents": 1100
+              }
+            ]
+          },
+          "expect": {
+            "outcome": "updated",
+            "equals": {
+              "updated.reauthorized": false,
+              "updated.predictedBudgetCents": 1300,
+              "updated.authorization.recordedCents": 0
+            }
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "UpdateSessionPricing",
+          "request": {
+            "checkoutId": "{{vars.varCheckoutId}}",
+            "lineItemPrices": [
+              {
+                "lineItemId": "conf-fixed",
+                "quoteCents": 999
+              }
+            ]
+          },
+          "expect": {
+            "outcome": "refusal"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CancelSession",
+          "request": {
+            "checkoutId": "{{vars.varCheckoutId}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "cancelled"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CloseSession",
+          "prepare": [
+            {
+              "as": "budgetOrder",
+              "type": "order_confirmation",
+              "jti": "ord_bud_{{run}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "paymentMandateId": "{{vars.secondMandateJti}}",
+              "rollup": {
+                "receiptArtifacts": ["budgetReceipt"]
+              }
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "orderId": "{{vars.orderId}}",
+            "orderConfirmationJws": "{{artifacts.budgetOrder.jws}}"
+          },
+          "expect": {
+            "outcome": "closed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "buyer_vault.round_trip",
+      "description": "BuyerVaultService vaults a tokenized card for a pairwise buyer_id, lists masked non-PCI cards, and detaches.",
+      "vars": {
+        "buyerId": "sha256:{{runPadB}}"
+      },
+      "steps": [
+        {
+          "service": "BuyerVaultService",
+          "method": "ListBuyerPaymentMethods",
+          "request": {
+            "buyerId": "{{vars.buyerId}}"
+          },
+          "expect": {
+            "outcome": "list",
+            "length": {
+              "list.paymentMethods": 0
+            }
+          }
+        },
+        {
+          "id": "vault",
+          "service": "BuyerVaultService",
+          "method": "VaultBuyerPaymentMethod",
+          "onUnimplemented": "unsupported",
+          "onUnimplementedDetail": "VaultBuyerPaymentMethod answered unimplemented",
+          "request": {
+            "buyerId": "{{vars.buyerId}}",
+            "fromToken": {
+              "paymentMethodToken": "tok_conf_{{run}}",
+              "cardFingerprint": "fp_conf_{{run}}",
+              "brand": "visa",
+              "last4": "4242",
+              "expMonth": 12,
+              "expYear": 2030,
+              "label": "Conformance"
+            }
+          },
+          "expect": {
+            "outcome": "vaulted",
+            "exists": ["vaulted.paymentMethod.cardId"],
+            "equals": {
+              "vaulted.paymentMethod.last4": "4242",
+              "vaulted.paymentMethod.brand": "visa"
+            }
+          }
+        },
+        {
+          "service": "BuyerVaultService",
+          "method": "ListBuyerPaymentMethods",
+          "request": {
+            "buyerId": "{{vars.buyerId}}"
+          },
+          "expect": {
+            "outcome": "list",
+            "contains": {
+              "list.paymentMethods": {
+                "cardId": "{{steps.vault.vaulted.paymentMethod.cardId}}",
+                "last4": "4242"
+              }
+            }
+          }
+        },
+        {
+          "service": "BuyerVaultService",
+          "method": "DetachBuyerPaymentMethod",
+          "request": {
+            "cardId": "{{steps.vault.vaulted.paymentMethod.cardId}}"
+          },
+          "expect": {
+            "outcome": "detached"
+          }
+        },
+        {
+          "service": "BuyerVaultService",
+          "method": "ListBuyerPaymentMethods",
+          "request": {
+            "buyerId": "{{vars.buyerId}}"
+          },
+          "expect": {
+            "outcome": "list",
+            "notContains": {
+              "list.paymentMethods": {
+                "cardId": "{{steps.vault.vaulted.paymentMethod.cardId}}"
+              }
+            }
+          }
+        },
+        {
+          "service": "BuyerVaultService",
+          "method": "DetachBuyerPaymentMethod",
+          "request": {
+            "cardId": "{{steps.vault.vaulted.paymentMethod.cardId}}"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        }
+      ]
+    },
+    {
+      "name": "processor_dispute.validation",
+      "description": "ProcessorDisputeService validates unknown disputes/missing evidence and verifies proof_hash attribution when openDispute is supplied.",
+      "vars": {
+        "missingDisputeId": "dsp_proc_missing_{{run}}",
+        "checkoutId": "chk_conf_dsp_{{run}}",
+        "mandateJti": "opm_dsp_{{run}}",
+        "orderId": "ord_dsp_{{run}}",
+        "deliverable": "conformance-deliverable-{{run}}"
+      },
+      "steps": [
+        {
+          "service": "ProcessorDisputeService",
+          "method": "ContestDispute",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "summary": "",
+            "evidence": {
+              "text": "x"
+            }
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "ProcessorDisputeService",
+          "method": "ContestDispute",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "summary": "Conformance"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "ProcessorDisputeService",
+          "method": "ContestDispute",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "summary": "Conformance evidence",
+            "evidence": {
+              "text": "conformance-evidence"
+            }
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "ProcessorDisputeService",
+          "method": "ConcedeDispute",
+          "request": {
+            "disputeId": "{{vars.missingDisputeId}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}"
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "paymentMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "mandateJti": "{{vars.mandateJti}}",
+              "budgetCents": 500
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.paymentMandate.jws}}",
+            "idempotencyKey": "acc_dsp_{{run}}"
+          },
+          "expect": {
+            "outcome": "accepted"
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "ProcessorSessionService",
+          "method": "CloseSession",
+          "prepare": [
+            {
+              "as": "proofHash",
+              "type": "proof_hash",
+              "value": "{{vars.deliverable}}"
+            },
+            {
+              "as": "order",
+              "type": "order_confirmation",
+              "jti": "{{vars.orderId}}",
+              "orderId": "{{vars.orderId}}",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "{{artifacts.cart.cartHash}}",
+              "paymentMandateId": "{{vars.mandateJti}}",
+              "proofHash": "{{artifacts.proofHash}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "orderId": "{{vars.orderId}}",
+            "orderConfirmationJws": "{{artifacts.order.jws}}"
+          },
+          "expect": {
+            "outcome": "closed"
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "ProcessorDisputeService",
+          "method": "ContestDispute",
+          "prepare": [
+            {
+              "as": "disputeId",
+              "type": "open_dispute",
+              "checkoutId": "{{vars.checkoutId}}"
+            }
+          ],
+          "request": {
+            "disputeId": "{{artifacts.disputeId}}",
+            "idempotencyKey": "dsp_v_{{run}}",
+            "summary": "Delivered conformance payload.",
+            "evidence": {
+              "text": "{{vars.deliverable}}"
+            }
+          },
+          "expect": {
+            "outcome": "receipt",
+            "equals": {
+              "receipt.status": "DISPUTE_EVIDENCE_STATUS_SUBMITTED",
+              "receipt.attributionStatus": "ATTRIBUTION_STATUS_VERIFIED",
+              "receipt.submittedProofHash": "{{artifacts.proofHash}}"
+            }
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "ProcessorDisputeService",
+          "method": "ContestDispute",
+          "request": {
+            "disputeId": "{{artifacts.disputeId}}",
+            "idempotencyKey": "dsp_m_{{run}}",
+            "summary": "Tampered payload.",
+            "evidence": {
+              "text": "wrong-deliverable"
+            }
+          },
+          "expect": {
+            "outcome": "receipt",
+            "equals": {
+              "receipt.attributionStatus": "ATTRIBUTION_STATUS_MISMATCH"
+            }
+          }
+        },
+        {
+          "when": "hasOpenDispute",
+          "service": "ProcessorDisputeService",
+          "method": "ConcedeDispute",
+          "request": {
+            "disputeId": "{{artifacts.disputeId}}",
+            "idempotencyKey": "dsp_c_{{run}}",
+            "reason": "conformance"
+          },
+          "expect": {
+            "outcome": "receipt",
+            "equals": {
+              "receipt.status": "DISPUTE_EVIDENCE_STATUS_ACCEPTED"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "wallet.decline_and_tamper",
+      "description": "WalletService refuses unknown checkouts, tampered cart_hash, malformed JWS, declines awaiting sessions, and locks closed sessions.",
+      "vars": {
+        "checkoutId": "chk_conf_decline_{{run}}"
+      },
+      "steps": [
+        {
+          "service": "WalletService",
+          "method": "GetApprovalCheckout",
+          "request": {
+            "checkoutId": "chk_wallet_missing_{{run}}"
+          },
+          "expect": {
+            "outcome": "refusal:not_found"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "CreateSession",
+          "prepare": [
+            {
+              "as": "cart",
+              "type": "cart_mandate",
+              "checkoutId": "{{vars.checkoutId}}"
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "cartMandateJws": "{{artifacts.cart.jws}}",
+            "paymentMethods": ["PAYMENT_METHOD_RAIL_WALLET"]
+          },
+          "expect": {
+            "outcome": "session"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "not-a-jws"
+          },
+          "expect": {
+            "outcome": "refusal:invalid_request"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "prepare": [
+            {
+              "as": "wrongHashMandate",
+              "type": "open_payment_mandate",
+              "checkoutId": "{{vars.checkoutId}}",
+              "cartHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "mandateJti": "opm_bad_{{run}}",
+              "budgetCents": 500
+            }
+          ],
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.wrongHashMandate.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_cart_hash_mismatch"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "DeclineCheckout",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "reason": "buyer declined"
+          },
+          "expect": {
+            "outcome": "declined",
+            "equals": {
+              "declined.checkoutId": "{{vars.checkoutId}}"
+            }
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "DeclineCheckout",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_checkout_closed"
+          }
+        },
+        {
+          "service": "WalletService",
+          "method": "AcceptPaymentMandate",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}",
+            "paymentMandateJws": "{{artifacts.wrongHashMandate.jws}}"
+          },
+          "expect": {
+            "outcome": "refusal:ap2_checkout_closed"
+          }
+        },
+        {
+          "service": "ProcessorSessionService",
+          "method": "GetSession",
+          "request": {
+            "checkoutId": "{{vars.checkoutId}}"
+          },
+          "expect": {
+            "outcome": "read",
+            "equals": {
+              "read.session.status": "CHECKOUT_SESSION_STATUS_DECLINED"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

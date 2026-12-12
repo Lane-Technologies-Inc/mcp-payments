@@ -20,13 +20,13 @@ function resolveDemoCaller(extra) {
   const auth = extra?.authInfo ?? extra?.http?.authInfo;
   if (auth?.extra?.caller) return auth.extra.caller;
   if (typeof extra?.sessionId === 'string' && extra.sessionId.trim() !== '') {
-    return {sub: `demo:${extra.sessionId}`, clientId: 'sandbox-demo-client'};
+    return {sub: `demo:${extra.sessionId}`};
   }
   return null;
 }
 
 const lane = createLanePayments({
-  auth: {type: 'bearer_api_key', apiKey: LANE_API_KEY},
+  apiKey: LANE_API_KEY,
   merchant: MerchantConfig.create({resource: new URL(RESOURCE)}),
   resolveCaller: resolveDemoCaller,
 });

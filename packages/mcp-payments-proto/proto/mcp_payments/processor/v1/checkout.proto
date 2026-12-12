@@ -108,6 +108,9 @@ message Checkout {
   CheckoutAuthorization authorization = 10;
   CheckoutOrder order = 11;
   CheckoutDelivery delivery = 12;
+  // Canonical resource URL of the calling AI agent that opened this checkout,
+  // when provided on `Caller.client_resource`.
+  optional string client_resource = 13;
 }
 
 // The subscription of one recurring line item. It outlives the close of its

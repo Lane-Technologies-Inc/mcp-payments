@@ -10,7 +10,7 @@ import {ChargeReceipt} from '../mandates/receipts.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const RESOURCE = new URL('https://shop.rounds.example/mcp');
-const CALLER = {sub: 'buyer_rounds_1', clientId: 'https://agent.example/client'};
+const CALLER = {sub: 'buyer_rounds_1', clientResource: 'https://agent.example/client'};
 const CHECKOUT = 'chk_rounds_1';
 const encoder = new TextEncoder();
 
@@ -51,7 +51,7 @@ async function batch(first: Round, second: Round) {
     });
   });
   const lane = createLanePayments({
-    auth: {type: 'bearer_api_key', apiKey: 'sk_test_rounds'},
+    apiKey: 'sk_test_rounds',
     resource: RESOURCE,
     signingKeys: await generateLaneKeyPair({kid: 'k_rounds'}),
     signingJwksUri: new URL('https://shop.rounds.example/.well-known/lane-sig-jwks.json'),

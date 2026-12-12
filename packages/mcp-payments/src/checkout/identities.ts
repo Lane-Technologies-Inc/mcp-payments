@@ -5,7 +5,7 @@
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {Transport} from '@connectrpc/connect';
-import type {Actor, ActorSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import type {Actor, ActorSchema, Caller, CallerSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import type {
   GetIdentityHistoryRequest as ProtoGetIdentityHistoryRequest,
   GetIdentityHistoryRequestSchema,
@@ -23,6 +23,7 @@ import type {
   VaultIdentityPaymentMethodRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {LINE_ITEM, type LineItem} from '../catalog/prices.js';
+import {safeScheme} from '../lib/common.js';
 import type {Instant} from '../lib/instant.js';
 import type {JsonValue} from '../lib/json.js';
 import {
@@ -46,12 +47,14 @@ import {savedCardFromProto, savedCardToProto, type SavedCard} from './payment-me
  * middleware (e.g. Auth0, Okta, Clerk, Stytch, custom OAuth 2.1 AS).
  *
  * `@getonlane/mcp-payments` never verifies access tokens, acts as an OAuth AS,
- * or enforces OAuth scopes — it consumes `{sub, clientId}` from `lane.as(caller)` / `resolveCaller`. It is the SDK
- * form of the proto `Caller`: `sub` is `token.sub`, and `clientId` is `token.client_id` or `azp`.
+ * or enforces OAuth scopes — it consumes `{sub, clientResource?}` from `lane.as(caller)` / `resolveCaller`.
+ * `sub` identifies the end user (`token.sub`) and scopes carts and checkouts; optional `clientResource` is the
+ * canonical HTTPS resource URL (or CIMD URL) of the calling AI agent so Lane and the merchant can track which agent
+ * initiated each call and checkout.
  */
 export type CallerIdentity = {
   sub: string;
-  clientId: string;
+  clientResource?: string;
 };
 
 /** Who a checkout call acts for: one end user, or the merchant itself. */
@@ -67,28 +70,61 @@ export type ResolveCaller<Ctx = unknown> = (
 ) => CallerIdentity | null | undefined | Promise<CallerIdentity | null | undefined>;
 
 /**
- * Answers a copy of `raw` with only `sub` and `clientId`, or `null` when either one is missing, is not a string or is
- * blank. It does not trim the values.
+ * Validates and canonicalizes an optional `clientResource` URL string (`https:`, or `http:` on localhost, with no
+ * embedded credentials or fragment). Answers `undefined` when absent, the canonical URL string when valid, or `null`
+ * when invalid.
+ */
+export function normalizeClientResource(raw: unknown): string | undefined | null {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const parsed = URL.parse(trimmed);
+  if (!parsed || parsed.username !== '' || parsed.password !== '' || parsed.hash !== '' || !safeScheme(parsed)) {
+    return null;
+  }
+  return parsed.href;
+}
+
+/**
+ * Answers a copy of `raw` with `sub` and optional canonical `clientResource`, or `null` when `sub` is missing, is not
+ * a string or is blank, or when `clientResource` is present but not a valid https URL (or http on localhost). It does
+ * not trim `sub`.
  */
 export function normalizeCaller(raw: CallerIdentity | null | undefined): CallerIdentity | null {
   if (!raw) return null;
   if (typeof raw.sub !== 'string' || raw.sub.trim() === '') return null;
-  if (typeof raw.clientId !== 'string' || raw.clientId.trim() === '') return null;
-  return {sub: raw.sub, clientId: raw.clientId};
+  const clientResource = normalizeClientResource(raw.clientResource);
+  if (clientResource === null) return null;
+  return clientResource !== undefined ? {sub: raw.sub, clientResource} : {sub: raw.sub};
 }
+
+/** Converts a `CallerIdentity` to the proto `Caller` init shape. */
+export const callerToProto = (c: CallerIdentity): MessageInitShape<typeof CallerSchema> => ({
+  sub: c.sub,
+  ...(c.clientResource !== undefined ? {clientResource: c.clientResource} : {}),
+});
+
+/** Reads a `CallerIdentity` from a proto `Caller`; absent returns `null`. */
+export const callerFromProto = (c: Caller | undefined): CallerIdentity | null => {
+  if (!c) return null;
+  return c.clientResource !== undefined && c.clientResource !== ''
+    ? {sub: c.sub, clientResource: c.clientResource}
+    : {sub: c.sub};
+};
 
 /** The conversion of a `CheckoutActor` to and from the proto `Actor`. */
 export const ACTOR = {
   /** Answers the proto `Actor` init shape of `a`. */
   toProto: (a: CheckoutActor): MessageInitShape<typeof ActorSchema> =>
-    a === 'merchant' ? {type: {case: 'merchant', value: {}}} : {type: {case: 'caller', value: {sub: a.sub, clientId: a.clientId}}},
+    a === 'merchant' ? {type: {case: 'merchant', value: {}}} : {type: {case: 'caller', value: callerToProto(a)}},
   /** Reads a proto `Actor`; an absent actor, or one with no member, answers `null`. */
   fromProto(a: Actor | undefined): CheckoutActor | null {
     switch (a?.type.case) {
       case 'merchant':
         return 'merchant';
       case 'caller':
-        return {sub: a.type.value.sub, clientId: a.type.value.clientId};
+        return callerFromProto(a.type.value);
       default:
         return null;
     }

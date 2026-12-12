@@ -18,6 +18,8 @@ import {API_VERSION} from '../definitions.js';
 import {safeScheme} from '../lib/common.js';
 import {PROCESSOR_SERVICES} from './services.js';
 
+export {AuthScheme};
+
 /**
  * One provider of one role (`mcp_payments.registry.v1.Provider`): what a client needs to open a channel to a
  * processor, and the keys that verify what the provider signs.
@@ -30,6 +32,7 @@ type ProtoJson = string | object;
 const ID = /^[a-z0-9][a-z0-9._-]*$/;
 const HEADER_NAME = /^[a-zA-Z0-9-]+$/;
 const AUTH_SCHEMES: ReadonlySet<number> = new Set([
+  AuthScheme.UNSPECIFIED,
   AuthScheme.BEARER_API_KEY,
   AuthScheme.NONE,
   AuthScheme.API_KEY_HEADER,

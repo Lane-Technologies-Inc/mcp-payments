@@ -65,7 +65,7 @@ describe('defineProvider', () => {
     });
     expect(defineProvider(JSON.stringify(ACME_PROCESSOR))).toEqual(acme);
     expect([acme, acme.keys, acme.processor, acme.processor!.services].every(Object.isFrozen)).toBe(true);
-    expect(() => channelFor(acme, {auth: {type: 'bearer_api_key', apiKey: 'sk_test_acme'}})).not.toThrow();
+    expect(() => channelFor(acme, {apiKey: 'sk_test_acme'})).not.toThrow();
   });
 
   it('reads every supported AuthScheme and optional AuthDetails metadata', () => {

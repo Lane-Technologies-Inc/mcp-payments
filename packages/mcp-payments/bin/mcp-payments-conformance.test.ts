@@ -40,6 +40,22 @@ describe('mcp-payments-conformance CLI', () => {
     err = '';
     expect(await runConformanceCli(['--list', '--service', 'UnknownService'], {stdout: (s: string) => (out += s), stderr: (s: string) => (err += s)})).toBe(1);
     expect(err).toContain('unknown service');
+
+    out = '';
+    err = '';
+    expect(
+      await runConformanceCli(['--fixtures', '--service', 'BuyerVaultService'], {
+        stdout: (s: string) => (out += s),
+        stderr: (s: string) => (err += s),
+      }),
+    ).toBe(0);
+    const dumped = JSON.parse(out) as {scenarios: Array<{name: string; steps: Array<{service: string; method: string}>}>};
+    expect(dumped.scenarios.map((s) => s.name)).toEqual(['rpcs.BuyerVaultService', 'buyer_vault.round_trip']);
+    expect(dumped.scenarios[0]!.steps.map((st) => st.method)).toEqual([
+      'ListBuyerPaymentMethods',
+      'VaultBuyerPaymentMethod',
+      'DetachBuyerPaymentMethod',
+    ]);
   });
 
   it('validates the standalone custom processor from provider.json in both table and --json modes with zero sockets', async () => {
@@ -162,7 +178,7 @@ describe('mcp-payments-conformance CLI', () => {
     expect(parsed.checks.some((c) => c.status === 'failed')).toBe(true);
   });
 
-  it('supports --auth-json for non-bearer schemes such as api_key_header', async () => {
+  it('supports --header and --headers-json for custom header schemes such as api_key_header', async () => {
     const [merchantKey, walletKey] = await Promise.all([
       generateLaneKeyPair({kid: 'cli-hdr-m'}),
       generateLaneKeyPair({kid: 'cli-hdr-w'}),
@@ -177,8 +193,8 @@ describe('mcp-payments-conformance CLI', () => {
       [
         '--provider',
         JSON.stringify(server.providerJson),
-        '--auth-json',
-        JSON.stringify({type: 'api_key_header', apiKey: 'hdr_secret_1', headerName: 'x-processor-key'}),
+        '--header',
+        'x-processor-key: hdr_secret_1',
         '--json',
       ],
       {

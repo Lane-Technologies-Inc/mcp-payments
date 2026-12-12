@@ -5,7 +5,7 @@ import type {LaneClient} from './base.js';
 class Probe extends ActorClient {}
 
 const internals = {transport: {call: async () => ({ok: false})}} as unknown as LaneClient;
-const alice = {sub: 'usr_alice', clientId: 'agent'};
+const alice = {sub: 'usr_alice', clientResource: 'https://agent.example/mcp'};
 
 describe('ActorClient resolves its actor once and shares it', () => {
   it('calls the caller source at most once across operations and derived clients', async () => {
@@ -22,7 +22,27 @@ describe('ActorClient resolves its actor once and shares it', () => {
     expect(answers[1]).toEqual({ok: true, client: internals, caller: alice});
   });
 
-  it.each([null, undefined, {sub: ' ', clientId: 'agent'}, {sub: 'usr_alice', clientId: ''}])(
+  it('accepts a caller with sub only and normalizes clientResource when provided', async () => {
+    const bare = bindActor(new Probe(), internals, () => ({sub: 'usr_bare'}));
+    expect(await callerOf(bare)).toEqual({ok: true, client: internals, caller: {sub: 'usr_bare'}});
+
+    const withResource = bindActor(new Probe(), internals, () => ({sub: 'usr_agent', clientResource: 'https://agent.example'}));
+    expect(await callerOf(withResource)).toEqual({
+      ok: true,
+      client: internals,
+      caller: {sub: 'usr_agent', clientResource: 'https://agent.example/'},
+    });
+  });
+
+  it.each([
+    null,
+    undefined,
+    {sub: ' '},
+    {sub: ''},
+    {sub: 'usr_alice', clientResource: 'not-a-url'},
+    {sub: 'usr_alice', clientResource: 'http://agent.example/mcp'},
+    {sub: 'usr_alice', clientResource: 'https://agent.example/mcp#frag'},
+  ])(
     'answers the unauthenticated refusal for the caller %j',
     async (caller) => {
       const probe = bindActor(new Probe(), internals, () => caller);

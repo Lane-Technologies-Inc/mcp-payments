@@ -238,6 +238,8 @@ message TelemetryEvent {
   optional string buyer_id = 18;
   // The customer id that the merchant sent.
   optional string customer_id = 19;
+  // Canonical resource URL of the calling AI agent, when provided on the caller.
+  optional string client_resource = 20;
 }
 
 // A batch of the payment telemetry of one merchant org in one environment.

@@ -8,9 +8,9 @@ import {readTemplateConfig} from './config.js';
 const {port: PORT, apiKey: LANE_API_KEY, clientId: LANE_CLIENT_ID, resource: RESOURCE} = readTemplateConfig();
 
 const lane = createLanePayments({
-  auth: {type: 'bearer_api_key', apiKey: LANE_API_KEY},
+  apiKey: LANE_API_KEY,
   resource: RESOURCE,
-  ...(LANE_CLIENT_ID ? {lane: {clientId: LANE_CLIENT_ID}} : {}),
+  ...(LANE_CLIENT_ID ? {headers: {'x-lane-client-id': LANE_CLIENT_ID}} : {}),
   resolveCaller: (ctx: unknown) => {
     const raw = (ctx as {req?: {raw?: Request}} | undefined)?.req?.raw;
     return raw ? authenticateRequest(raw) : null;

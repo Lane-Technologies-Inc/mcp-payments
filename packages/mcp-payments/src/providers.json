@@ -4,7 +4,7 @@
       "id": "lane",
       "displayName": "Lane Pay",
       "role": "ROLE_PROCESSOR",
-      "baseUrl": "https://api.getonlane.com",
+      "baseUrl": "https://pay.getonlane.com",
       "protocol": "PROTOCOL_CONNECT",
       "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
       "apiVersion": "2026-12-08",

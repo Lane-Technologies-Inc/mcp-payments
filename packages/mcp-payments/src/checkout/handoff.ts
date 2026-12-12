@@ -56,7 +56,7 @@ import {
 } from '../lib/proto.js';
 import {signedMandatesToProto} from '../signer/signing-hook.js';
 import {Checkout, type CheckoutData, type CheckoutSession, type SessionSubscription} from './checkout.js';
-import type {CallerIdentity} from './identities.js';
+import {callerToProto, type CallerIdentity} from './identities.js';
 import {savedCardFromProto, savedCardFromWire, savedCardToProto, savedCardToWire, type SavedCard, type WireSavedCard} from './payment-methods.js';
 
 /**
@@ -435,7 +435,7 @@ export function requirePaymentFields(cartId: string, call: Omit<RequirePaymentCa
   const ref = itemRef(call.productId, call.item);
   return {
     cartId,
-    caller: {sub: call.caller.sub, clientId: call.caller.clientId},
+    caller: callerToProto(call.caller),
     tool: call.tool,
     argsHash: call.argsHash,
     ...(call.resource !== undefined ? {resource: call.resource.href} : {}),

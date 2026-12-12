@@ -19,7 +19,8 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   signs them in the merchant process and calls again with the JWS. Each
   operation makes one call, or two with a merchant signer; `emitCharges`
   bills a batch in one call, or two.
-- `apiKey` is required in every config. `provider` names the processor
+- `apiKey` is optional in every config (pass `apiKey` for Bearer auth and/or
+  `headers` for custom request headers). `provider` names the processor
   (default `LANE_PROCESSOR`) and `wallets` the wallets whose approval tool a
   handoff may name (default `[LANE_WALLET]`). Read a provider's own entry
   with `defineProvider(json)`; no release
@@ -119,9 +120,10 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   checkouts: a checkout of another `sub` answers `ap2_owner_mismatch`, and two
   agent clients with one `sub` share them. A background worker uses
   `lane.asMerchant()`.
-- Build `{sub, clientId}` from the verified claims of the request token, never
-  from the token itself. `clientId` is the OAuth client id of the agent; it is
-  not a secret, and the library sends it to Lane.
+- Build `{sub, clientResource}` from the verified claims of the request token,
+  never from the token itself. `clientResource` is the optional canonical HTTPS
+  resource URL of the calling AI agent; it is not a secret, and the library
+  sends it to Lane.
 - Declare `resource: new URL(...)` (or `merchant: {resource, resources}`) in
   `createLanePayments`. The SDK never derives the resource from a request header.
 - Pass `cartId` on every call. Set it from your own session model, and pass the
@@ -211,10 +213,10 @@ the import and the rule when one breaks.
   `base.ts`, `discovery.ts`, `charges.ts`, `subscriptions.ts`, `settlement.ts`,
   `session-cart.ts`, `require-payment.ts`, `clients.ts`, `paid-tool.ts`,
   `webhooks.ts`, and `create-lane-payments.ts`.
-- `src/conformance/` holds the split service conformance and SDK smoke modules:
-  `specs.ts`, `harness.ts`, `universal.ts`, `merchant-catalog-cart.ts`,
-  `merchant-operations.ts`, `processor-session.ts`, `processor-billing.ts`,
-  `processor-vault-dispute.ts`, `wallet.ts`, and `smoke.ts` (re-exported by
+- `src/conformance/` holds the service-definition-generated conformance suite
+  and SDK smoke modules: `fixtures.json` (single declarative JSON fixture file
+  with all 20 chained scenarios), `fixture-suite.ts`, `fixture-runner.ts`,
+  `specs.ts`, `harness.ts`, `universal.ts`, and `smoke.ts` (re-exported by
   `src/conformance.ts`).
 - The SDK holds no engine and no store. Server implementations depend only on
   `@getonlane/mcp-payments-proto` and never import `@getonlane/mcp-payments`.
@@ -223,10 +225,11 @@ Modules import concrete files directly: there are no internal `index.ts`
 barrels, no `src/entrypoints/` directory, and no pure type-only files that emit
 empty `.js` stubs into `dist/`. Neither folders nor individual files form an
 import cycle. `package.json` exports only `.` -> `src/index.ts` (minimal
-merchant SDK surface), `./conformance` -> `src/conformance.ts` (black-box
-service conformance suite across all 13 `mcp_payments.processor.v1` services
-plus packaged SDK smoke checks), and `./package.json`; there are no
-cross-boundary protocol or internal subpath exports.
+merchant SDK surface), `./conformance` -> `src/conformance.ts`
+(service-definition-generated conformance suite across all 13
+`mcp_payments.processor.v1` services plus packaged SDK smoke checks),
+`./conformance/fixtures.json` -> `dist/conformance/fixtures.json`, and
+`./package.json`; there are no cross-boundary protocol or internal subpath exports.
 `bin/mcp-payments-conformance.mjs` provides the executable
 `mcp-payments-conformance` CLI (including `--smoke`), `.github/scripts/` holds
 CI/release/mirror automation scripts, `examples/custom-processor/` provides a

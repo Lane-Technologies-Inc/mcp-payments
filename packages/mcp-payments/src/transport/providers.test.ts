@@ -28,7 +28,7 @@ describe('the provider registry file', () => {
       id: 'lane',
       displayName: 'Lane Pay',
       role: Role.PROCESSOR,
-      baseUrl: 'https://api.getonlane.com',
+      baseUrl: 'https://pay.getonlane.com',
       protocol: Protocol.CONNECT,
       authScheme: AuthScheme.BEARER_API_KEY,
       apiVersion: API_VERSION,

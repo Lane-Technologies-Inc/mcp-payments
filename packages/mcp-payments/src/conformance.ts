@@ -1,7 +1,7 @@
 /**
- * @file Public `@getonlane/mcp-payments/conformance` entry point composing the split service conformance modules
- * (`universal`, `merchant-catalog-cart`, `merchant-operations`, `processor-session`, `processor-billing`,
- * `processor-vault-dispute`, `wallet`) and the packaged SDK smoke suite (`runSmokeChecks`).
+ * @file Public `@getonlane/mcp-payments/conformance` entry point executing service-definition-generated RPC liveness
+ * checks, the `unauthenticated` check, chained JSON conformance fixtures (`src/conformance/fixtures.json`), and the
+ * packaged SDK smoke suite (`runSmokeChecks`).
  */
 
 import {API_VERSION, MERCHANT_SIGNING_JWKS_PATH} from './definitions.js';
@@ -10,15 +10,23 @@ import type {LaneKeyPair} from './lib/crypto.js';
 import {keySigner} from './signer/signers.js';
 import {channelFor, processorClients} from './transport/connect.js';
 import {defineProvider, type Provider} from './transport/providers.js';
+import {SERVICE_DEFINITIONS} from './transport/services.js';
+import {
+  CONFORMANCE_FIXTURES,
+  compileConformanceSuite,
+  generateConformanceFixtures,
+  type ConformanceArtifactSpec,
+  type ConformanceExpectation,
+  type ConformanceFixtureSuite,
+  type ConformanceScenarioFixture,
+  type ConformanceStepFixture,
+} from './conformance/fixture-suite.js';
+import {runFixtureScenario} from './conformance/fixture-runner.js';
 import {summarizeChecks, type ConformanceContext, type Plainly} from './conformance/harness.js';
-import {runMerchantCatalogCartChecks} from './conformance/merchant-catalog-cart.js';
-import {runMerchantOperationChecks} from './conformance/merchant-operations.js';
-import {runProcessorBillingChecks} from './conformance/processor-billing.js';
-import {runProcessorSessionChecks} from './conformance/processor-session.js';
-import {runProcessorVaultDisputeChecks} from './conformance/processor-vault-dispute.js';
 import {
   CONFORMANCE_DOMAINS,
   CONFORMANCE_SERVICES,
+  DEFAULT_COMPILED_SUITE,
   inferAuthScheme,
   listConformanceChecks,
   resolveTargetServices,
@@ -32,26 +40,33 @@ import {
   type ServiceConformanceOptions,
 } from './conformance/specs.js';
 import {runSmokeChecks} from './conformance/smoke.js';
-import {runUniversalChecks} from './conformance/universal.js';
-import {runWalletChecks} from './conformance/wallet.js';
+import {runUnauthenticatedCheck} from './conformance/universal.js';
 
 export {
   CONFORMANCE_DOMAINS,
+  CONFORMANCE_FIXTURES,
   CONFORMANCE_SERVICES,
+  generateConformanceFixtures,
   listConformanceChecks,
   runSmokeChecks,
+  type ConformanceArtifactSpec,
   type ConformanceCheck,
   type ConformanceCheckSpec,
   type ConformanceDomain,
+  type ConformanceExpectation,
+  type ConformanceFixtureSuite,
   type ConformanceOptions,
   type ConformanceReport,
+  type ConformanceScenarioFixture,
   type ConformanceServiceInfo,
   type ConformanceStatus,
+  type ConformanceStepFixture,
   type ServiceConformanceOptions,
 };
 
 /**
- * Runs the conformance checks against a provider and answers one result per check, in a fixed order.
+ * Runs the conformance checks generated from `SERVICE_DEFINITIONS` and `fixtures.json` (or `options.fixtures`)
+ * against a provider and answers one result per check, in a fixed order.
  *
  * When `options.services` or `options.domain` is set, only the checks matching the selected services (plus
  * `unauthenticated`) run. Otherwise every check across all 13 `mcp_payments.processor.v1` services runs, reporting
@@ -63,6 +78,10 @@ export async function runConformance(provider: Provider, options: ConformanceOpt
     ...(options.services !== undefined ? {services: options.services} : {}),
     ...(options.domain !== undefined ? {domain: options.domain} : {}),
   });
+  const compiled =
+    options.fixtures !== undefined
+      ? compileConformanceSuite(SERVICE_DEFINITIONS, options.fixtures)
+      : DEFAULT_COMPILED_SUITE;
   const signer =
     options.signingKeys !== undefined
       ? keySigner(options.signingKeys, new URL(MERCHANT_SIGNING_JWKS_PATH, resource ?? 'https://conformance.example'))
@@ -88,15 +107,17 @@ export async function runConformance(provider: Provider, options: ConformanceOpt
     shouldInclude: (needs) => (!target ? true : needs.every((s) => target.has(s))),
   };
 
-  return [
-    ...(await runUniversalChecks(ctx)),
-    ...(await runMerchantCatalogCartChecks(ctx)),
-    ...(await runMerchantOperationChecks(ctx)),
-    ...(await runProcessorSessionChecks(ctx)),
-    ...(await runProcessorBillingChecks(ctx)),
-    ...(await runProcessorVaultDisputeChecks(ctx)),
-    ...(await runWalletChecks(ctx)),
-  ];
+  const results: ConformanceCheck[] = [];
+  for (const rpcScenario of compiled.rpcScenarios) {
+    if (!ctx.shouldInclude(rpcScenario.services)) continue;
+    results.push(await runFixtureScenario(rpcScenario, compiled.defaults, ctx));
+  }
+  results.push(await runUnauthenticatedCheck(ctx));
+  for (const scenario of compiled.behavioralScenarios) {
+    if (!ctx.shouldInclude(scenario.services)) continue;
+    results.push(await runFixtureScenario(scenario, compiled.defaults, ctx));
+  }
+  return results;
 }
 
 /**
@@ -123,7 +144,7 @@ export async function runServiceConformance(options: ServiceConformanceOptions):
     let baseUrl = assertLaneUrl('baseUrl', rawUrl).href;
     while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
     const selectedServices = target ? [...target] : CONFORMANCE_SERVICES.map((s) => s.typeName);
-    const {authScheme, auth: authDetails} = inferAuthScheme(options);
+    const {authScheme} = inferAuthScheme(options);
     provider = defineProvider({
       id: 'conformance-target',
       displayName: 'Conformance Target',
@@ -131,7 +152,6 @@ export async function runServiceConformance(options: ServiceConformanceOptions):
       baseUrl,
       protocol: 'PROTOCOL_CONNECT',
       authScheme,
-      ...(authDetails ? {auth: authDetails} : {}),
       apiVersion: options.apiVersion ?? API_VERSION,
       apiVersionHeader: options.apiVersionHeader ?? 'mcp-payments-version',
       keys: {

@@ -25,9 +25,9 @@ describe('the mcp-use starter template', () => {
     expect(server).toContain("from './caller.js'");
     expect(server).toContain("from './config.js'");
     expect(server).toContain('readTemplateConfig()');
-    expect(server).toContain('{lane: {clientId: LANE_CLIENT_ID}}');
+    expect(server).toContain("{headers: {'x-lane-client-id': LANE_CLIENT_ID}}");
     expect(server).not.toMatch(/localhost/);
-    expect(server).not.toMatch(/clientId:\s*token|user_123/);
+    expect(server).not.toMatch(/clientResource:\s*token|user_123/);
   });
 
   it('fails fast at startup when LANE_API_KEY is missing or RESOURCE uses an unsafe URL', () => {

@@ -323,6 +323,7 @@ export type TelemetryEvent = {
   duration_ms: number;
   buyer_id?: string;
   customer_id?: string;
+  client_resource?: string;
 };
 
 /**
@@ -419,6 +420,7 @@ const TELEMETRY_EVENT: Fields = {
   duration_ms: count,
   buyer_id: optional(hash),
   customer_id: optional(text),
+  client_resource: optional(url),
 };
 
 const telemetryEventOf = (e: Readonly<Record<string, unknown>>) => ({

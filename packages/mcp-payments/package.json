@@ -42,6 +42,7 @@
       "types": "./dist/conformance.d.ts",
       "default": "./dist/conformance.js"
     },
+    "./conformance/fixtures.json": "./dist/conformance/fixtures.json",
     "./package.json": "./package.json"
   },
   "scripts": {

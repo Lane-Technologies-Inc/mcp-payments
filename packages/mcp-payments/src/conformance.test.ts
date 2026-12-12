@@ -23,7 +23,7 @@ import {
 import {LANE_PROCESSOR, generateLaneKeyPair, type Provider} from './index.js';
 import {laneMock} from '../fixtures/lane-mock.fixture.js';
 
-const AUTH = {type: 'bearer_api_key', apiKey: 'sk_test_conformance'} as const;
+const API_KEY = 'sk_test_conformance';
 const declaring = (services: readonly string[]): Provider => ({
   ...LANE_PROCESSOR,
   processor: create(ProcessorDetailsSchema, {...LANE_PROCESSOR.processor, services: [...services]}),
@@ -59,7 +59,7 @@ describe('runConformance and runServiceConformance', () => {
 
   it('reports every check of a service that the provider does not declare as unsupported, and calls nothing', async () => {
     const mock = laneMock();
-    const report = await runConformance(declaring([]), {auth: AUTH, fetchImpl: mock.fetch});
+    const report = await runConformance(declaring([]), {apiKey: API_KEY, fetchImpl: mock.fetch});
     expect(report.map((c) => c.status)).toEqual(Array(report.length).fill('unsupported'));
     expect(report.map((c) => c.name)).toEqual(listConformanceChecks().map((c) => c.name));
     expect(mock.calls).toEqual([]);
@@ -67,7 +67,7 @@ describe('runConformance and runServiceConformance', () => {
 
   it('fails a declared service whose rpcs answer no outcome, and a processor that serves a refused key', async () => {
     const mock = laneMock();
-    const report = await runConformance(declaring([CartService.typeName]), {auth: AUTH, fetchImpl: mock.fetch});
+    const report = await runConformance(declaring([CartService.typeName]), {apiKey: API_KEY, fetchImpl: mock.fetch});
     const byName = Object.fromEntries(report.map((c) => [c.name, c]));
     expect(byName['rpcs.CartService']).toEqual({name: 'rpcs.CartService', status: 'failed', detail: 'AddCartLine answered no outcome'});
     expect(byName['unauthenticated']).toMatchObject({status: 'failed', detail: 'AddCartLine with a refused credential answered undefined, not unauthenticated'});
@@ -149,13 +149,13 @@ describe('runConformance and runServiceConformance', () => {
         });
     });
     await runConformance(declaring([CartService.typeName, CheckoutService.typeName]), {
-      auth: AUTH,
+      apiKey: API_KEY,
       resource,
       fetchImpl: mock.fetch,
     });
     expect(seenResources).toContain(resource.href);
     await expect(
-      runConformance(declaring([]), {auth: AUTH, resource: 'https://not-a-url.example/mcp' as unknown as URL}),
+      runConformance(declaring([]), {apiKey: API_KEY, resource: 'https://not-a-url.example/mcp' as unknown as URL}),
     ).rejects.toThrow(TypeError);
   });
 
@@ -208,7 +208,7 @@ describe('runConformance and runServiceConformance', () => {
         });
     });
     const report = await runConformance(declaring([CartService.typeName, CheckoutService.typeName]), {
-      auth: AUTH,
+      apiKey: API_KEY,
       resource,
       signingKeys,
       fetchImpl: mock.fetch,

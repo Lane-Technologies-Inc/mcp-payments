@@ -8,7 +8,7 @@ import {
   type CallerIdentity,
   type LaneKeyPair,
   type ProofEvidence,
-  type ServiceAuthConfig,
+  type RequestHeaders,
 } from '@getonlane/mcp-payments';
 import {z} from 'zod';
 import {
@@ -31,7 +31,8 @@ export type DeliveredReportStore = {
 
 export type PaidToolServerOptions = {
   resource: URL;
-  auth: ServiceAuthConfig;
+  apiKey?: string;
+  headers?: RequestHeaders;
   signingKeys: LaneKeyPair;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
   fetchImpl?: typeof fetch;
@@ -92,7 +93,8 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
   const delivered: DeliveredReportStore = opts.deliveredStore ?? new Map<string, DeliveredReportRecord>();
 
   const lane = createLanePayments({
-    auth: opts.auth,
+    apiKey: opts.apiKey,
+    headers: opts.headers,
     resource: opts.resource,
     signingKeys: opts.signingKeys,
     ...(opts.fetchImpl ? {fetchImpl: opts.fetchImpl} : {}),
@@ -213,7 +215,7 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
     return mcp.fetch(req, {
       authInfo: {
         token: req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '',
-        clientId: caller.clientId,
+        clientId: caller.clientResource ?? caller.sub,
         scopes: [],
         extra: {merchantCaller: caller},
       },

@@ -15,7 +15,7 @@ const ALL: RefusalCodeValue[] = [...AP2_ERROR_CODES, 'invalid_request', 'not_fou
 const refusing = (code: RefusalCodeValue) => ({outcome: {case: 'refusal' as const, value: {code: refusalCodeCodec.toProto(code), message: 'no'}}});
 
 function over(routes: Parameters<typeof laneMock>[0]) {
-  return createLanePayments({auth: {type: 'bearer_api_key', apiKey: 'sk_test_errors'}, resource: new URL('https://shop.errors.example/mcp'), fetchImpl: laneMock(routes).fetch});
+  return createLanePayments({apiKey: 'sk_test_errors', resource: new URL('https://shop.errors.example/mcp'), fetchImpl: laneMock(routes).fetch});
 }
 
 describe('a refusal in outcome.refusal maps to the client behavior of each code', () => {
@@ -38,7 +38,7 @@ describe('a refusal in outcome.refusal maps to the client behavior of each code'
 
   it.each(ALL)('%s from a catalog call is a LaneManagedApiError with that code', async (code) => {
     const {fetch} = laneMock((r) => r.service(CatalogService, {updateProduct: async () => refusing(code)}));
-    const err = await new HttpProducts(channelFor(LANE_PROCESSOR, {auth: {type: 'bearer_api_key', apiKey: 'sk_test_errors'}, fetchImpl: fetch})).update('p', {title: 'x'}).catch((e: unknown) => e);
+    const err = await new HttpProducts(channelFor(LANE_PROCESSOR, {apiKey: 'sk_test_errors', fetchImpl: fetch})).update('p', {title: 'x'}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LaneManagedApiError);
     expect(err).toMatchObject({code, message: `${code}: no`, body: {code, message: 'no'}});
     expect((err as LaneManagedApiError).status).toBeGreaterThanOrEqual(400);

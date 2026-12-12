@@ -18,7 +18,7 @@ import {
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const RESOURCE = new URL('https://tools.unit.example/mcp');
-const ALICE: CallerIdentity = {sub: 'usr_tool_unit', clientId: 'agent-client'};
+const ALICE: CallerIdentity = {sub: 'usr_tool_unit', clientResource: 'https://agent.example/mcp'};
 type Extra = {caller: CallerIdentity | null};
 const extra: Extra = {caller: ALICE};
 const parsed = (r: McpToolResult) => JSON.parse(r.content[0]!.text) as Record<string, unknown>;
@@ -69,7 +69,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_tool'},
+      apiKey: 'sk_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -127,7 +127,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_tool'},
+      apiKey: 'sk_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -190,7 +190,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_tool'},
+      apiKey: 'sk_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -271,7 +271,7 @@ describe('lane.tool', () => {
 
     type SessionExtra = Extra & {sessionId?: string; requestInfo?: {headers?: Record<string, string>}};
     const lane = createLanePayments<SessionExtra>({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_auto'},
+      apiKey: 'sk_test_auto',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -294,7 +294,7 @@ describe('lane.tool', () => {
     });
 
     const laneWithResolver = createLanePayments<SessionExtra>({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_auto'},
+      apiKey: 'sk_test_auto',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
