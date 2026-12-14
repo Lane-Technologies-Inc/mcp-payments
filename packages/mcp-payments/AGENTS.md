@@ -5,12 +5,12 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
 ## What this library does
 
 - `createLanePayments(config)` returns a `LanePayments` root: the members
-  `merchant`, `products`, `identities`, `paymentMethods`,
+  `merchant`, `lineItems`, `identities`, `paymentMethods`,
   `disputes` and `webhooks`, the methods that bind a client to one actor, and
   `signMandate`.
   `lane.as(caller)` and `lane.fromContext(ctx)` answer a `CallerClient`;
   `lane.asMerchant()` answers a `MerchantClient`, which has no
-  `requirePayment` and no `cart`. Every operation is a method of a client. A
+  `startBillingSession` and no `billingSession`. Every operation is a method of a client. A
   `{...lane}` or `{...client}` copy runs no operation and throws `TypeError`.
 - The record calls Lane's `mcp_payments.processor.v1` services over Connect and HTTP
   with every signer; only `signMandate` calls Lane's managed signer. With
@@ -38,47 +38,56 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   back (`R || S`, 64 bytes, for `ES256`). Use it for a KMS or an HSM key. Sign a
   mandate of your own (`AP2Mandate` subclass, `defineMandateExtension`) with
   `await lane.signMandate(mandate)`; no public parameter takes a signer.
-- `lane.products` and `lane.identities` are typed `LaneProducts` and
+- `lane.lineItems` and `lane.identities` are typed `LaneLineItems` and
   `LaneIdentities`; a merchant never constructs, extends or implements them.
 - Webhooks follow Standard Webhooks 1.0.0: the `webhook-id`,
   `webhook-timestamp` and `webhook-signature` headers, a `v1,` base64
   HMAC-SHA256 of `id.timestamp.body` keyed with the decoded `whsec_` secret,
   300 seconds of tolerance, and the `{type, timestamp, data}` body envelope.
-  Pass the raw body and the request headers to `lane.webhooks.handle`; a
-  handler gets the `webhook-id` as its idempotency key.
+  Register event callbacks in `webhooks.on`, with `lane.webhooks.on(event, cb)`
+  / `.on('*', cb)` / `.off(...)`, or per delivery in `lane.webhooks.handle(req, callbacks)`
+  (or standalone via `createWebhookHandler`); a handler gets `delivery.id`
+  (`webhook-id`) as its idempotency key.
 - The SDK sends no telemetry. Lane sends the payment events of the merchant's
   calls as the `telemetry.events` webhook, and as a bare OTLP/JSON logs export
   to a separate telemetry export endpoint with its own secret
   (`lane.webhooks.handleOtlpLogs`).
-- `lane.paidTool(definition, handler)` wraps a paid tool, so the handler holds
-  no payment code. It answers the `(args, extra)` handler for any MCP server
-  library and registers the contract hash. Before the handler runs, it calls
-  `openCheckout`: no approval answers the handoff, a refusal answers the
-  refusal, and the handler does not run. Without `definition.cart` one call is
-  one purchase: the cart id is the tool name and the argument hash, the wrapper
-  bills fixed lines after the handler and closes with the output as the
-  receipt, cancels the checkout when the handler throws, and a later call with
-  the same arguments is a new purchase. With `definition.cart`, many calls bill
-  one session cart, and the wrapper never closes it. `paid.charge(amountCents)`
-  answers only a recorded charge and throws `PaymentNotAdmitted` otherwise,
-  which the wrapper answers; charge before each unit of work.
-- `client.emitCharge({cartId, …})` charges the cart of the caller in place of
-  a checkout: a cart that no buyer approved answers `payment_required` with
-  the handoff of `requirePayment`, and records once the buyer approves. It
-  binds the tool and the argument hash only when it names `tool` and `args`.
-  `emitCharges` opens no checkout.
+- `lane.paidTool(definition, handler)` is the simple abstraction for fixed-price
+  paid tools (`price` in integer cents or `FixedPrice`). It registers the
+  contract hash, authorizes via `startBillingSession` before running `handler`,
+  normalizes plain string/JSON returns into `McpToolResult`, bills the fixed
+  line on success, closes with delivery proof, and cancels on error.
+- `lane.tool(definition, handler)` is the flexible tool wrapper for multi-tool
+  billing sessions, variable/metered pricing, recurring subscriptions,
+  budget-only envelopes, discounts, and custom settlement. Handlers manage one
+  unified `BillingSession` (`ctx.session`, swappable via `ctx.setSessionId` /
+  `ctx.setCheckoutId`), stage line items (`ctx.emitLineItem`), check status
+  (`ctx.sessionStatus`), open/resume payment on demand
+  (`ctx.startBillingSession({ ..., autoClose? })`), run metered loops with
+  deterministic idempotency keys (`ctx.chargeStep`), bill (`ctx.emitCharge`,
+  `ctx.billFixedLines`), reprice (`ctx.updatePricing`), and settle (`ctx.close`,
+  `ctx.cancel`, `ctx.reverse`). Plain string and JSON returns are wrapped into
+  `McpToolResult`, and `PaymentNotAdmitted` is caught and returned as its MCP
+  result. Explicit `billingSession` selectors and `config.resolveBillingSession`
+  fail closed.
+- `client.emitCharge({sessionId, …})` charges the billing session of the caller
+  in place of a checkout: a session that no buyer approved answers
+  `payment_required` with the handoff of `startBillingSession`, and records once
+  the buyer approves. It binds the tool and the argument hash only when it names
+  `tool` and `args`. `emitCharges` opens no checkout.
 - Each recorded charge and reauthorization carries `authorization`, the
   `AuthorizationSummary` of the window: the budget, the recorded total, the
   remainder, the capture and the hold. Admission is synchronous; card capture
   is asynchronous, and `capturedCents` is the state at the time of the answer.
-- `client.requirePayment({tool, args, cartId, …})` is the optional paid-tool
-  guard, for a tool that must not start unpaid or that binds the approval to
-  its exact arguments. The first call signs the `CartMandate`, opens the processor session and
-  answers `payment_required`. After the buyer approves, the same call verifies
-  the user-signed `OpenPaymentMandate` and the processor's receipt and answers
-  a `PaidCheckout` with `paid: true` and the `Checkout`. A retry with the same
-  approval answers the same paid answer again until the merchant closes or
-  cancels the checkout, so the tool delivers once for each `checkoutId`.
+- `client.startBillingSession({tool, args, sessionId, …})` is the optional
+  paid-tool guard, for a tool that must not start unpaid or that binds the
+  approval to its exact arguments. The first call signs the `CartMandate`, opens
+  the processor session and answers `payment_required`. After the buyer
+  approves, the same call verifies the user-signed `OpenPaymentMandate` and the
+  processor's receipt and answers a `PaidCheckout` with `paid: true` and the
+  `Checkout`. A retry with the same approval answers the same paid answer again
+  until the merchant closes or cancels the checkout, so the tool delivers once
+  for each `checkoutId`.
 - `customerId` is the merchant's own opaque id for the user, never an email or
   other personal data. The first purchase binds it to the buyer of the
   approving wallet; a purchase that another buyer approves is refused with
@@ -96,10 +105,17 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
 - Lane prices every cart in USD. No option sets a currency; the handoff, the
   signed cart and the checkout carry `currency: 'USD'`, and Lane
   refuses another currency with `invalid_request`.
-- After the paid call the merchant only emits: `emitCharge` (one charge on one
-  line with its merchant-signed charge receipt, one stateless call; await it
-  before the close, and pass `follows` to order charges across replicas), `emitSubscription` / `cancelSubscription`
-  (a recurring line), and `closeCheckout` or `cancelCheckout`.
+- After the paid call, every client (`CallerClient`, `MerchantClient`,
+  `BillingSession`, `PaidCheckout`, `ToolCall`) uses one aligned set of checkout
+  methods: `emitCharge` (one charge on one line, or an auto-derived
+  `EmitSubscription` start on a recurring line; await it before closing and pass
+  `follows` to order charges across replicas), `updatePricing`, `close`,
+  `cancel`, `reverse`, `updateReceipt`, and `cancelSubscription`.
+  `client.billingSession(target)` and `client.checkout(target)` return the
+  unified `BillingSession` handle (which `PaidCheckout` extends) with
+  `setSessionId` and `setCheckoutId` to swap targets in place, plus `start` and
+  `chargeStep`. Use `price.fixed`, `price.variable`, `price.recurring`, and
+  `price.discount` as camelCase builders for the frozen price classes.
 - The processor owns the hold, the budget, reauthorization and the subscription
   schedule. The SDK reads the processor's checkout session; a merchant reads
   the `Checkout` and the result of each operation.
@@ -126,30 +142,31 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   sends it to Lane.
 - Declare `resource: new URL(...)` (or `merchant: {resource, resources}`) in
   `createLanePayments`. The SDK never derives the resource from a request header.
-- Pass `cartId` on every call. Set it from your own session model, and pass the
-  same id on the first call and on the paid retry. The cart id and the caller
-  select the checkout; nothing else does. A changed purchase needs a new cart
-  id.
-- Take the lines from `price` (one line), `products` (several lines) or the
-  `client.cart(cartId)` session cart, never from both a call and a session
-  cart (`ap2_cart_lines_conflict`).
-- Read the totals from the `Cart` that `add`, `remove`, `clear` and `items`
-  answer (`quotedCents`, `dueNowCents`). A second `add` of a product at
-  another price type or unit price, and a partial `remove` that leaves part of
-  a cent, are refused with `ap2_cart_lines_conflict`: remove the line and add
-  it again.
+- Pass `sessionId` on every call. Set it from your own session model, and pass the
+  same id on the first call and on the paid retry. The billing session id and the
+  caller select the checkout; nothing else does. A changed purchase needs a new
+  `sessionId`.
+- Take the lines from `price` (one line), `lineItems` (several lines) or the
+  `client.billingSession(sessionId)` billing session, never from both a call and
+  a billing session (`ap2_cart_lines_conflict`).
+- Read the totals from the `BillingSessionSnapshot` that `add`, `remove`,
+  `clear` and `items` answer (`predictedBudgetCents`, `dueNowCents`). A second
+  `add` of a line item at another price type or unit price, and a partial
+  `remove` that leaves part of a cent, are refused with `ap2_cart_lines_conflict`:
+  remove the line and add it again.
 - A retry must match the signed cart: another tool answers
   `ap2_tool_revision_changed`, other arguments `ap2_args_hash_mismatch`, other
-  lines `ap2_cart_frozen`. A closed or cancelled cart answers
-  `ap2_checkout_closed`. The store keeps the cart id as `checkout.cartId`.
+  lines `ap2_cart_frozen`. A closed or cancelled session answers
+  `ap2_checkout_closed`. The store keeps the session id as `checkout.sessionId`.
 - Return `payment.response` when `!payment.paid`. Fulfil every line of
-  `payment.checkout.cart.products` after that.
+  `payment.checkout.cart.line_items` after that.
 - On `reauthorization_required`, return the response; the agent shows the
   approval URL. Retry the charge with the same `idempotencyKey`.
-- `emitSubscription` takes only a `recurring` line. Start it before
-  `closeCheckout`; it keeps billing after the close until
-  `cancelSubscription` or a `cancelCheckout`. A period past the budget pauses it
-  until the buyer approves a new budget.
+- `emitCharge` automatically routes a `recurring` line to `EmitSubscription`
+  (in one RPC on `BillingSession` / `PaidCheckout` / `lane.tool`, or derived on
+  cold clients). Start it before `close`; it keeps billing after the close until
+  `cancelSubscription` or `cancel`. A period past the budget pauses it until the
+  buyer approves a new budget.
 - Register your tool contracts with `lane.registerTools(tools)`.
 
 ## What this library does not do
@@ -210,9 +227,10 @@ the import and the rule when one breaks.
   `checkout`, `webhooks`) co-locate their types with their runtime modules and
   never import `src/client/`.
 - `src/client/` holds flat modules for the merchant SDK facade: `merchant.ts`,
-  `base.ts`, `discovery.ts`, `charges.ts`, `subscriptions.ts`, `settlement.ts`,
-  `session-cart.ts`, `require-payment.ts`, `clients.ts`, `paid-tool.ts`,
-  `webhooks.ts`, and `create-lane-payments.ts`.
+  `base.ts`, `discovery.ts`, `charges.ts`, `pricing.ts`, `subscriptions.ts`,
+  `settlement.ts`, `checkout-handle.ts`, `session-cart.ts`,
+  `require-payment.ts`, `clients.ts`, `paid-tool.ts`, `tool.ts`, `webhooks.ts`,
+  and `create-lane-payments.ts`.
 - `src/conformance/` holds the service-definition-generated conformance suite
   and SDK smoke modules: `fixtures.json` (single declarative JSON fixture file
   with all 20 chained scenarios), `fixture-suite.ts`, `fixture-runner.ts`,

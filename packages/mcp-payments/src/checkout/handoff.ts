@@ -1,6 +1,7 @@
 /**
- * @file Checkout handoff payloads, `RequirePaymentOptions`, and protobuf-to-SDK field mappers for `PaymentRequired`,
- * `PaymentAuthorized`, `CheckoutSession`, `BuyerInfo`, `SessionSubscription`, and `RequirePaymentRequest`.
+ * @file Checkout handoff payloads, `StartBillingSessionOptions`, and protobuf-to-SDK field mappers for
+ * `PaymentRequired`, `PaymentAuthorized`, `CheckoutSession`, `BuyerInfo`, `SessionSubscription`, and
+ * `RequirePaymentRequest`.
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
@@ -24,13 +25,13 @@ import type {
 import {DiscountPrice, LINE_ITEM, type LineItem, type LineItemPrice} from '../catalog/prices.js';
 import {
   assertLineItemPrice,
-  isDiscountProduct,
+  isDiscountLineItem,
   itemRef,
   lineFields,
-  type DiscountProduct,
+  type DiscountLineItem,
+  type LineItemDefinition,
+  type LineItemDefinitionInput,
   type LineItemInput,
-  type Product,
-  type ProductInput,
 } from '../catalog/products.js';
 import {CURRENCY, HandoffStatus} from '../definitions.js';
 import type {BuyerInfo, PostalAddress} from '../lib/buyer-fields.js';
@@ -121,22 +122,26 @@ export type CheckoutHandoffPayload = {
 export type PaymentRequiredPayload = Omit<CheckoutHandoffPayload, 'arguments'>;
 
 /**
- * The options of `requirePayment`. `tool` and `args` name the paid call; the client sends only the hash of `args`.
- * Supply line items via `price` (with optional `productId`/`item`), via `lineItems`, via the `SessionCart` of
- * `cartId`, OR omit line items entirely and pass `budgetCents` for a budget-only checkout. Every amount is in integer
- * cents, and `expiresInSeconds` is the lifetime of the cart mandate in seconds.
+ * The options of `startBillingSession`. `sessionId` names the billing session of this caller. Optionally pass `tool`
+ * and `args` to bind the checkout to one tool contract and argument hash (the client sends only the hash of `args`),
+ * or omit them so multiple tools can bill one billing session. Supply line items via `price` (with optional
+ * `lineItemId`/`item`), via `lineItems`, via the `BillingSession` of `sessionId`, OR omit line items entirely and pass
+ * `budgetCents` for a budget-only checkout. Every amount is in integer cents, and `expiresInSeconds` is the lifetime
+ * of the cart mandate in seconds.
  */
-export type RequirePaymentOptions<Args = unknown> = {
-  tool: string;
-  args: Args;
+export type StartBillingSessionOptions<Args = unknown> = {
+  /** Optional tool name bound on the checkout with its registered contract hash. */
+  tool?: string;
+  /** Optional tool arguments whose SHA-256 hash is bound on the checkout; they never leave the merchant. */
+  args?: Args;
   /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `merchant.resources`. */
   resource?: URL;
-  productId?: string;
-  item?: string | Product | ProductInput | DiscountProduct;
+  lineItemId?: string;
+  item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
   lineItems?: readonly LineItemInput[];
   /**
    * Explicit budget ceiling in integer cents. Required (`>= 1`) for budget-only checkouts without `lineItems`,
-   * `price`, or `SessionCart` lines; when combined with line items, sets `maximum_total_cents` (`>= predicted` line total).
+   * `price`, or `BillingSession` lines; when combined with line items, sets `maximum_total_cents` (`>= predicted` line total).
    */
   budgetCents?: number;
   /**
@@ -147,14 +152,15 @@ export type RequirePaymentOptions<Args = unknown> = {
   /** Optional buyer-facing summary for this checkout. */
   description?: string;
   /**
-   * Merchant-set cart id, required. With the caller it names the one checkout of this purchase: the first call freezes
-   * the cart for a new checkout, and a call with the same id answers that checkout. The lines come from the
-   * `SessionCart` of this id or from `price` / `lineItems`, never both. A changed cart needs a new cart id.
+   * Merchant-set billing session id, required. With the caller it names the one checkout of this purchase: the first
+   * call freezes the billing session for a new checkout, and a call with the same id answers that checkout. The lines
+   * come from the `BillingSession` of this id or from `price` / `lineItems`, never both. A changed session needs a new
+   * `sessionId`.
    */
-  cartId: string;
+  sessionId: string;
   quantity?: number;
   requiredBuyerFields?: readonly BuyerField[];
-  /** The price of the one line of a call that names no `lineItems` and no `SessionCart` lines. */
+  /** The price of the one line of a call that names no `lineItems` and no `BillingSession` lines. */
   price?: LineItemPrice;
   expiresInSeconds?: number;
   paymentMethods?: readonly PaymentMethodRail[];
@@ -171,14 +177,22 @@ export type RequirePaymentOptions<Args = unknown> = {
   };
   savedCards?: readonly SavedCard[];
   extensions?: JsonExtensions;
-  cartExtensions?: JsonExtensions;
+  sessionExtensions?: JsonExtensions;
+  /**
+   * True for a new purchase on a billing session whose checkout is closed or cancelled, or can no longer be approved:
+   * Lane opens a new checkout, which needs a new approval. Without it, Lane refuses such a session with
+   * `ap2_checkout_closed`.
+   */
+  reopenClosedSession?: boolean;
 };
 
 /**
- * One `requirePayment` call as Lane receives it: the hash of the arguments, never their values, the contract hash
- * that `registerTools` recorded for the tool, and the buyer id of a wire request that names one.
+ * One `startBillingSession` call as Lane receives it on `RequirePayment`: the hash of the arguments, never their
+ * values, the contract hash that `registerTools` recorded for the tool, and the buyer id of a wire request that names
+ * one.
  */
-export type RequirePaymentCall = Omit<RequirePaymentOptions<never>, 'args'> & {
+export type StartBillingSessionCall = Omit<StartBillingSessionOptions<never>, 'args' | 'tool' | 'reopenClosedSession'> & {
+  tool: string;
   caller: CallerIdentity;
   argsHash: string;
   contractHash?: string;
@@ -422,19 +436,27 @@ export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult
 }
 
 /**
- * Converts one `requirePayment` call for `cartId` to a proto `RequirePaymentRequest` init shape. The resource URL
- * becomes text, an inline item object runs through `defineProduct`, and an absent option stays absent.
+ * Converts one `startBillingSession` call for `sessionId` to a proto `RequirePaymentRequest` init shape. The resource
+ * URL becomes text, an inline item object runs through `defineLineItem`, and an absent option stays absent.
  */
-export function requirePaymentFields(cartId: string, call: Omit<RequirePaymentCall, 'cartId'>): MessageInitShape<typeof RequirePaymentRequestSchema> {
+export function startBillingSessionFields(
+  sessionId: string,
+  call: Omit<StartBillingSessionCall, 'sessionId'>,
+): MessageInitShape<typeof RequirePaymentRequestSchema> {
   if (call.price !== undefined) {
-    if (call.price instanceof DiscountPrice && call.productId === undefined && typeof call.item !== 'string' && !isDiscountProduct(call.item)) {
-      throw new TypeError('DiscountPrice can only be attached to a DiscountProduct');
+    if (
+      call.price instanceof DiscountPrice &&
+      call.lineItemId === undefined &&
+      typeof call.item !== 'string' &&
+      !isDiscountLineItem(call.item)
+    ) {
+      throw new TypeError('DiscountPrice can only be attached to a DiscountLineItem');
     }
     assertLineItemPrice(call.item, call.price);
   }
-  const ref = itemRef(call.productId, call.item);
+  const ref = itemRef(call.lineItemId, call.item);
   return {
-    cartId,
+    cartId: sessionId,
     caller: callerToProto(call.caller),
     tool: call.tool,
     argsHash: call.argsHash,
@@ -469,7 +491,7 @@ export function requirePaymentFields(cartId: string, call: Omit<RequirePaymentCa
     savedCards: (call.savedCards ?? []).map(savedCardToProto),
     ...(call.customerId !== undefined ? {customerId: call.customerId} : {}),
     ...(call.buyerId !== undefined ? {buyerId: call.buyerId} : {}),
-    ...(call.cartExtensions ? {cartExtensions: jsonObject(call.cartExtensions, 'cart_extensions')} : {}),
+    ...(call.sessionExtensions ? {cartExtensions: jsonObject(call.sessionExtensions, 'session_extensions')} : {}),
     ...(call.clientSigning ? {clientSigning: true} : {}),
     ...(call.signedMandates?.length ? {signedMandates: signedMandatesToProto(call.signedMandates)} : {}),
   };

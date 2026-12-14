@@ -4,7 +4,6 @@
  */
 
 import {createHash} from 'node:crypto';
-import {stableJson} from './json.js';
 
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -58,11 +57,20 @@ export function base64urlSha256(input: string | Uint8Array): string {
   return createHash('sha256').update(input).digest('base64url');
 }
 
-/** The store stream key of the cart of one owner: a hash of the trimmed cart id and the owner, so neither is readable. */
-export function toCartStreamKey(cartId: string, owner: string): string {
-  const cart = cartId.trim();
-  if (!cart) throw new TypeError('a session cart requires a non-empty cartId');
-  return `session:${createHash('sha256').update(stableJson({cart, owner})).digest('hex').slice(0, 32)}`;
+/** Header container accepted by webhook verification and MCP session resolution: Fetch `Headers` or a plain record. */
+export type HeaderRecord =
+  | {get(name: string): string | null}
+  | Readonly<Record<string, string | readonly string[] | undefined>>;
+
+/** Reads a header value case-insensitively from a Fetch `Headers`-like object or plain record. */
+export function readHeader(headers: HeaderRecord, name: string): string | readonly string[] | undefined {
+  if (typeof headers.get === 'function') {
+    return (headers as {get(name: string): string | null}).get(name) ?? undefined;
+  }
+  const target = name.toLowerCase();
+  const record = headers as Readonly<Record<string, string | readonly string[] | undefined>>;
+  const key = Object.keys(record).find((k) => k.toLowerCase() === target);
+  return key === undefined ? undefined : record[key];
 }
 
 /**
@@ -74,3 +82,49 @@ export type McpToolResult = {
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
+
+/**
+ * Any value a `lane.paidTool` or `lane.tool` handler may return: a full `McpToolResult`, a plain string (wrapped into
+ * one text block), or a plain JSON object or array (serialized to text and, for objects, attached as
+ * `structuredContent`).
+ */
+export type ToolReturn = McpToolResult | string | Record<string, unknown> | readonly unknown[];
+
+function isMcpToolResult(value: unknown): value is McpToolResult {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  if (!Array.isArray(obj.content)) return false;
+  return obj.content.every(
+    (item) =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      !Array.isArray(item) &&
+      (item as {type?: unknown}).type === 'text' &&
+      typeof (item as {text?: unknown}).text === 'string',
+  );
+}
+
+/**
+ * Converts a `ToolReturn` (`McpToolResult`, `string`, plain object, or array) into an `McpToolResult`. Throws
+ * `TypeError` for `null`, `undefined`, or non-JSON-serializable values.
+ */
+export function normalizeToolResult(value: ToolReturn): McpToolResult {
+  if (isMcpToolResult(value)) return value;
+  if (typeof value === 'string') {
+    return {content: [{type: 'text', text: value}]};
+  }
+  if (!value || typeof value !== 'object') {
+    throw new TypeError(`tool handler must return an McpToolResult, string, or JSON object/array; got ${value === null ? 'null' : typeof value}`);
+  }
+  const text = JSON.stringify(value);
+  if (text === undefined) {
+    throw new TypeError('tool handler return value must be JSON-serializable');
+  }
+  if (Array.isArray(value)) {
+    return {content: [{type: 'text', text}]};
+  }
+  return {
+    content: [{type: 'text', text}],
+    structuredContent: JSON.parse(text) as Record<string, unknown>,
+  };
+}

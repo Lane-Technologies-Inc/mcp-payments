@@ -12,17 +12,17 @@ import type {
   Checkout as ProtoCheckout,
   CheckoutSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {Cart} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../catalog/cart.js';
 import type {CURRENCY} from '../definitions.js';
-import {instantFromUnixSeconds, unixSecondsFromInstant, type Instant} from '../lib/instant.js';
+import {instantFromUnixSeconds, type Instant} from '../lib/instant.js';
 import {
-  CheckoutState,
   centsFromProto,
   centsToProto,
   checkoutStateCodec,
   instantFromProto,
   instantToProto,
   type CheckoutSessionStatus,
+  type CheckoutState,
   type SubscriptionStatus,
 } from '../lib/proto.js';
 import {decodeCartMandateJws, type CartMandate} from '../mandates/cart-mandate.js';
@@ -129,8 +129,8 @@ export type CheckoutData = {
   approval?: {url?: string};
   customerId?: string;
   buyerId?: string;
-  /** The merchant-set cart id that `requirePayment` froze for this checkout; set at creation and never changed. */
-  cartId: string;
+  /** The merchant-set billing session id that `startBillingSession` froze for this checkout; set at creation and never changed. */
+  sessionId: string;
   authorization?: Authorization;
   order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   delivery?: CheckoutDelivery;
@@ -155,17 +155,6 @@ export function deliveryProofHash(c: CheckoutData): string | null {
   return c.delivery ? DeliveryAttestationMandate.fromJws(c.delivery.attestationJws).proof_hash : null;
 }
 
-/** Answers the message of a `store_conflict` refusal for a checkout that could not be stored. */
-export const storeConflictMessage = (checkoutId: string): string => `checkout "${checkoutId}" could not be stored`;
-
-/**
- * True when the checkout awaits approval, has an approval, and its cart mandate expires after `nowSec` (Unix
- * seconds).
- */
-export function isAwaiting(c: CheckoutData, nowSec: number): boolean {
-  return c.state === CheckoutState.AwaitingApproval && Boolean(c.approval) && unixSecondsFromInstant(checkoutExpiresAt(c)) > nowSec;
-}
-
 /**
  * One checkout as a merchant receives it: the data fields of the checkout, and three read-only fields that the
  * SDK derives from them. `cart` is the signed cart mandate, decoded once without a signature check; `expiresAt` is the
@@ -182,8 +171,8 @@ export class Checkout {
   declare readonly approval?: {url?: string};
   declare readonly customerId?: string;
   declare readonly buyerId?: string;
-  /** The merchant-set cart id that `requirePayment` froze for this checkout; set at creation and never changed. */
-  declare readonly cartId: string;
+  /** The merchant-set billing session id that `startBillingSession` froze for this checkout; set at creation and never changed. */
+  declare readonly sessionId: string;
   declare readonly authorization?: Authorization;
   declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   declare readonly delivery?: CheckoutDelivery;
@@ -223,7 +212,7 @@ export class Checkout {
       ...(this.approval ? {approval: this.approval.url ? {url: this.approval.url} : {}} : {}),
       ...(this.customerId ? {customerId: this.customerId} : {}),
       ...(this.buyerId ? {buyerId: this.buyerId} : {}),
-      cartId: this.cartId,
+      cartId: this.sessionId,
       ...(a
         ? {
             authorization: {
@@ -263,7 +252,7 @@ export class Checkout {
       ...(p.approval ? {approval: p.approval.url ? {url: p.approval.url} : {}} : {}),
       ...(p.customerId ? {customerId: p.customerId} : {}),
       ...(p.buyerId ? {buyerId: p.buyerId} : {}),
-      cartId: p.cartId,
+      sessionId: p.cartId,
       ...(a
         ? {
             authorization: {
@@ -289,8 +278,8 @@ export class Checkout {
   }
 }
 
-/** Converts a `Cart` and its `cartId` to the proto `Cart` init shape. */
-export const cartToProto = (cart: Cart, cartId: string): MessageInitShape<typeof CartSchema> => cart.toProto(cartId);
+/** Converts a `BillingSessionSnapshot` and its `sessionId` to the proto `Cart` init shape. */
+export const cartToProto = (session: BillingSessionSnapshot, sessionId: string): MessageInitShape<typeof CartSchema> => session.toProto(sessionId);
 
 /** Converts a `Checkout` or `CheckoutData` to the proto `Checkout` init shape. */
 export const checkoutToProto = (checkout: Checkout | CheckoutData): MessageInitShape<typeof CheckoutSchema> =>

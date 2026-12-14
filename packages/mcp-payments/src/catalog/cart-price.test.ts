@@ -1,14 +1,15 @@
 import {CartSchema, LineItemSchema} from '@getonlane/mcp-payments-proto';
 import {describe, expect, it} from 'vitest';
-import {defineProduct, FixedPrice, RecurringPrice, VariablePrice, type LineItemPrice} from '../index.js';
+import {defineLineItem, DiscountPrice, FixedPrice, price, RecurringPrice, VariablePrice, type LineItemPrice} from '../index.js';
 import {MAX_BILLING_TERMS_LENGTH} from '../definitions.js';
-import {Cart} from './cart.js';
+import {BillingSessionSnapshot} from './cart.js';
 import {BasePrice, lineItemPriceFromWire} from './prices.js';
 import {computeCartHash} from '../mandates/cart-mandate.js';
 
-const P = defineProduct({id: 'p', title: 'P'});
-const line = (price: LineItemPrice, quantity = 1) => Cart.line(P, {quantity, price});
-const predicted = (lines: readonly ReturnType<typeof line>[]) => new Cart(lines.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+const P = defineLineItem({id: 'p', title: 'P'});
+const line = (price: LineItemPrice, quantity = 1) => BillingSessionSnapshot.line(P, {quantity, price});
+const predicted = (lines: readonly ReturnType<typeof line>[]) =>
+  new BillingSessionSnapshot(lines.map((lineItem) => ({lineItem}))).predictedBudgetCents;
 const terms = '$0.20 per GPU minute, billed as used';
 
 const FIXED_MESSAGE = 'fixed amount_cents must be a non-negative integer';
@@ -139,8 +140,8 @@ describe('a line item price is valid once constructed', () => {
     expect(price.type === 'recurring' ? price.frequency : null).toBe('MONTHLY');
   });
 
-  it('refuses a plain price literal in Cart.line', () => {
-    expect(() => Cart.line(P, {price: {type: 'fixed', amount_cents: 1} as never})).toThrow(
+  it('refuses a plain price literal in BillingSessionSnapshot.line', () => {
+    expect(() => BillingSessionSnapshot.line(P, {price: {type: 'fixed', amount_cents: 1} as never})).toThrow(
       new TypeError('line item "p" price must be a FixedPrice, a VariablePrice, a RecurringPrice or a DiscountPrice'),
     );
   });
@@ -320,20 +321,68 @@ describe('a price derives what its line counts toward the budget and what it bil
   });
 });
 
-describe('Cart quantity and total bounds', () => {
-  it.each([0, -1, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])('refuses Cart.remove with invalid quantity %s', (badQty) => {
-    const cart = new Cart([{lineItem: line(new FixedPrice({amount_cents: 500}), 2)}]);
-    expect(() => cart.remove(P.id, badQty)).toThrow(RangeError);
+describe('BillingSessionSnapshot quantity and total bounds', () => {
+  it.each([0, -1, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+    'refuses BillingSessionSnapshot.remove with invalid quantity %s',
+    (badQty) => {
+      const session = new BillingSessionSnapshot([{lineItem: line(new FixedPrice({amount_cents: 500}), 2)}]);
+      expect(() => session.remove(P.id, badQty)).toThrow(RangeError);
+    },
+  );
+
+  it('refuses BillingSessionSnapshot.line with unsafe integer quantity', () => {
+    expect(() => BillingSessionSnapshot.line(P, {quantity: 2 ** 53, price: new FixedPrice({amount_cents: 500})})).toThrow(RangeError);
   });
 
-  it('refuses Cart.line with unsafe integer quantity', () => {
-    expect(() => Cart.line(P, {quantity: 2 ** 53, price: new FixedPrice({amount_cents: 500})})).toThrow(RangeError);
+  it('refuses BillingSessionSnapshot totals that exceed Number.MAX_SAFE_INTEGER', () => {
+    const p2 = defineLineItem({id: 'p2', title: 'P2'});
+    const l1 = BillingSessionSnapshot.line(P, {price: new FixedPrice({amount_cents: Number.MAX_SAFE_INTEGER})});
+    const l2 = BillingSessionSnapshot.line(p2, {price: new FixedPrice({amount_cents: 1})});
+    expect(() => new BillingSessionSnapshot([{lineItem: l1}, {lineItem: l2}])).toThrow(RangeError);
+  });
+});
+
+describe('price camelCase builders', () => {
+  it('constructs frozen price class instances matching wire fields', () => {
+    const f = price.fixed(500);
+    expect(f).toBeInstanceOf(FixedPrice);
+    expect(Object.isFrozen(f)).toBe(true);
+    expect(f.amount_cents).toBe(500);
+
+    const v = price.variable('$0.02 per 1k tokens', {
+      quoteCents: 1000,
+      rate: {unit: 'token', unitPriceCents: 2, perUnits: 1000},
+      estimatedUnits: 50000,
+    });
+    expect(v).toBeInstanceOf(VariablePrice);
+    expect(v.billing_terms).toBe('$0.02 per 1k tokens');
+    expect(v.quote_cents).toBe(1000);
+    expect(v.rate).toEqual({unit: 'token', unit_price_cents: 2, per_units: 1000});
+    expect(v.estimated_units).toBe('50000');
+
+    const vSnake = price.variable('per gpu min', {
+      rate: {unit: 'gpu_minute', unit_price_cents: 20},
+      estimatedUnits: '2.5',
+    });
+    expect(vSnake.quotedCents).toBe(50);
+
+    const r = price.recurring(900, 'MONTHLY', {quoteCents: 10800});
+    expect(r).toBeInstanceOf(RecurringPrice);
+    expect(r.amount_cents).toBe(900);
+    expect(r.frequency).toBe('MONTHLY');
+    expect(r.quote_cents).toBe(10800);
+
+    const dPos = price.discount(200);
+    const dNeg = price.discount(-200);
+    expect(dPos).toBeInstanceOf(DiscountPrice);
+    expect(dPos.amount_cents).toBe(-200);
+    expect(dNeg.amount_cents).toBe(-200);
   });
 
-  it('refuses Cart totals that exceed Number.MAX_SAFE_INTEGER', () => {
-    const p2 = defineProduct({id: 'p2', title: 'P2'});
-    const l1 = Cart.line(P, {price: new FixedPrice({amount_cents: Number.MAX_SAFE_INTEGER})});
-    const l2 = Cart.line(p2, {price: new FixedPrice({amount_cents: 1})});
-    expect(() => new Cart([{lineItem: l1}, {lineItem: l2}])).toThrow(RangeError);
+  it('rejects invalid discount and variable builder inputs with RangeError', () => {
+    expect(() => price.discount(0)).toThrow(RangeError);
+    expect(() => price.discount(1.5)).toThrow(RangeError);
+    expect(() => price.fixed(-1)).toThrow(RangeError);
+    expect(() => price.variable('per unit', {rate: {unit: 'u', unitPriceCents: 1}, estimatedUnits: Number.POSITIVE_INFINITY})).toThrow(RangeError);
   });
 });

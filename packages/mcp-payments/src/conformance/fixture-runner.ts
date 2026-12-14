@@ -5,9 +5,9 @@
  */
 
 import {fromJson, toJson, type JsonValue as ProtoJsonValue, type Message} from '@bufbuild/protobuf';
-import {Cart} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../catalog/cart.js';
 import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
-import {DiscountProduct, defineProduct, productHash} from '../catalog/products.js';
+import {DiscountLineItem, defineLineItem, lineItemHash} from '../catalog/products.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import {generateLaneKeyPair, type LaneKeyPair} from '../lib/crypto.js';
 import type {CartMandate} from '../mandates/cart-mandate.js';
@@ -272,10 +272,10 @@ function evaluateExpectation(
   }
 
   if (expectation.cartPredictedBudgetCents !== undefined) {
-    const cart = Cart.fromProto(res.outcome.value as Parameters<typeof Cart.fromProto>[0]);
-    if (cart.predictedBudgetCents !== expectation.cartPredictedBudgetCents) {
+    const session = BillingSessionSnapshot.fromProto(res.outcome.value as Parameters<typeof BillingSessionSnapshot.fromProto>[0]);
+    if (session.predictedBudgetCents !== expectation.cartPredictedBudgetCents) {
       return fail(
-        `${methodName} predictedBudgetCents was ${cart.predictedBudgetCents}, expected ${expectation.cartPredictedBudgetCents}`,
+        `${methodName} predictedBudgetCents was ${session.predictedBudgetCents}, expected ${expectation.cartPredictedBudgetCents}`,
       );
     }
   }
@@ -350,22 +350,22 @@ export async function runFixtureScenario(
       switch (spec.type) {
         case 'product_hash': {
           const p = spec.product;
-          const product =
+          const lineItem =
             p.appliesToProductId !== undefined
-              ? new DiscountProduct({
+              ? new DiscountLineItem({
                   id: p.id,
                   title: p.title,
-                  appliesToProductId: p.appliesToProductId,
+                  appliesToLineItemId: p.appliesToProductId,
                   ...(p.version !== undefined ? {version: p.version} : {}),
                   ...(p.description !== undefined ? {description: p.description} : {}),
                 })
-              : defineProduct({
+              : defineLineItem({
                   id: p.id,
                   title: p.title,
                   ...(p.version !== undefined ? {version: p.version} : {}),
                   ...(p.description !== undefined ? {description: p.description} : {}),
                 });
-          artifacts[spec.as] = productHash(product);
+          artifacts[spec.as] = lineItemHash(lineItem);
           return;
         }
         case 'proof_hash': {

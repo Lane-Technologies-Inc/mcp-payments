@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {create} from '@bufbuild/protobuf';
 import {LineItemPriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
-import {Cart, validateLineCharge} from './cart.js';
+import {BillingSessionSnapshot, validateLineCharge} from './cart.js';
 import {
   BasePrice,
   DiscountPrice,
@@ -12,7 +12,7 @@ import {
   parsePositiveDecimal,
   type LineItem,
 } from './prices.js';
-import {DiscountProduct, defineProduct} from './products.js';
+import {DiscountLineItem, defineLineItem} from './products.js';
 import {
   CHARGE_USAGE,
   ChargeReceipt,
@@ -48,18 +48,18 @@ describe('VariablePrice unit rate and decimal metering', () => {
     expect(decodedEst.estimated_units).toBe('12.5');
     expect(decodedEst.quotedCents).toBe(250);
 
-    const gpu = defineProduct({id: 'gpu', title: 'GPU Compute', version: 1});
-    const line1 = Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 20}})});
-    const line2 = Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 20}})});
-    const merged = new Cart().add(line1);
-    expect(merged).toBeInstanceOf(Cart);
-    const merged2 = (merged as Cart).add(line2);
-    expect(merged2).toBeInstanceOf(Cart);
-    expect((merged2 as Cart).lineItems[0]!.quantity).toBe(2);
-    expect((merged2 as Cart).predictedBudgetCents).toBe(400);
+    const gpu = defineLineItem({id: 'gpu', title: 'GPU Compute', version: 1});
+    const line1 = BillingSessionSnapshot.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 20}})});
+    const line2 = BillingSessionSnapshot.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 20}})});
+    const merged = new BillingSessionSnapshot().add(line1);
+    expect(merged).toBeInstanceOf(BillingSessionSnapshot);
+    const merged2 = (merged as BillingSessionSnapshot).add(line2);
+    expect(merged2).toBeInstanceOf(BillingSessionSnapshot);
+    expect((merged2 as BillingSessionSnapshot).lineItems[0]!.quantity).toBe(2);
+    expect((merged2 as BillingSessionSnapshot).predictedBudgetCents).toBe(400);
 
-    const diffRate = Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 25}})});
-    expect((merged as Cart).add(diffRate)).toMatchObject({ok: false, code: 'ap2_cart_lines_conflict'});
+    const diffRate = BillingSessionSnapshot.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 200, rate: {unit: 'gpu_minute', unit_price_cents: 25}})});
+    expect((merged as BillingSessionSnapshot).add(diffRate)).toMatchObject({ok: false, code: 'ap2_cart_lines_conflict'});
   });
 
   it('rejects invalid VariablePrice rates', () => {
@@ -98,17 +98,17 @@ describe('VariablePrice unit rate and decimal metering', () => {
   });
 
   it('enforces rated variable math, budget-only validation, and remaining cart discounts across charges', () => {
-    const gpu = defineProduct({id: 'gpu', title: 'GPU', version: 1});
-    const promo = new DiscountProduct({id: 'promo', title: '$2 GPU Credit', version: 1, appliesToProductId: 'gpu'});
-    const tokens = defineProduct({id: 'tokens', title: 'Tokens', version: 1});
-    const freight = defineProduct({id: 'freight', title: 'Freight', version: 1});
-    const freightPromo = new DiscountProduct({id: 'fpromo', title: '$1 Freight Credit', version: 1, appliesToProductId: 'freight'});
+    const gpu = defineLineItem({id: 'gpu', title: 'GPU', version: 1});
+    const promo = new DiscountLineItem({id: 'promo', title: '$2 GPU Credit', version: 1, appliesToLineItemId: 'gpu'});
+    const tokens = defineLineItem({id: 'tokens', title: 'Tokens', version: 1});
+    const freight = defineLineItem({id: 'freight', title: 'Freight', version: 1});
+    const freightPromo = new DiscountLineItem({id: 'fpromo', title: '$1 Freight Credit', version: 1, appliesToLineItemId: 'freight'});
     const lineItems: LineItem[] = [
-      Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
-      Cart.line(promo, {price: new DiscountPrice({amount_cents: -200})}),
-      Cart.line(tokens, {price: new VariablePrice({billing_terms: '$0.02/1k tokens', quote_cents: 100, rate: {unit: 'token', unit_price_cents: 2, per_units: 1000}})}),
-      Cart.line(freight, {price: new VariablePrice({billing_terms: 'actual freight', quote_cents: 500})}),
-      Cart.line(freightPromo, {price: new DiscountPrice({amount_cents: -100})}),
+      BillingSessionSnapshot.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
+      BillingSessionSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -200})}),
+      BillingSessionSnapshot.line(tokens, {price: new VariablePrice({billing_terms: '$0.02/1k tokens', quote_cents: 100, rate: {unit: 'token', unit_price_cents: 2, per_units: 1000}})}),
+      BillingSessionSnapshot.line(freight, {price: new VariablePrice({billing_terms: 'actual freight', quote_cents: 500})}),
+      BillingSessionSnapshot.line(freightPromo, {price: new DiscountPrice({amount_cents: -100})}),
     ];
 
     expect(validateLineCharge({lineItems, lineItemId: 'gpu', amountCents: 100})).toMatchObject({ok: false});
@@ -187,13 +187,13 @@ describe('VariablePrice unit rate and decimal metering', () => {
       idempotency_key: 'k2',
     });
 
-    const gpu = defineProduct({id: 'gpu', title: 'GPU', version: 1});
-    const gpuPromo = new DiscountProduct({id: 'gpu-promo', title: 'Promo', version: 1, appliesToProductId: 'gpu'});
-    const report = defineProduct({id: 'report', title: 'Report', version: 1});
+    const gpu = defineLineItem({id: 'gpu', title: 'GPU', version: 1});
+    const gpuPromo = new DiscountLineItem({id: 'gpu-promo', title: 'Promo', version: 1, appliesToLineItemId: 'gpu'});
+    const report = defineLineItem({id: 'report', title: 'Report', version: 1});
     const lineItems: LineItem[] = [
-      Cart.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
-      Cart.line(gpuPromo, {price: new DiscountPrice({amount_cents: -200})}),
-      Cart.line(report, {price: new FixedPrice({amount_cents: 500})}),
+      BillingSessionSnapshot.line(gpu, {price: new VariablePrice({billing_terms: '$0.20/min', quote_cents: 1000, rate: {unit: 'gpu_minute', unit_price_cents: 20}})}),
+      BillingSessionSnapshot.line(gpuPromo, {price: new DiscountPrice({amount_cents: -200})}),
+      BillingSessionSnapshot.line(report, {price: new FixedPrice({amount_cents: 500})}),
     ];
 
     const rollup = computeOrderRollup(lineItems, [receipt1, receipt2]);

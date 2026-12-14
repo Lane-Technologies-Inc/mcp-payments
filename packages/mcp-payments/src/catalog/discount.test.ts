@@ -2,7 +2,7 @@ import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, t
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {CartSchema, LineItemDefinitionSchema, ProductUploadSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {Cart, cartDiscountRefusal, discountCentsFor} from './cart.js';
+import {BillingSessionSnapshot, cartDiscountRefusal, discountCentsFor} from './cart.js';
 import {
   BasePrice,
   DiscountPrice,
@@ -13,23 +13,23 @@ import {
   lineItemFromWire,
 } from './prices.js';
 import {
-  DiscountProduct,
-  defineProduct,
+  DiscountLineItem,
+  defineLineItem,
   definitionFields,
   definitionOf,
-  isDiscountProduct,
+  isDiscountLineItem,
   lineFields,
-  productFields,
-  productHash,
-  productOf,
+  lineItemFields,
+  lineItemHash,
+  lineItemOf,
 } from './products.js';
-import {requirePaymentFields} from '../checkout/handoff.js';
+import {startBillingSessionFields} from '../checkout/handoff.js';
 import {CartMandate, computeCartHash, verifyCartMandateIntegrity} from '../mandates/cart-mandate.js';
 
 const wire = <D extends DescMessage>(schema: D, init: MessageInitShape<D>): MessageShape<D> =>
   fromBinary(schema, toBinary(schema, create(schema, init)));
 
-describe('DiscountPrice and DiscountProduct primitives', () => {
+describe('DiscountPrice and DiscountLineItem primitives', () => {
   it('constructs DiscountPrice only for strictly negative integer cents and exposes negative totals', () => {
     const off = new DiscountPrice({amount_cents: -500});
     expect(off).toMatchObject({type: 'discount', amount_cents: -500});
@@ -42,55 +42,55 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
     }
   });
 
-  it('constructs DiscountProduct with a required non-empty appliesToProductId that cannot equal id', () => {
-    const promo = new DiscountProduct({
+  it('constructs DiscountLineItem with a required non-empty appliesToLineItemId that cannot equal id', () => {
+    const promo = new DiscountLineItem({
       id: 'promo-spring',
       title: 'Spring $5 Off',
-      appliesToProductId: ' report ',
+      appliesToLineItemId: ' report ',
     });
-    expect(isDiscountProduct(promo)).toBe(true);
-    expect(promo.appliesToProductId).toBe('report');
+    expect(isDiscountLineItem(promo)).toBe(true);
+    expect(promo.appliesToLineItemId).toBe('report');
     expect(Object.isFrozen(promo)).toBe(true);
 
-    const promoOtherTarget = new DiscountProduct({
+    const promoOtherTarget = new DiscountLineItem({
       id: 'promo-spring',
       title: 'Spring $5 Off',
-      appliesToProductId: 'other',
+      appliesToLineItemId: 'other',
     });
-    expect(productHash(promo)).not.toBe(productHash(promoOtherTarget));
+    expect(lineItemHash(promo)).not.toBe(lineItemHash(promoOtherTarget));
 
-    expect(() => new DiscountProduct({id: 'p1', title: 'Bad', appliesToProductId: ''})).toThrow(TypeError);
-    expect(() => new DiscountProduct({id: 'p1', title: 'Bad', appliesToProductId: '   '})).toThrow(TypeError);
-    expect(() => new DiscountProduct({id: 'p1', title: 'Self', appliesToProductId: 'p1'})).toThrow(RangeError);
+    expect(() => new DiscountLineItem({id: 'p1', title: 'Bad', appliesToLineItemId: ''})).toThrow(TypeError);
+    expect(() => new DiscountLineItem({id: 'p1', title: 'Bad', appliesToLineItemId: '   '})).toThrow(TypeError);
+    expect(() => new DiscountLineItem({id: 'p1', title: 'Self', appliesToLineItemId: 'p1'})).toThrow(RangeError);
     expect(() =>
-      defineProduct({id: 'p1', title: 'Sneaky', appliesToProductId: 'report'} as Parameters<typeof defineProduct>[0]),
+      defineLineItem({id: 'p1', title: 'Sneaky', appliesToLineItemId: 'report'} as Parameters<typeof defineLineItem>[0]),
     ).toThrow(TypeError);
-    expect(defineProduct(promo)).toBeInstanceOf(DiscountProduct);
+    expect(defineLineItem(promo)).toBeInstanceOf(DiscountLineItem);
   });
 
-  it('allows attaching DiscountPrice exclusively to DiscountProduct and errors everywhere else', () => {
-    const report = defineProduct({id: 'report', title: 'Executive report'});
-    const promo = new DiscountProduct({id: 'promo-5', title: '$5 Off Report', appliesToProductId: 'report'});
+  it('allows attaching DiscountPrice exclusively to DiscountLineItem and errors everywhere else', () => {
+    const report = defineLineItem({id: 'report', title: 'Executive report'});
+    const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off Report', appliesToLineItemId: 'report'});
     const discount = new DiscountPrice({amount_cents: -500});
 
-    const discountLine = Cart.line(promo, {price: discount});
+    const discountLine = BillingSessionSnapshot.line(promo, {price: discount});
     expect(discountLine).toMatchObject({
       id: 'promo-5',
       applies_to_id: 'report',
       price: {type: 'discount', amount_cents: -500},
     });
 
-    expect(() => Cart.line(report, {price: discount})).toThrow(TypeError);
-    const spoofed = {...report, appliesToProductId: 'other'};
-    expect(() => Cart.line(spoofed, {price: discount})).toThrow(TypeError);
-    expect(() => Cart.line(promo, {price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
-    expect(() => Cart.line(promo, {price: new VariablePrice({billing_terms: 'per call'})})).toThrow(TypeError);
-    expect(() => Cart.line(promo, {price: new RecurringPrice({amount_cents: 500, frequency: 'MONTHLY'})})).toThrow(TypeError);
+    expect(() => BillingSessionSnapshot.line(report, {price: discount})).toThrow(TypeError);
+    const spoofed = {...report, appliesToLineItemId: 'other'};
+    expect(() => BillingSessionSnapshot.line(spoofed, {price: discount})).toThrow(TypeError);
+    expect(() => BillingSessionSnapshot.line(promo, {price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
+    expect(() => BillingSessionSnapshot.line(promo, {price: new VariablePrice({billing_terms: 'per call'})})).toThrow(TypeError);
+    expect(() => BillingSessionSnapshot.line(promo, {price: new RecurringPrice({amount_cents: 500, frequency: 'MONTHLY'})})).toThrow(TypeError);
 
     expect(() => lineFields({item: report, price: discount})).toThrow(TypeError);
     expect(() => lineFields({item: promo, price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
     expect(() =>
-      requirePaymentFields('cart_1', {
+      startBillingSessionFields('sess_1', {
         caller: {sub: 'buyer_1'},
         tool: 'buy',
         argsHash: '0'.repeat(64),
@@ -98,7 +98,7 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
       }),
     ).toThrow(TypeError);
     expect(() =>
-      requirePaymentFields('cart_1', {
+      startBillingSessionFields('sess_1', {
         caller: {sub: 'buyer_1'},
         tool: 'buy',
         argsHash: '0'.repeat(64),
@@ -108,45 +108,45 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
     ).toThrow(TypeError);
   });
 
-  it('computes net totals, supports merging and partial removal, and validates cart-level discount targets', () => {
-    const report = defineProduct({id: 'report', title: 'Executive report'});
-    const promo = new DiscountProduct({id: 'promo-5', title: '$5 Off', appliesToProductId: 'report'});
-    const reportLine = Cart.line(report, {price: new FixedPrice({amount_cents: 1500})});
-    const promoLine = Cart.line(promo, {price: new DiscountPrice({amount_cents: -500})});
+  it('computes net totals, supports merging and partial removal, and validates session-level discount targets', () => {
+    const report = defineLineItem({id: 'report', title: 'Executive report'});
+    const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off', appliesToLineItemId: 'report'});
+    const reportLine = BillingSessionSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
+    const promoLine = BillingSessionSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -500})});
 
-    let cart = new Cart().add(reportLine) as Cart;
-    cart = cart.add(promoLine) as Cart;
-    expect([cart.predictedBudgetCents, cart.dueNowCents]).toEqual([1000, 1000]);
-    expect(discountCentsFor(cart.lineItems, 'report')).toBe(-500);
-    expect(cartDiscountRefusal(cart.lineItems)).toBeNull();
+    let session = new BillingSessionSnapshot().add(reportLine) as BillingSessionSnapshot;
+    session = session.add(promoLine) as BillingSessionSnapshot;
+    expect([session.predictedBudgetCents, session.dueNowCents]).toEqual([1000, 1000]);
+    expect(discountCentsFor(session.lineItems, 'report')).toBe(-500);
+    expect(cartDiscountRefusal(session.lineItems)).toBeNull();
 
-    const doubled = cart.add(promoLine) as Cart;
+    const doubled = session.add(promoLine) as BillingSessionSnapshot;
     expect(doubled.lineItems.find((p) => p.id === 'promo-5')).toMatchObject({
       quantity: 2,
       price: {type: 'discount', amount_cents: -1000},
     });
     expect(doubled.predictedBudgetCents).toBe(500);
 
-    const halved = doubled.remove('promo-5', 1) as Cart;
+    const halved = doubled.remove('promo-5', 1) as BillingSessionSnapshot;
     expect(halved.lineItems.find((p) => p.id === 'promo-5')).toMatchObject({
       quantity: 1,
       price: {type: 'discount', amount_cents: -500},
     });
     expect(halved.predictedBudgetCents).toBe(1000);
 
-    const orphan = new Cart([{lineItem: promoLine}]);
-    expect(cartDiscountRefusal(orphan.lineItems)).toMatch(/not a non-discount line item on the cart/);
+    const orphan = new BillingSessionSnapshot([{lineItem: promoLine}]);
+    expect(cartDiscountRefusal(orphan.lineItems)).toMatch(/not a non-discount line item on the billing session/);
 
-    const excessive = new Cart([
+    const excessive = new BillingSessionSnapshot([
       {lineItem: reportLine},
-      {lineItem: Cart.line(promo, {price: new DiscountPrice({amount_cents: -2000})})},
+      {lineItem: BillingSessionSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -2000})})},
     ]);
     expect(cartDiscountRefusal(excessive.lineItems)).toMatch(/exceed its price/);
   });
 
-  it('round-trips DiscountPrice, DiscountProduct, and LineItem across protobuf and CartMandate integrity checks', () => {
-    const report = defineProduct({id: 'report', title: 'Executive report'});
-    const promo = new DiscountProduct({id: 'promo-5', title: '$5 Off', appliesToProductId: 'report'});
+  it('round-trips DiscountPrice, DiscountLineItem, and LineItem across protobuf and CartMandate integrity checks', () => {
+    const report = defineLineItem({id: 'report', title: 'Executive report'});
+    const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off', appliesToLineItemId: 'report'});
     const discount = new DiscountPrice({amount_cents: -500});
 
     const priceBack = BasePrice.fromProto(wire(LineItemPriceSchema, discount.toProto()));
@@ -156,20 +156,20 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
 
     const defWire = wire(LineItemDefinitionSchema, definitionFields(promo));
     const defBack = definitionOf(defWire);
-    expect(defBack).toBeInstanceOf(DiscountProduct);
-    expect((defBack as DiscountProduct).appliesToProductId).toBe('report');
+    expect(defBack).toBeInstanceOf(DiscountLineItem);
+    expect((defBack as DiscountLineItem).appliesToLineItemId).toBe('report');
 
-    const uploadWire = wire(ProductUploadSchema, productFields(promo));
-    const uploadBack = productOf(uploadWire);
-    expect(uploadBack).toBeInstanceOf(DiscountProduct);
-    expect((uploadBack as DiscountProduct).appliesToProductId).toBe('report');
+    const uploadWire = wire(ProductUploadSchema, lineItemFields(promo));
+    const uploadBack = lineItemOf(uploadWire);
+    expect(uploadBack).toBeInstanceOf(DiscountLineItem);
+    expect((uploadBack as DiscountLineItem).appliesToLineItemId).toBe('report');
 
-    const reportLine = Cart.line(report, {price: new FixedPrice({amount_cents: 1500})});
-    const promoLine = Cart.line(promo, {price: discount});
-    const cart = new Cart([{lineItem: reportLine}, {lineItem: promoLine}], 'chk_disc_1');
-    const cartBack = Cart.fromProto(wire(CartSchema, cart.toProto('cart_1')));
-    expect([cartBack.predictedBudgetCents, cartBack.dueNowCents]).toEqual([1000, 1000]);
-    expect(cartBack.lineItems[1]).toMatchObject({
+    const reportLine = BillingSessionSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
+    const promoLine = BillingSessionSnapshot.line(promo, {price: discount});
+    const session = new BillingSessionSnapshot([{lineItem: reportLine}, {lineItem: promoLine}], 'chk_disc_1');
+    const sessionBack = BillingSessionSnapshot.fromProto(wire(CartSchema, session.toProto('sess_1')));
+    expect([sessionBack.predictedBudgetCents, sessionBack.dueNowCents]).toEqual([1000, 1000]);
+    expect(sessionBack.lineItems[1]).toMatchObject({
       id: 'promo-5',
       applies_to_id: 'report',
       price: {type: 'discount', amount_cents: -500},
@@ -215,7 +215,7 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
       checkoutId: 'chk_disc_1',
       sessionOwner: 'buyer_1',
       toolCall,
-      lineItems: cart.lineItems,
+      lineItems: session.lineItems,
       maximumTotalCents: 1000,
       acceptedProcessors: ['https://pay.example/client'],
     });
@@ -228,7 +228,7 @@ describe('DiscountPrice and DiscountProduct primitives', () => {
       checkout_id: 'chk_disc_1',
       cart_hash: cartHash,
       tool_call: toolCall,
-      line_items: cart.lineItems,
+      line_items: session.lineItems,
       maximum_total_cents: 1000,
       currency: 'USD',
       accepted_processors: ['https://pay.example/client'],

@@ -1,6 +1,6 @@
 /**
- * @file Settlement operations (`closeCheckout`, `cancelCheckout`, `updateCheckoutReceipt`) and their option and result
- * types.
+ * @file Settlement operations (`closeCheckout`, `cancelCheckout`, `reverseCheckout`, `updateReceipt`) and
+ * their option and result types.
  */
 
 import {Checkout} from '../checkout/checkout.js';
@@ -15,7 +15,6 @@ import {
   instantFromProto,
   jsonObject,
   reversalStatusCodec,
-  type Ap2ErrorCode,
   type ReversalStatus,
 } from '../lib/proto.js';
 import type {ReceiptMetadata} from '../mandates/mandate.js';
@@ -27,9 +26,18 @@ import {
   orderLineTotalFromProto,
   type OrderLineTotal,
 } from '../mandates/receipts.js';
-import {checkPreparedMandates, signMandates, signedMandatesToProto} from '../signer/signing-hook.js';
+import {signedMandatesToProto} from '../signer/signing-hook.js';
 import {LaneManagedApiError} from '../transport/connect.js';
-import {answered, ap2ErrorResult, plainOutboundResult, settled, type Acting} from './base.js';
+import type {WebhookReversalReceipt} from '../webhooks/verify-webhook.js';
+import {
+  answered,
+  okRefused,
+  plainOutboundResult,
+  settled,
+  withClientSigning,
+  type Acting,
+  type OkRefused,
+} from './base.js';
 
 /**
  * The options of `closeCheckout`. `proofHash` makes the close a delivery. `content` and `structuredContent` are the
@@ -66,10 +74,10 @@ export type CancelCheckoutOptions = {
 };
 
 /**
- * The input of `updateCheckoutReceipt`: the checkout and the proof hash of the delivery, as
+ * The input of `updateReceipt`: the checkout and the proof hash of the delivery, as
  * `computeProofHash` computes it, with optional metadata and customer id.
  */
-export type UpdateCheckoutReceiptInput = {
+export type UpdateReceiptInput = {
   checkoutId: string;
   customerId?: string;
   proofHash: string;
@@ -94,35 +102,19 @@ export type CloseCheckoutResult =
       settlementReceipt?: PaymentReceiptMandate;
       result: McpToolResult;
     }
-  | {
-      ok: false;
-      errorCode: Ap2ErrorCode;
-      message: string;
-      response: McpToolResult;
-    };
+  | OkRefused;
 
 /**
  * The answer of `cancelCheckout`: the cancelled checkout and the MCP result for the agent, or a refusal with
  * its MCP error result.
  */
-export type CancelCheckoutResult =
-  | {
-      ok: true;
-      checkout: Checkout;
-      result: McpToolResult;
-    }
-  | {
-      ok: false;
-      errorCode: Ap2ErrorCode;
-      message: string;
-      response: McpToolResult;
-    };
+export type CancelCheckoutResult = {ok: true; checkout: Checkout; result: McpToolResult} | OkRefused;
 
 /**
- * The answer of `updateCheckoutReceipt`: the signed delivery attestation, the MCP result, and the customer id
+ * The answer of `updateReceipt`: the signed delivery attestation, the MCP result, and the customer id
  * when the answer names one.
  */
-export type UpdateCheckoutReceiptResult = {
+export type UpdateReceiptResult = {
   customerId?: string;
   payload: DeliveryAttestationMandate;
   result: McpToolResult;
@@ -139,29 +131,39 @@ export type ReverseCheckoutOptions = {
 
 /** The answer of `reverseCheckout`: the recorded reversal details and MCP result, or a refusal with its MCP error result. */
 export type ReverseCheckoutResult =
-  | {
+  | ({
       ok: true;
-      reversalId: string;
-      checkoutId: string;
-      orderId: string;
-      status: ReversalStatus;
-      reversedAmountCents: number;
-      paymentId?: string;
-      reason?: string;
-      reversedAt: Instant;
-      duplicate: boolean;
       checkout: Checkout;
       result: McpToolResult;
-    }
-  | {
-      ok: false;
-      errorCode: Ap2ErrorCode;
-      message: string;
-      response: McpToolResult;
-    };
+    } & WebhookReversalReceipt)
+  | OkRefused;
 
-function closeRefusal(errorCode: Ap2ErrorCode, message: string): CloseCheckoutResult {
-  return {ok: false, errorCode, message, response: ap2ErrorResult(errorCode, message)};
+/** Wire shape of a processor `CheckoutReversed` answer shared by `reverseCheckout` and webhook settlement reversals. */
+type ReversedWire = {
+  readonly reversalId: string;
+  readonly checkoutId: string;
+  readonly orderId: string;
+  readonly status: number;
+  readonly reversedAmountCents: bigint;
+  readonly paymentId?: string;
+  readonly reason?: string;
+  readonly reversedAt?: Parameters<typeof instantFromProto>[0];
+  readonly duplicate: boolean;
+};
+
+/** Decodes the reversal receipt fields from a `ReverseCheckout` answer. */
+export function reversalReceiptFromProto(r: ReversedWire): WebhookReversalReceipt {
+  return {
+    reversalId: r.reversalId,
+    checkoutId: r.checkoutId,
+    orderId: r.orderId,
+    status: reversalStatusCodec.fromProto(r.status, 'reversed.status') as ReversalStatus,
+    reversedAmountCents: centsFromProto(r.reversedAmountCents, 'reversed.reversed_amount_cents'),
+    ...(r.paymentId !== undefined ? {paymentId: r.paymentId} : {}),
+    ...(r.reason !== undefined ? {reason: r.reason} : {}),
+    reversedAt: instantFromProto(r.reversedAt, 'reversed.reversed_at') as Instant,
+    duplicate: r.duplicate,
+  };
 }
 
 /**
@@ -172,7 +174,7 @@ function closeRefusal(errorCode: Ap2ErrorCode, message: string): CloseCheckoutRe
 export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): Promise<CloseCheckoutResult> {
   const orderId = options.orderId?.trim();
   if (!orderId) throw new TypeError('closeCheckout requires a non-empty orderId');
-  if (!on.ok) return closeRefusal(on.errorCode, on.message);
+  if (!on.ok) return okRefused(on.errorCode, on.message);
   const baseRequest = {
     checkoutId: options.checkoutId,
     actor: ACTOR.toProto(on.actor),
@@ -183,41 +185,39 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
     follows: options.follows,
     ...(on.client.clientSigning ? {clientSigning: true} : {}),
   };
-  let res = await on.client.rpc.checkout.closeCheckout(baseRequest);
-  let o = settled(res.outcome);
-  if (o.case === 'signingRequired') {
-    if (!on.client.clientSigning) {
-      throw new LaneManagedApiError(502, 'unexpected signing_required response from CloseCheckout when clientSigning is disabled', undefined, {code: 'internal'});
-    }
-    const call = {
-      issuers: on.client.merchant.resources.map((r) => r.href),
-      checkoutId: options.checkoutId,
-      orderId,
-      metadata: options.metadata,
-    };
-    const {proofHash} = options;
-    const prepared = checkPreparedMandates('close_checkout', o.value, {
-      order_confirmation: (m) => orderConfirmationMismatch(m, {...call, proofHash}),
-      ...(proofHash ? {delivery_attestation: (m) => deliveryAttestationMismatch(m, {...call, proofHash})} : {}),
-    });
-    const signedMandates = await signMandates(prepared, on.client.signer);
-    res = await on.client.rpc.checkout.closeCheckout({
-      ...baseRequest,
-      signedMandates: signedMandatesToProto(signedMandates),
-    });
-    o = settled(res.outcome);
-    if (o.case === 'signingRequired') {
-      throw new LaneManagedApiError(502, 'unexpected second signing_required response from CloseCheckout', undefined, {code: 'internal'});
-    }
-  }
-  if (o.case === 'refused') return closeRefusal(o.errorCode, o.message);
+  const call = {
+    issuers: on.client.merchant.resources.map((r) => r.href),
+    checkoutId: options.checkoutId,
+    orderId,
+    metadata: options.metadata,
+  };
+  const {proofHash} = options;
+  const o = settled(
+    await withClientSigning(
+      on.client,
+      {name: 'CloseCheckout', field: 'close_checkout'},
+      (signedMandates) =>
+        on.client.rpc.checkout.closeCheckout({
+          ...baseRequest,
+          ...(signedMandates ? {signedMandates: signedMandatesToProto(signedMandates)} : {}),
+        }),
+      () => ({
+        order_confirmation: (m) => orderConfirmationMismatch(m, {...call, proofHash}),
+        ...(proofHash ? {delivery_attestation: (m) => deliveryAttestationMismatch(m, {...call, proofHash})} : {}),
+      }),
+    ),
+  );
+  if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const c = o.value;
   if (!c.checkout) {
     throw new LaneManagedApiError(502, 'CloseCheckout closed response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(c.checkout, 'checkout');
   const finalTotalCents = c.finalTotalCents !== undefined ? centsFromProto(c.finalTotalCents, 'final_total_cents') : undefined;
-  const lineTotals = c.lineTotals.length > 0 || finalTotalCents !== undefined ? c.lineTotals.map((l, i) => orderLineTotalFromProto(l, `line_totals[${i}]`)) : undefined;
+  const lineTotals =
+    c.lineTotals.length > 0 || finalTotalCents !== undefined
+      ? c.lineTotals.map((l, i) => orderLineTotalFromProto(l, `line_totals[${i}]`))
+      : undefined;
   const chargesHash = c.chargesHash;
   const settlementReceiptJws = c.paymentReceiptJws ?? checkout.order?.settlementReceiptJws;
   const settlementReceipt = settlementReceiptJws ? PaymentReceiptMandate.fromJws(settlementReceiptJws) : undefined;
@@ -254,16 +254,10 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
 
 /** Cancels a checkout with one `CancelCheckout` call. */
 export async function cancelCheckout(on: Acting, options: CancelCheckoutOptions): Promise<CancelCheckoutResult> {
-  const fail = (errorCode: Ap2ErrorCode, message: string): CancelCheckoutResult => ({
-    ok: false,
-    errorCode,
-    message,
-    response: ap2ErrorResult(errorCode, message),
-  });
-  if (!on.ok) return fail(on.errorCode, on.message);
+  if (!on.ok) return okRefused(on.errorCode, on.message);
   const res = await on.client.rpc.checkout.cancelCheckout({checkoutId: options.checkoutId, actor: ACTOR.toProto(on.actor), reason: options.reason});
   const o = settled(res.outcome);
-  if (o.case === 'refused') return fail(o.errorCode, o.message);
+  if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const c = o.value;
   if (!c.checkout) {
     throw new LaneManagedApiError(502, 'CancelCheckout cancelled response is missing checkout', undefined, {code: 'internal'});
@@ -288,10 +282,10 @@ export async function cancelCheckout(on: Acting, options: CancelCheckoutOptions)
  * Attests delivery with `proofHash` on a closed checkout in one `UpdateCheckoutReceipt` call. A refusal throws an
  * `Error` with `code`, and a malformed `proofHash` a `TypeError` with `code` `invalid_request`.
  */
-export async function updateCheckoutReceipt(on: Acting, input: UpdateCheckoutReceiptInput): Promise<UpdateCheckoutReceiptResult> {
+export async function updateReceipt(on: Acting, input: UpdateReceiptInput): Promise<UpdateReceiptResult> {
   const checkoutId = input.checkoutId?.trim();
   if (!checkoutId) {
-    throw new TypeError('updateCheckoutReceipt requires a non-empty checkoutId');
+    throw new TypeError('updateReceipt requires a non-empty checkoutId');
   }
   if (!on.ok) throw Object.assign(new Error(`${on.errorCode}: ${on.message}`), {code: on.errorCode});
   const baseRequest = {
@@ -302,27 +296,22 @@ export async function updateCheckoutReceipt(on: Acting, input: UpdateCheckoutRec
     customerId: input.customerId,
     ...(on.client.clientSigning ? {clientSigning: true} : {}),
   };
-  let res = await on.client.rpc.checkout.updateCheckoutReceipt(baseRequest);
-  let ans = answered(res.outcome);
-  if (ans.case === 'signingRequired') {
-    if (!on.client.clientSigning) {
-      throw new LaneManagedApiError(502, 'unexpected signing_required response from UpdateCheckoutReceipt when clientSigning is disabled', undefined, {code: 'internal'});
-    }
-    const issuers = on.client.merchant.resources.map((r) => r.href);
-    const prepared = checkPreparedMandates('update_checkout_receipt', ans.value, {
-      delivery_attestation: (m) => deliveryAttestationMismatch(m, {issuers, checkoutId, proofHash: input.proofHash, metadata: input.metadata}),
-    });
-    const signedMandates = await signMandates(prepared, on.client.signer);
-    res = await on.client.rpc.checkout.updateCheckoutReceipt({
-      ...baseRequest,
-      signedMandates: signedMandatesToProto(signedMandates),
-    });
-    ans = answered(res.outcome);
-    if (ans.case === 'signingRequired') {
-      throw new LaneManagedApiError(502, 'unexpected second signing_required response from UpdateCheckoutReceipt', undefined, {code: 'internal'});
-    }
-  }
-  const d = ans.value;
+  const issuers = on.client.merchant.resources.map((r) => r.href);
+  const d = answered(
+    await withClientSigning(
+      on.client,
+      {name: 'UpdateCheckoutReceipt', field: 'update_checkout_receipt'},
+      (signedMandates) =>
+        on.client.rpc.checkout.updateCheckoutReceipt({
+          ...baseRequest,
+          ...(signedMandates ? {signedMandates: signedMandatesToProto(signedMandates)} : {}),
+        }),
+      () => ({
+        delivery_attestation: (m) =>
+          deliveryAttestationMismatch(m, {issuers, checkoutId, proofHash: input.proofHash, metadata: input.metadata}),
+      }),
+    ),
+  ).value;
   const metadata = d.metadata && flatMetadata(d.metadata, 'metadata');
   return {
     ...(d.customerId ? {customerId: d.customerId} : {}),
@@ -344,13 +333,7 @@ export async function updateCheckoutReceipt(on: Acting, input: UpdateCheckoutRec
 export async function reverseCheckout(on: Acting, options: ReverseCheckoutOptions): Promise<ReverseCheckoutResult> {
   const checkoutId = options.checkoutId?.trim();
   if (!checkoutId) throw new TypeError('reverseCheckout requires a non-empty checkoutId');
-  const fail = (errorCode: Ap2ErrorCode, message: string): ReverseCheckoutResult => ({
-    ok: false,
-    errorCode,
-    message,
-    response: ap2ErrorResult(errorCode, message),
-  });
-  if (!on.ok) return fail(on.errorCode, on.message);
+  if (!on.ok) return okRefused(on.errorCode, on.message);
   const res = await on.client.rpc.checkout.reverseCheckout({
     checkoutId,
     actor: ACTOR.toProto(on.actor),
@@ -359,37 +342,27 @@ export async function reverseCheckout(on: Acting, options: ReverseCheckoutOption
     ...(options.reason !== undefined ? {reason: options.reason} : {}),
   });
   const o = settled(res.outcome);
-  if (o.case === 'refused') return fail(o.errorCode, o.message);
+  if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const r = o.value;
   if (!r.checkout) {
     throw new LaneManagedApiError(502, 'ReverseCheckout reversed response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(r.checkout, 'checkout');
-  const status = reversalStatusCodec.fromProto(r.status, 'reversed.status');
-  const reversedAmountCents = centsFromProto(r.reversedAmountCents, 'reversed.reversed_amount_cents');
-  const reversedAt = instantFromProto(r.reversedAt, 'reversed.reversed_at');
+  const receipt = reversalReceiptFromProto(r);
   return {
     ok: true,
-    reversalId: r.reversalId,
-    checkoutId: r.checkoutId,
-    orderId: r.orderId,
-    status,
-    reversedAmountCents,
-    ...(r.paymentId !== undefined ? {paymentId: r.paymentId} : {}),
-    ...(r.reason !== undefined ? {reason: r.reason} : {}),
-    reversedAt,
-    duplicate: r.duplicate,
+    ...receipt,
     checkout,
     result: plainOutboundResult(
       {
-        status,
-        reversal_id: r.reversalId,
-        checkout_id: r.checkoutId,
-        order_id: r.orderId,
-        reversed_amount_cents: reversedAmountCents,
-        ...(r.paymentId !== undefined ? {payment_id: r.paymentId} : {}),
-        ...(r.reason !== undefined ? {reason: r.reason} : {}),
-        reversed_at: reversedAt,
+        status: receipt.status,
+        reversal_id: receipt.reversalId,
+        checkout_id: receipt.checkoutId,
+        order_id: receipt.orderId,
+        reversed_amount_cents: receipt.reversedAmountCents,
+        ...(receipt.paymentId !== undefined ? {payment_id: receipt.paymentId} : {}),
+        ...(receipt.reason !== undefined ? {reason: receipt.reason} : {}),
+        reversed_at: receipt.reversedAt,
       },
       options.content ? {content: options.content} : undefined,
     ),

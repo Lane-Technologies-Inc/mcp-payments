@@ -1,7 +1,7 @@
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
 import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../catalog/prices.js';
-import {Cart} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../catalog/cart.js';
 import {Checkout} from '../checkout/checkout.js';
 import {CartSchema, ChargeReceiptSchema, CheckoutSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
@@ -26,13 +26,13 @@ describe('the classes own their conversion', () => {
     expect(JSON.stringify(back)).toBe(JSON.stringify(price));
   });
 
-  it('a cart round trips through Cart.fromProto with its lines, buyer fields and the checkout that froze it', () => {
-    const cart = new Cart([{lineItem: line('a', new FixedPrice({amount_cents: 300})), requiredBuyerFields: ['email']}, {lineItem: line('b', new VariablePrice({billing_terms: 't'}))}], 'chk_1');
-    const back = Cart.fromProto(wire(CartSchema, cart.toProto('cart_1')));
-    expect(back.entries()).toEqual(cart.entries().map((e) => ({...e, requiredBuyerFields: e.requiredBuyerFields ?? []})));
+  it('a billing session snapshot round trips through BillingSessionSnapshot.fromProto with its lines, buyer fields and the checkout that froze it', () => {
+    const session = new BillingSessionSnapshot([{lineItem: line('a', new FixedPrice({amount_cents: 300})), requiredBuyerFields: ['email']}, {lineItem: line('b', new VariablePrice({billing_terms: 't'}))}], 'chk_1');
+    const back = BillingSessionSnapshot.fromProto(wire(CartSchema, session.toProto('sess_1')));
+    expect(back.entries()).toEqual(session.entries().map((e) => ({...e, requiredBuyerFields: e.requiredBuyerFields ?? []})));
     expect([back.frozenFor, back.predictedBudgetCents, back.dueNowCents]).toEqual(['chk_1', 300, 300]);
-    expect(wire(CartSchema, cart.toProto('cart_1')).cartId).toBe('cart_1');
-    expect(Cart.fromProto(wire(CartSchema, new Cart().toProto('c'))).frozenFor).toBeUndefined();
+    expect(wire(CartSchema, session.toProto('sess_1')).cartId).toBe('sess_1');
+    expect(BillingSessionSnapshot.fromProto(wire(CartSchema, new BillingSessionSnapshot().toProto('c'))).frozenFor).toBeUndefined();
   });
 
   it('a checkout round trips through Checkout.fromProto', () => {
@@ -42,7 +42,7 @@ describe('the classes own their conversion', () => {
       state: CheckoutState.Authorized,
       updatedAt: '2026-12-08T12:00:00.250Z',
       cartMandateJws: 'a.b.c',
-      cartId: 'cart_1',
+      sessionId: 'sess_1',
       authorization: {paymentMandateId: 'pm_1', processorClientId: 'proc', at: '2026-12-08T12:00:00.000Z'},
     });
     expect({...Checkout.fromProto(wire(CheckoutSchema, checkout.toProto()))}).toEqual({...checkout});

@@ -77,9 +77,9 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
   server.tool(
     runAnalysis,
     async (args, ctx) => {
-      const payment = await lane.fromContext(ctx).requirePayment({
+      const payment = await lane.fromContext(ctx).startBillingSession({
         tool: 'run_analysis',
-        cartId: args.cart_id,
+        sessionId: args.cart_id,
         args,
         price: new FixedPrice({amount_cents: args.model === 'deep' ? 1000 : 200}),
       });

@@ -75,7 +75,7 @@ function acmeProcessor(tool: () => string) {
 }
 
 const pay = (lane: ReturnType<typeof createLanePayments>) =>
-  lane.as(CALLER).requirePayment({tool: 'buy_widget', cartId: 'cart_acme', args: {sku: 'w1'}, productId: 'p_1', price: new FixedPrice({amount_cents: 500})});
+  lane.as(CALLER).startBillingSession({tool: 'buy_widget', sessionId: 'sess_acme', args: {sku: 'w1'}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})});
 
 describe('a client of a processor and a wallet that are not Lane', () => {
   it('calls only that processor with its version header, advertises its issuer, and accepts a handoff to that wallet', async () => {

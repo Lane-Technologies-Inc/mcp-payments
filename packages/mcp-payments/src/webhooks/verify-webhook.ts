@@ -7,15 +7,16 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import type {DisputeEvidenceFile, ProofEvidence, SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {WEBHOOK_EVENT_TYPES, type WebhookEventType} from '../definitions.js';
+import {readHeader, type HeaderRecord} from '../lib/common.js';
 import {isInstant, type Instant} from '../lib/instant.js';
 import type {ReversalStatus} from '../lib/proto.js';
-import {otlpLogsOf, webhookEventOf, type TelemetryOtlpLogsEvent, type WebhookEvent} from './events.js';
+import {otlpLogsOf, webhookEventOf, type TelemetryOtlpLogsEvent, type WebhookEvent, type WebhookEventMap} from './events.js';
 
 /**
  * The request headers of a delivery: a Fetch `Headers`, or a record such as Node's `IncomingHttpHeaders`, whose names
  * this SDK reads in any letter case.
  */
-export type WebhookHeaders = {get(name: string): string | null} | Readonly<Record<string, string | readonly string[] | undefined>>;
+export type WebhookHeaders = HeaderRecord;
 
 /**
  * What a handler learns about one delivery besides the event: `id` is the `webhook-id`, the same on every
@@ -55,40 +56,57 @@ export type WebhookReversalReceipt = {
   duplicate: boolean;
 };
 
-/** What the handler of each webhook event answers. */
-type HandlerAnswers = {
-  [E in WebhookEventType]: E extends 'dispute.evidence_requested'
-    ? DisputeWebhookAnswer | void
-    : E extends 'settlement.succeeded' | 'settlement.failed'
-      ? SettlementWebhookAnswer | void
-      : void;
-};
+/** Event key accepted by `WebhookHandler.on` and `WebhookHandler.off`: one specific event type or `'*'` for all events. */
+export type WebhookEventKey = WebhookEventType | '*';
+
+/** Event payload passed to a callback subscribed to `E` (`WebhookEvent` for `'*'`). */
+export type WebhookEventFor<E extends WebhookEventKey> = E extends WebhookEventType ? WebhookEventMap[E] : WebhookEvent;
+
+/** What the handler of each webhook event answers when wired to a Lane client. */
+export type WebhookCallbackReturn<E extends WebhookEventKey> = E extends 'dispute.evidence_requested'
+  ? DisputeWebhookAnswer | void
+  : E extends 'settlement.succeeded' | 'settlement.failed'
+    ? SettlementWebhookAnswer | void
+    : void;
 
 /**
- * One optional handler per webhook event, each typed by its event, with the `webhook-id` and the event time as the
- * second argument. Lane can deliver one event more than once and out of order, so a handler must be idempotent on
- * `delivery.id`, which every redelivery of one event repeats, and must read the checkout when the order matters. The
- * dispute answer goes to Lane under one idempotency key per dispute.
+ * Typed callback for one webhook event `E` (or `'*'` for every verified event). Receives the narrowed event payload
+ * and the `WebhookDelivery` metadata (`{id, timestamp}`).
  */
-export type WebhookHandlers = {
-  [E in WebhookEventType]?: (event: Extract<WebhookEvent, {event: E}>, delivery: WebhookDelivery) => HandlerAnswers[E] | Promise<HandlerAnswers[E]>;
-};
+export type WebhookCallback<E extends WebhookEventKey = WebhookEventKey, TActions extends boolean = true> = (
+  event: WebhookEventFor<E>,
+  delivery: WebhookDelivery,
+) => (TActions extends true ? WebhookCallbackReturn<E> : void) | Promise<TActions extends true ? WebhookCallbackReturn<E> : void>;
 
 /**
- * The `webhooks` config of `createLanePayments`. Standard Webhooks gives each endpoint its own secret: `secret` signs
- * the events endpoint of `lane.webhooks.handle`, and `otlpLogs.secret` the telemetry export endpoint of
- * `lane.webhooks.handleOtlpLogs`.
+ * One optional handler per webhook event (plus `'*'` for every verified event), each typed by its event, with the
+ * `webhook-id` and the event time as the second argument. Lane can deliver one event more than once and out of order,
+ * so a handler must be idempotent on `delivery.id`, which every redelivery of one event repeats, and must read the
+ * checkout when the order matters. The dispute answer goes to Lane under one idempotency key per dispute.
  */
-export type WebhooksConfig = {
+export type WebhookHandlers<TActions extends boolean = true> = {
+  [E in WebhookEventKey]?: WebhookCallback<E, TActions>;
+};
+
+/** Callback for a verified `telemetry.otlp_logs` export delivery. */
+export type OtlpLogsCallback = (logs: TelemetryOtlpLogsEvent) => void | Promise<void>;
+
+/**
+ * The `webhooks` config of `createLanePayments` and `createWebhookHandler`. Standard Webhooks gives each endpoint its
+ * own secret: `secret` signs the events endpoint of `handle`, and `otlpLogs.secret` the telemetry export endpoint of
+ * `handleOtlpLogs`. Initial callbacks in `on` and `otlpLogs.handler` are optional; attach callbacks at any time with
+ * `.on(event, callback)` and `.onOtlpLogs(callback)`.
+ */
+export type WebhooksConfig<TActions extends boolean = true> = {
   /** The signing secret (`whsec_` and base64) of the events endpoint; two during a rotation. */
-  secret: string | readonly string[];
-  /** The handler of each event; an event without one is answered 200. */
-  on: WebhookHandlers;
+  secret?: string | readonly string[];
+  /** Optional initial callbacks by event name (or `'*'`); attach more later with `.on(...)`. */
+  on?: WebhookHandlers<TActions>;
   /**
-   * The telemetry export endpoint: its signing secret, and the handler of each `telemetry.otlp_logs` delivery, which
-   * must be idempotent on `logs.id`.
+   * The telemetry export endpoint: its signing secret, and an optional initial handler for each
+   * `telemetry.otlp_logs` delivery, which must be idempotent on `logs.id`.
    */
-  otlpLogs?: {secret: string | readonly string[]; handler: (logs: TelemetryOtlpLogsEvent) => void | Promise<void>};
+  otlpLogs?: {secret: string | readonly string[]; handler?: OtlpLogsCallback};
 };
 
 /** One delivery as the merchant's HTTP server received it: the body exactly as received, and the request headers. */
@@ -129,13 +147,7 @@ function keysOf(secret: string | readonly string[]): Buffer[] {
 }
 
 function headerOf(headers: WebhookHeaders, name: string): string {
-  let value: string | readonly string[] | null | undefined;
-  if (typeof headers.get === 'function') {
-    value = (headers as {get(name: string): string | null}).get(name);
-  } else {
-    const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
-    value = key === undefined ? undefined : (headers as Readonly<Record<string, string | readonly string[] | undefined>>)[key];
-  }
+  const value = readHeader(headers, name);
   if (Array.isArray(value) && value.length > 1) throw new Error(`The ${name} header appears more than once`);
   const text = (typeof value === 'string' ? value : Array.isArray(value) ? value[0] : '')?.trim() ?? '';
   if (text === '') throw new Error(`Missing ${name} header`);

@@ -404,6 +404,11 @@ export type WebhookEvent =
   | SettlementSucceededEvent
   | SettlementFailedEvent;
 
+/** Map from each webhook event type name to its typed event payload. */
+export type WebhookEventMap = {
+  [E in WebhookEventType]: Extract<WebhookEvent, {event: E}>;
+};
+
 /** A webhook event type that the envelope names in `type`; `telemetry.otlp_logs` has no envelope. */
 export type BodyEventType = Exclude<WebhookEventType, 'telemetry.otlp_logs'>;
 

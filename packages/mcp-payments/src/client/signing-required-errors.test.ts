@@ -3,7 +3,7 @@ import {describe, expect, it} from 'vitest';
 import {LaneManagedApiError, createLanePayments, generateLaneKeyPair, type SignerConfig} from '../index.js';
 import {CloseStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {BillingService, CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
-import {MandateKind, SigningRequiredSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import {MandateKind, RefusalCode, SigningRequiredSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {ChargeReceipt} from '../mandates/receipts.js';
 import {checkPreparedMandates, signMandates} from '../signer/signing-hook.js';
 import type {Signer} from '../signer/signers.js';
@@ -75,7 +75,10 @@ describe('missing optional proto3 response messages fail closed with 502 interna
   it('refuses missing chargeReceipt, subscription, and checkout on close/cancel', async () => {
     const server = laneMock((router) => {
       router.service(BillingService, {
-        emitCharge: async () => ({outcome: {case: 'recorded' as const, value: {duplicate: false}}}),
+        emitCharge: async (req) =>
+          req.lineItemId === 'plan_1'
+            ? {outcome: {case: 'refusal' as const, value: {code: RefusalCode.AP2_CHARGE_INVALID, message: 'line item "plan_1" is recurring'}}}
+            : {outcome: {case: 'recorded' as const, value: {duplicate: false}}},
         emitSubscription: async () => ({outcome: {case: 'recorded' as const, value: {duplicate: false}}}),
       });
       router.service(CheckoutService, {
@@ -91,17 +94,17 @@ describe('missing optional proto3 response messages fail closed with 502 interna
       status: 502,
       code: 'internal',
     });
-    await expect(actor.emitSubscription({checkoutId: 'chk_1', lineItemId: 'p_1'})).rejects.toMatchObject({
+    await expect(actor.emitCharge({checkoutId: 'chk_1', lineItemId: 'plan_1'})).rejects.toMatchObject({
       name: 'LaneManagedApiError',
       status: 502,
       code: 'internal',
     });
-    await expect(actor.closeCheckout({checkoutId: 'chk_1', orderId: 'ord_1'})).rejects.toMatchObject({
+    await expect(actor.close({checkoutId: 'chk_1', orderId: 'ord_1'})).rejects.toMatchObject({
       name: 'LaneManagedApiError',
       status: 502,
       code: 'internal',
     });
-    await expect(actor.cancelCheckout({checkoutId: 'chk_1'})).rejects.toMatchObject({
+    await expect(actor.cancel({checkoutId: 'chk_1'})).rejects.toMatchObject({
       name: 'LaneManagedApiError',
       status: 502,
       code: 'internal',

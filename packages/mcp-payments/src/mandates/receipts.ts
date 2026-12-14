@@ -351,23 +351,7 @@ export function computeOrderRollup(
     accounted.add(line.id);
     if (line.price.type === 'discount') continue;
     const list = byLine.get(line.id) ?? [];
-    if (line.price.type === 'fixed') {
-      if (list.length > 0) {
-        lineTotals.push(rollupFromReceipts(line.id, list));
-      } else {
-        const gross = line.price.dueNowCents;
-        const discount = discountCentsFor(lineItems, line.id);
-        const amount = Math.max(0, gross + discount);
-        lineTotals.push({
-          line_item_id: line.id,
-          gross_cents: gross,
-          discount_cents: amount - gross,
-          amount_cents: amount,
-          charge_count: 0,
-          charge_receipt_ids: [],
-        });
-      }
-    } else if (line.price.type === 'variable') {
+    if (line.price.type === 'variable' || (line.price.type === 'fixed' && list.length > 0)) {
       lineTotals.push(rollupFromReceipts(line.id, list));
     } else {
       const gross = line.price.dueNowCents;

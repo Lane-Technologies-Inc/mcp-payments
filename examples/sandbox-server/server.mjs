@@ -6,7 +6,6 @@ import {
   computeProofHash,
   createLanePayments,
   FixedPrice,
-  MerchantConfig,
 } from '@getonlane/mcp-payments';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -27,11 +26,11 @@ function resolveDemoCaller(extra) {
 
 const lane = createLanePayments({
   apiKey: LANE_API_KEY,
-  merchant: MerchantConfig.create({resource: new URL(RESOURCE)}),
+  resource: new URL(RESOURCE),
   resolveCaller: resolveDemoCaller,
 });
 
-await lane.products.sync(
+await lane.lineItems.sync(
   [
     {
       id: 'text-report',
@@ -47,7 +46,7 @@ const textReport = {
   description: 'Generate a paid text report ($0.25 base + $0.10 per 1,000 chars).',
   inputSchema: {
     text: z.string().min(1),
-    cart_id: z.string().min(1).describe('Your id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
+    session_id: z.string().min(1).describe('Your billing session id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
     customerId: z.string().optional(),
   },
 };
@@ -65,11 +64,11 @@ function buildMcpServer() {
     async (args, extra) => {
       const blocks = Math.max(1, Math.ceil(args.text.length / 1000));
       const amountCents = 25 + (blocks - 1) * 10;
-      const payment = await lane.fromContext(extra).requirePayment({
+      const payment = await lane.fromContext(extra).startBillingSession({
         tool: 'text_report',
-        cartId: args.cart_id,
+        sessionId: args.session_id,
         args,
-        productId: 'text-report',
+        lineItemId: 'text-report',
         price: new FixedPrice({amount_cents: amountCents}),
         ...(args.customerId ? {customerId: args.customerId} : {}),
       });

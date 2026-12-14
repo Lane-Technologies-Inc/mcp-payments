@@ -1,88 +1,8 @@
 /**
- * @file Merchant configuration (`MerchantConfig`, `MerchantConfigInput`, `merchantConfigFrom`), `LanePaymentsConfig`,
- * `AcceptedProcessor` (`acceptedProcessorOf`), and `extending`.
+ * @file Merchant configuration (`MerchantConfig`, `MerchantConfigInput`, `MerchantConfigSource`, `merchantConfigFrom`).
  */
 
-import type {JWK, JSONWebKeySet} from 'jose';
-import type {ResolveCaller} from '../checkout/identities.js';
 import {assertLaneUrl} from '../lib/common.js';
-import type {LaneCryptoKey, LaneKeyPair} from '../lib/crypto.js';
-import type {SignerConfig} from '../signer/signers.js';
-import type {RequestHeaders} from '../transport/auth.js';
-import type {Provider} from '../transport/providers.js';
-import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
-import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
-
-/** Resolves the default shared cart id for a tool call from the request context and tool arguments. */
-export type ResolveCart<Ctx = unknown> = (
-  ctx: Ctx,
-  args?: unknown,
-) => string | null | undefined | Promise<string | null | undefined>;
-
-/**
- * The config of `createLanePayments`. It names the merchant, the processor, an optional bearer `apiKey` and custom
- * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
- * checkout.
- */
-export type LanePaymentsConfig<Ctx = unknown> = {
-  /**
-   * Optional bearer API key sent as `authorization: Bearer <apiKey>` on every outbound processor RPC.
-   */
-  apiKey?: string;
-  /**
-   * Optional custom HTTP headers (a static object or per-request sync/async function) sent on every outbound processor
-   * RPC — for example `{'x-lane-client-id': process.env.LANE_CLIENT_ID}` to isolate multiple servers sharing one Lane
-   * key, `{'x-api-key': ...}`, or dynamic auth headers. Entries with `undefined` values are omitted.
-   */
-  headers?: RequestHeaders;
-  /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
-  provider?: Provider;
-  /**
-   * The wallets whose approval tool a `payment_required` handoff may name: wallet entries of `defineProvider`, each
-   * with its own tool. `requirePayment` refuses a handoff that names another tool. Default: `[LANE_WALLET]`.
-   */
-  wallets?: readonly Provider[];
-  /**
-   * The merchant identity and resources (`MerchantConfig.create({resource, resources?, ...})`). Declare the resource
-   * here or in `resource`; the SDK never derives it from a request header.
-   */
-  merchant?: MerchantConfig | MerchantConfigInput;
-  /** The Lane merchant id (`mch_...`), merged into `merchant`. With Lane's signer, it names the key set Lane publishes for the merchant. */
-  merchantId?: string;
-  /**
-   * The public URL where the merchant serves `exportPublicJwks(signingKeys)`, merged into `merchant`. Only with
-   * `signingKeys`; with any other signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on
-   * the origin of the resource.
-   */
-  signingJwksUri?: URL;
-  /** The canonical public MCP resource URL, merged into `merchant`. Required unless `merchant` names one. */
-  resource?: URL;
-  /**
-   * The merchant's signing key pairs; the SDK signs with them in the merchant process. Index 0 signs; every pair stays
-   * published, so a rotation needs no downtime. Do not combine with `signer`.
-   */
-  signingKeys?: LaneKeyPair | readonly LaneKeyPair[];
-  /**
-   * The merchant's signing hook, for a key that the SDK never holds. The SDK builds each JWS and calls only
-   * `signer.sign`. Do not combine with `signingKeys`. With neither, Lane signs.
-   */
-  signer?: SignerConfig;
-  /** Answers the authenticated caller of a tool call from the merchant's request context. */
-  resolveCaller?: ResolveCaller<Ctx>;
-  /** Optional default shared cart id resolver for `lane.tool` and shared-cart `lane.paidTool` handlers. */
-  resolveCart?: ResolveCart<Ctx>;
-  /** A `fetch` to use in place of the global one for every request to the processor. */
-  fetchImpl?: typeof fetch;
-  /**
-   * The payment rails the handoff offers, sent on each `requirePayment` that names none. Default: `['wallet',
-   * 'hosted_card']`; `['wallet']` drops the hosted card form.
-   */
-  paymentMethods?: readonly PaymentMethodRail[];
-  /** Whether the hosted checkout offers to save the card, sent on each `requirePayment` that names none. Default: `optional`. */
-  savePaymentMethod?: SavePaymentMethodMode;
-  /** The signing secrets of the merchant's webhook endpoints and their handlers, for `lane.webhooks`. */
-  webhooks?: WebhooksConfig;
-};
 
 /**
  * The input of `MerchantConfig`: the merchant's resource URLs, its Lane merchant id and the URL of its signing key
@@ -187,6 +107,14 @@ export class MerchantConfig {
   }
 }
 
+/** Input fields read by `merchantConfigFrom` to build a validated `MerchantConfig`. */
+export type MerchantConfigSource = {
+  merchant?: MerchantConfig | MerchantConfigInput;
+  resource?: URL;
+  merchantId?: string;
+  signingJwksUri?: URL;
+};
+
 /**
  * Builds the `MerchantConfig` of `createLanePayments` from `merchant` and the top-level `resource`, `merchantId` and
  * `signingJwksUri`. With a plain `merchant`, a `merchant` field wins over its top-level twin. With a `MerchantConfig`
@@ -194,9 +122,7 @@ export class MerchantConfig {
  * equal its own; anything else throws `RangeError`. A top-level `resource` that names a different URL than a plain
  * `merchant` is refused, and so is a config that names no resource.
  */
-export function merchantConfigFrom(
-  config: Pick<LanePaymentsConfig, 'merchant' | 'resource' | 'merchantId' | 'signingJwksUri'>,
-): MerchantConfig {
+export function merchantConfigFrom(config: MerchantConfigSource): MerchantConfig {
   const {merchant, resource, merchantId, signingJwksUri} = config;
   if (merchant instanceof MerchantConfig) {
     if (resource !== undefined && !merchant.hasResource(resource)) {
@@ -233,36 +159,4 @@ export function merchantConfigFrom(
     ...(signingJwksUri !== undefined ? {signingJwksUri} : {}),
     ...Object.fromEntries(Object.entries(merchant ?? {}).filter(([, v]) => v !== undefined)),
   });
-}
-
-/**
- * Answers `value` when it is an instance of `base`, else throws a `TypeError` that names `field` and the base class.
- * `createLanePayments` and the engine assembly use it to refuse a store, an exporter, a wallet or a processor client
- * that does not extend its base class.
- */
-export function extending<T>(field: string, value: unknown, base: abstract new (...args: never[]) => T): T {
-  if (value instanceof base) return value;
-  throw new TypeError(`createLanePayments: \`${field}\` must extend ${base.name}`);
-}
-
-/**
- * A processor that a cart mandate accepts. `clientId` is the client id that the cart lists in `accepted_processors`.
- * The engine verifies the processor's receipts with `publicKey`, else `jwks`, else the key set at `jwksUri`, else the
- * key set that the metadata at `clientId` names.
- */
-export type AcceptedProcessor = {
-  clientId: string;
-  name?: string;
-  jwksUri?: URL;
-  jwks?: JSONWebKeySet;
-  publicKey?: LaneCryptoKey | JWK;
-};
-
-/**
- * Answers the accepted processor of the processor `provider`: its issuer as the client id, its display name and its
- * key set. Throws `TypeError` for a provider with no keys.
- */
-export function acceptedProcessorOf(provider: Provider): AcceptedProcessor {
-  if (!provider.keys) throw new TypeError(`provider "${provider.id}" names no keys`);
-  return {clientId: provider.keys.issuer, name: provider.displayName, jwksUri: new URL(provider.keys.jwksUrl)};
 }

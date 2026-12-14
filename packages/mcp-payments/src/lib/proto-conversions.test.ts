@@ -20,7 +20,7 @@ import {
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
 import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
-import {defineProduct, definitionFields, definitionOf, lineOf, patchFields, patchOf, productFields, productOf} from '../catalog/products.js';
+import {defineLineItem, definitionFields, definitionOf, lineItemFields, lineItemOf, lineOf, patchFields, patchOf} from '../catalog/products.js';
 import {Checkout, type CheckoutData as CheckoutRecord, type CheckoutSession} from '../checkout/checkout.js';
 import {
   PROOF_EVIDENCE,
@@ -125,15 +125,15 @@ describe('prices and line items', () => {
   it('reads a line input with a catalog id or an inline item, and refuses one with neither', () => {
     const price = {type: {case: 'fixed' as const, value: {amountCents: 10n}}};
     const read = (init: MessageInitShape<typeof LineItemInputSchema>, field: string) => lineOf(wire(LineItemInputSchema, init), field);
-    expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({productId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
+    expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
     expect(read({itemRef: {case: 'item', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').item).toEqual({id: 'adhoc', title: 'Ad hoc'});
-    expect(() => read({price}, 'line')).toThrow(/exactly one of product_id and item/);
+    expect(() => read({price}, 'line')).toThrow(/exactly one of line_item_id and item/);
     expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line.price needs exactly one/);
   });
 });
 
-describe('products', () => {
-  const product = defineProduct({
+describe('line items', () => {
+  const lineItem = defineLineItem({
     id: 'report',
     title: 'Market report',
     description: 'EU',
@@ -143,21 +143,21 @@ describe('products', () => {
     version: 3,
   });
 
-  it('round trips a catalog record, with the product hash and the metadata entries', () => {
-    const record = wire(ProductRecordSchema, productFields(product));
+  it('round trips a catalog record, with the hash and the metadata entries', () => {
+    const record = wire(ProductRecordSchema, lineItemFields(lineItem));
     expect(record.productHash).toMatch(/^sha256:/);
     expect(record.metadata?.entries).toEqual({sku: 'R-1'});
-    expect(productOf(record)).toEqual(product);
+    expect(lineItemOf(record)).toEqual(lineItem);
   });
 
-  it('reads an empty buyer field list as no list, so the product hashes the same on both sides', () => {
-    const bare = defineProduct({id: 'p', title: 'P'});
-    expect(productOf(wire(ProductRecordSchema, productFields(bare)))).toEqual(bare);
+  it('reads an empty buyer field list as no list, so the line item hashes the same on both sides', () => {
+    const bare = defineLineItem({id: 'p', title: 'P'});
+    expect(lineItemOf(wire(ProductRecordSchema, lineItemFields(bare)))).toEqual(bare);
   });
 
   it('round trips an inline line item definition without metadata', () => {
-    const {metadata: _metadata, ...rest} = product;
-    expect(definitionOf(wire(LineItemDefinitionSchema, definitionFields(product)))).toEqual(rest);
+    const {metadata: _metadata, ...rest} = lineItem;
+    expect(definitionOf(wire(LineItemDefinitionSchema, definitionFields(lineItem)))).toEqual(rest);
   });
 
   it('round trips a patch with only the fields that it sets', () => {
@@ -183,7 +183,7 @@ describe('a checkout', () => {
     customerId: 'cus_9',
     buyerId: `sha256:${'a'.repeat(64)}`,
     clientResource: 'https://agent.example/mcp',
-    cartId: 'cart_7',
+    sessionId: 'sess_7',
     authorization: {paymentMandateId: 'pm_1', paymentId: 'pay_1', processorClientId: 'https://pay.example/meta.json', at: INSTANT},
     order: {orderId: 'ord_1', confirmationJws: 'eyJ.order.sig'},
     delivery: {attestationJws: 'eyJ.delivery.sig'},
@@ -196,7 +196,7 @@ describe('a checkout', () => {
   });
 
   it('round trips a checkout that awaits approval, with an approval and no url', () => {
-    const awaiting: CheckoutRecord = {checkoutId: 'chk_2', version: 1, state: CheckoutState.AwaitingApproval, updatedAt: INSTANT, cartMandateJws: 'x', approval: {}, cartId: 'c'};
+    const awaiting: CheckoutRecord = {checkoutId: 'chk_2', version: 1, state: CheckoutState.AwaitingApproval, updatedAt: INSTANT, cartMandateJws: 'x', approval: {}, sessionId: 'c'};
     expect({...Checkout.fromProto(wire(CheckoutSchema, new Checkout(awaiting).toProto()))}).toEqual(awaiting);
   });
 
@@ -280,7 +280,7 @@ describe('sessions, handoffs and the authorized answer', () => {
   });
 
   it('round trips the authorized answer, and an absent buyer as null', () => {
-    const checkout: CheckoutRecord = {checkoutId: 'chk_1', version: 2, state: CheckoutState.Authorized, updatedAt: INSTANT, cartMandateJws: 'j', cartId: 'c'};
+    const checkout: CheckoutRecord = {checkoutId: 'chk_1', version: 2, state: CheckoutState.Authorized, updatedAt: INSTANT, cartMandateJws: 'j', sessionId: 'c'};
     const answer = {checkout, session, lineItems: handoff.line_items!, buyer: null, customerId: 'cus_1'};
     const back = authorizedOf(wire(PaymentAuthorizedSchema, authorizedFields(answer)));
     expect({...back, checkout: {...back.checkout}}).toEqual(answer);

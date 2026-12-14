@@ -346,11 +346,11 @@ describe('thin client SigningRequired flow over Connect', () => {
       expect(lane.capability().signing_mode).toBe('self_managed');
       const actor = lane.as(CALLER);
 
-      const pay = await actor.requirePayment({
+      const pay = await actor.startBillingSession({
         tool: 'buy_widget',
-        cartId: 'cart_sig_1',
+        sessionId: 'sess_sig_1',
         args: {sku: 'w1'},
-        productId: 'p_1',
+        lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
       });
       expect(pay.paid).toBe(false);
@@ -365,17 +365,19 @@ describe('thin client SigningRequired flow over Connect', () => {
         idempotencyKey: 'k_single',
       });
       expect(chg.status).toBe(RecordStatus.Recorded);
-      if (chg.status !== RecordStatus.Recorded) throw new Error('expected recorded');
+      if (chg.status !== RecordStatus.Recorded || chg.kind !== 'charge') throw new Error('expected recorded charge');
       expect(chg.receipt.amount_cents).toBe(250);
 
       const batch = await actor.emitCharges([
         {checkoutId: 'chk_sig_1', lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
         {checkoutId: 'chk_sig_1', lineItemId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
       ]);
-      expect(batch.map((r) => (r.status === RecordStatus.Recorded ? r.receipt.amount_cents : null))).toEqual([100, 150]);
+      expect(
+        batch.map((r) => (r.status === RecordStatus.Recorded && r.kind === 'charge' ? r.receipt.amount_cents : null)),
+      ).toEqual([100, 150]);
       expect(receivedJws.charge_receipt).toHaveLength(3);
 
-      const closed = await actor.closeCheckout({
+      const closed = await actor.close({
         checkoutId: 'chk_sig_1',
         orderId: 'ord_1',
         proofHash: computeProofHash('delivered-1'),
@@ -386,7 +388,7 @@ describe('thin client SigningRequired flow over Connect', () => {
       expect(receivedJws.order_confirmation).toHaveLength(1);
       expect(receivedJws.delivery_attestation).toHaveLength(1);
 
-      const updated = await actor.updateCheckoutReceipt({
+      const updated = await actor.updateReceipt({
         checkoutId: 'chk_sig_1',
         proofHash: computeProofHash('delivered-2'),
       });
@@ -420,11 +422,11 @@ describe('thin client SigningRequired flow over Connect', () => {
       fetchImpl: server.fetch,
     });
     await expect(
-      lane.as(CALLER).requirePayment({
+      lane.as(CALLER).startBillingSession({
         tool: 'buy_widget',
-        cartId: 'cart_bad',
+        sessionId: 'sess_bad',
         args: {},
-        productId: 'p_1',
+        lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
       }),
     ).rejects.toThrow(/unexpected signing_required/);
@@ -456,9 +458,9 @@ describe('thin client SigningRequired flow over Connect', () => {
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });
-    await lane.as(CALLER).requirePayment({tool: 'buy', cartId: 'c1', args: {}, productId: 'p_1', price: new FixedPrice({amount_cents: 500})});
-    await lane.as(CALLER).openCheckout({cartId: 'c2'});
-    await lane.as(CALLER).emitCharge({cartId: 'c3', lineItemId: 'p_1', amountCents: 500});
+    await lane.as(CALLER).startBillingSession({tool: 'buy', sessionId: 'c1', args: {}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})});
+    await lane.as(CALLER).startBillingSession({sessionId: 'c2'});
+    await lane.as(CALLER).emitCharge({sessionId: 'c3', lineItemId: 'p_1', amountCents: 500});
     expect(seen).toEqual({
       requirePayment: RESOURCE.href,
       openCheckout: RESOURCE.href,

@@ -1,33 +1,103 @@
 /**
- * @file `LanePayments` and `createLanePayments`: the root object and factory that builds the thin Connect client from
- * the merchant config. Contains no server engine or store logic.
+ * @file `LanePayments`, `LanePaymentsConfig`, and `createLanePayments`: the root object and factory that builds the
+ * thin Connect client from the merchant config. Contains no server engine or store logic.
  */
 
-import {HttpProducts, type LaneProducts} from '../catalog/products.js';
+import {HttpLineItems, type LaneLineItems} from '../catalog/products.js';
 import {disputeContestToProto, disputeReceiptFromProto, type SubmitDisputeEvidenceInput, type SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCaller} from '../checkout/identities.js';
 import {savedCardFromProto, type SavedCard} from '../checkout/payment-methods.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
+import type {LaneKeyPair} from '../lib/crypto.js';
+import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
-import {hookSigner, keySigner, managedSigner} from '../signer/signers.js';
+import {hookSigner, keySigner, managedSigner, type SignerConfig} from '../signer/signers.js';
+import type {RequestHeaders} from '../transport/auth.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
 import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../transport/providers.js';
+import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import {answered, bindActor, ToolContracts, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
 import {capabilityOf, registerTools, type Ap2Capability} from './discovery.js';
-import {merchantConfigFrom, type LanePaymentsConfig, type MerchantConfig, type ResolveCart} from './merchant.js';
+import {merchantConfigFrom, type MerchantConfig, type MerchantConfigInput} from './merchant.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
+import type {ResolveBillingSession} from './session-cart.js';
 import {tool, type ToolDefinition, type ToolHandler} from './tool.js';
 import {webhooksThrough, type LaneWebhooks} from './webhooks.js';
 
 /**
- * The members of a `LanePayments` that act for the merchant and take no caller: the merchant, the catalog, the
- * identities, the cards on file, the disputes and the webhook entry point.
+ * The config of `createLanePayments`. It names the merchant, the processor, an optional bearer `apiKey` and custom
+ * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
+ * checkout.
+ */
+export type LanePaymentsConfig<Ctx = unknown> = {
+  /**
+   * Optional bearer API key sent as `authorization: Bearer <apiKey>` on every outbound processor RPC.
+   */
+  apiKey?: string;
+  /**
+   * Optional custom HTTP headers (a static object or per-request sync/async function) sent on every outbound processor
+   * RPC — for example `{'x-lane-client-id': process.env.LANE_CLIENT_ID}` to isolate multiple servers sharing one Lane
+   * key, `{'x-api-key': ...}`, or dynamic auth headers. Entries with `undefined` values are omitted.
+   */
+  headers?: RequestHeaders;
+  /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
+  provider?: Provider;
+  /**
+   * The wallets whose approval tool a `payment_required` handoff may name: wallet entries of `defineProvider`, each
+   * with its own tool. `startBillingSession` refuses a handoff that names another tool. Default: `[LANE_WALLET]`.
+   */
+  wallets?: readonly Provider[];
+  /**
+   * The merchant identity and resources (`MerchantConfig.create({resource, resources?, ...})`). Declare the resource
+   * here or in `resource`; the SDK never derives it from a request header.
+   */
+  merchant?: MerchantConfig | MerchantConfigInput;
+  /** The Lane merchant id (`mch_...`), merged into `merchant`. With Lane's signer, it names the key set Lane publishes for the merchant. */
+  merchantId?: string;
+  /**
+   * The public URL where the merchant serves `exportPublicJwks(signingKeys)`, merged into `merchant`. Only with
+   * `signingKeys`; with any other signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on
+   * the origin of the resource.
+   */
+  signingJwksUri?: URL;
+  /** The canonical public MCP resource URL, merged into `merchant`. Required unless `merchant` names one. */
+  resource?: URL;
+  /**
+   * The merchant's signing key pairs; the SDK signs with them in the merchant process. Index 0 signs; every pair stays
+   * published, so a rotation needs no downtime. Do not combine with `signer`.
+   */
+  signingKeys?: LaneKeyPair | readonly LaneKeyPair[];
+  /**
+   * The merchant's signing hook, for a key that the SDK never holds. The SDK builds each JWS and calls only
+   * `signer.sign`. Do not combine with `signingKeys`. With neither, Lane signs.
+   */
+  signer?: SignerConfig;
+  /** Answers the authenticated caller of a tool call from the merchant's request context. */
+  resolveCaller?: ResolveCaller<Ctx>;
+  /** Optional default billing session resolver (`sessionId`, `Checkout`, `BillingSession`, or `BillingSessionRef`) for `lane.tool` and `lane.paidTool`. */
+  resolveBillingSession?: ResolveBillingSession<Ctx>;
+  /** A `fetch` to use in place of the global one for every request to the processor. */
+  fetchImpl?: typeof fetch;
+  /**
+   * The payment rails the handoff offers, sent on each `startBillingSession` that names none. Default: `['wallet',
+   * 'hosted_card']`; `['wallet']` drops the hosted card form.
+   */
+  paymentMethods?: readonly PaymentMethodRail[];
+  /** Whether the hosted checkout offers to save the card, sent on each `startBillingSession` that names none. Default: `optional`. */
+  savePaymentMethod?: SavePaymentMethodMode;
+  /** The signing secrets of the merchant's webhook endpoints and their handlers, for `lane.webhooks`. */
+  webhooks?: WebhooksConfig;
+};
+
+/**
+ * The members of a `LanePayments` that act for the merchant and take no caller: the merchant, the line item catalog,
+ * the identities, the cards on file, the disputes and the webhook entry point.
  */
 export type LaneMembers = {
   readonly merchant: MerchantConfig;
-  readonly products: LaneProducts;
+  readonly lineItems: LaneLineItems;
   readonly identities: LaneIdentities;
   readonly paymentMethods: {
     list(customerId: string): Promise<readonly SavedCard[]>;
@@ -44,8 +114,18 @@ let open: <Ctx>(
   members: LaneMembers,
   client: LaneClient,
   resolveCaller: ResolveCaller<Ctx> | undefined,
-  resolveCart: ResolveCart<Ctx> | undefined,
+  resolveBillingSession: ResolveBillingSession<Ctx> | undefined,
 ) => LanePayments<Ctx>;
+
+const registerToolContract = (
+  client: LaneClient,
+  definition: {name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: Record<string, unknown>},
+): void => {
+  const {name, description, inputSchema, annotations} = definition;
+  registerTools(client, [
+    {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
+  ]);
+};
 
 const WithMembers = class {} as new () => LaneMembers;
 
@@ -57,7 +137,7 @@ const WithMembers = class {} as new () => LaneMembers;
 export class LanePayments<Ctx = unknown> extends WithMembers {
   #client!: LaneClient;
   #resolveCaller?: ResolveCaller<Ctx>;
-  #resolveCart?: ResolveCart<Ctx>;
+  #resolveBillingSession?: ResolveBillingSession<Ctx>;
 
   private constructor() {
     super();
@@ -68,12 +148,12 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
       members: LaneMembers,
       client: LaneClient,
       resolveCaller: ResolveCaller<C> | undefined,
-      resolveCart: ResolveCart<C> | undefined,
+      resolveBillingSession: ResolveBillingSession<C> | undefined,
     ) => {
       const lane = Object.assign(new LanePayments<C>(), members);
       lane.#client = client;
       lane.#resolveCaller = resolveCaller;
-      lane.#resolveCart = resolveCart;
+      lane.#resolveBillingSession = resolveBillingSession;
       return lane;
     };
   }
@@ -118,36 +198,28 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
   }
 
   /**
-   * Wraps the handler of a paid tool, and answers the handler `(args, extra) => Promise<McpToolResult>` to pass to any
-   * MCP server library. It registers the contract hash of the tool as `registerTools` does. Each call resolves the
-   * caller with `fromContext(extra)` and checks the approval before `handler` runs: without one it answers the
-   * handoff, for a refusal the refusal, and `handler` does not run. `handler` receives the authorized checkout and a
-   * `charge` that answers only a recorded charge and throws `PaymentNotAdmitted` otherwise, which the wrapper answers.
-   * Without `definition.cart` one call is one purchase: the wrapper bills fixed lines after `handler`, closes the
-   * checkout with the output as its receipt, cancels it when `handler` throws, and a later call with the same arguments
-   * is a new purchase that needs a new approval. With `definition.cart`, many calls bill one session cart, and the
-   * wrapper never closes it.
+   * Wraps a fixed-price paid tool, and answers the handler `(args, extra) => Promise<McpToolResult>` to pass to any
+   * MCP server library. Registers the contract hash of the tool, authorizes the fixed price before running `handler`,
+   * normalizes plain string/JSON returns to `McpToolResult`, bills the fixed line, and closes with delivery proof (or
+   * cancels on error). For variable pricing, recurring subscriptions, budget-only envelopes, or multi-tool billing
+   * sessions, use `lane.tool` with `ctx.startBillingSession`.
    */
   paidTool<Args>(definition: PaidToolDefinition<Args, Ctx>, handler: PaidToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
-    const {name, description, inputSchema, annotations} = definition;
-    registerTools(this.#client, [
-      {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
-    ]);
-    return paidTool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveCart);
+    registerToolContract(this.#client, definition);
+    return paidTool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveBillingSession);
   }
 
   /**
-   * Wraps a non-payment MCP tool and registers its contract hash. Unlike `paidTool`, it never calls `openCheckout` or
-   * freezes a cart: the handler can stage products onto a shared `SessionCart` via `ctx.emitProduct`, inspect cart
-   * status via `ctx.cartStatus`, emit billing events against an already-authorized checkout via `ctx.charge` /
-   * `ctx.emitCharges`, update pricing, or close/cancel a checkout.
+   * Wraps a flexible MCP tool and registers its contract hash. The handler runs immediately with a unified
+   * `BillingSession` handle and can stage line items (`ctx.emitLineItem`), inspect status (`ctx.sessionStatus`),
+   * start or resume buyer authorization on demand (`ctx.startBillingSession`), run metered steps (`ctx.chargeStep`),
+   * emit charges or recurring subscriptions (`ctx.emitCharge` / `ctx.emitCharges` / `ctx.billFixedLines`), adjust
+   * variable pricing (`ctx.updatePricing`), or settle (`ctx.close`, `ctx.cancel`, `ctx.reverse`, `ctx.updateReceipt`,
+   * `ctx.cancelSubscription`). Plain string and JSON returns are wrapped into `McpToolResult`.
    */
   tool<Args>(definition: ToolDefinition<Args, Ctx>, handler: ToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
-    const {name, description, inputSchema, annotations} = definition;
-    registerTools(this.#client, [
-      {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
-    ]);
-    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveCart);
+    registerToolContract(this.#client, definition);
+    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveBillingSession);
   }
 
   /**
@@ -169,9 +241,9 @@ export function lanePayments<Ctx>(
   members: LaneMembers,
   client: LaneClient,
   resolveCaller?: ResolveCaller<Ctx>,
-  resolveCart?: ResolveCart<Ctx>,
+  resolveBillingSession?: ResolveBillingSession<Ctx>,
 ): LanePayments<Ctx> {
-  return open(members, client, resolveCaller, resolveCart);
+  return open(members, client, resolveCaller, resolveBillingSession);
 }
 
 /** `lane.paymentMethods`: the cards on file by customer id, one service call each. */
@@ -241,8 +313,22 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
-  const {apiKey, headers, merchant, merchantId, signingJwksUri, resource, signingKeys, signer, resolveCaller, resolveCart, fetchImpl, paymentMethods, savePaymentMethod, webhooks} =
-    config;
+  const {
+    apiKey,
+    headers,
+    merchant,
+    merchantId,
+    signingJwksUri,
+    resource,
+    signingKeys,
+    signer,
+    resolveCaller,
+    resolveBillingSession,
+    fetchImpl,
+    paymentMethods,
+    savePaymentMethod,
+    webhooks,
+  } = config;
   const provider = config.provider ?? LANE_PROCESSOR;
   const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource});
   const transport = channelFor(provider, {apiKey, headers, fetchImpl});
@@ -263,7 +349,7 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
   return lanePayments(
     {
       merchant: merchantConfig,
-      products: new HttpProducts(transport),
+      lineItems: new HttpLineItems(transport),
       identities: new HttpIdentities(transport),
       paymentMethods: paymentMethodsThrough(rpc),
       disputes: disputesThrough(rpc),
@@ -281,6 +367,6 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       ...(mode === 'self_managed' ? {clientSigning: true} : {}),
     },
     resolveCaller,
-    resolveCart,
+    resolveBillingSession,
   );
 }
