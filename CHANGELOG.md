@@ -2,19 +2,9 @@
 
 All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
-## [0.3.0] - 2026-12-15
-
-### Added
-
-- non-blocking async settlement, settlement webhooks, and checkout reversals
-- Lane Pay domain separation, apiKey/headers + clientResource, and JSON-driven conformance
-
-### Changed
-
-- Sync MCP Payments from monorepo
-- Sync MCP Payments from 40abd8164a54
-
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-15
 
 ### Breaking
 
