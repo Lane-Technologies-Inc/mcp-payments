@@ -13,21 +13,21 @@ import {
   RefusalCode as ProtoRefusalCode,
 } from '@getonlane/mcp-payments-proto/common/v1';
 import {
-  AttributionStatus as ProtoAttributionStatus,
   BuyerCheckoutStatus as ProtoBuyerCheckoutStatus,
   BuyerIdentitiesSort as ProtoBuyerIdentitiesSort,
-  CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   CheckoutState as ProtoCheckoutState,
   CloseStatus as ProtoCloseStatus,
-  CreateSessionRequestSchema,
+  LineItemSyncMode as ProtoLineItemSyncMode,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {
+  AttributionStatus as ProtoAttributionStatus,
+  CheckoutSessionStatus as ProtoCheckoutSessionStatus,
+  CreateCheckoutRequestSchema,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
-  LineItemSyncMode as ProtoLineItemSyncMode,
   PaymentMethodRail as ProtoPaymentMethodRail,
   ReversalStatus as ProtoReversalStatus,
-  SavePaymentMethodMode as ProtoSavePaymentMethodMode,
   SubscriptionStatus as ProtoSubscriptionStatus,
-  VaultedCardChargeMode as ProtoVaultedCardChargeMode,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {
   CancellationSource as ProtoCancellationSource,
@@ -136,30 +136,35 @@ function protoEnum<P extends number, const S extends string>(
 
 /** Codec for proto `RefusalCode` and external MCP/HTTP refusal code strings. */
 export const refusalCodeCodec = protoEnum('RefusalCode', [
-  [ProtoRefusalCode.AP2_CALLER_UNAUTHENTICATED, 'ap2_caller_unauthenticated'],
-  [ProtoRefusalCode.AP2_OWNER_MISMATCH, 'ap2_owner_mismatch'],
-  [ProtoRefusalCode.AP2_MANDATE_MISSING, 'ap2_mandate_missing'],
-  [ProtoRefusalCode.AP2_PAYMENT_RECEIPT_MISSING, 'ap2_payment_receipt_missing'],
-  [ProtoRefusalCode.AP2_PAYMENT_RECEIPT_INVALID, 'ap2_payment_receipt_invalid'],
-  [ProtoRefusalCode.AP2_PROCESSOR_NOT_ACCEPTED, 'ap2_processor_not_accepted'],
-  [ProtoRefusalCode.AP2_LINE_ITEM_UNAVAILABLE, 'ap2_line_item_unavailable'],
-  [ProtoRefusalCode.AP2_CART_EMPTY, 'ap2_cart_empty'],
-  [ProtoRefusalCode.AP2_CART_FROZEN, 'ap2_cart_frozen'],
-  [ProtoRefusalCode.AP2_CART_LINES_CONFLICT, 'ap2_cart_lines_conflict'],
-  [ProtoRefusalCode.AP2_EVENT_ADMISSION_FAILED, 'ap2_event_admission_failed'],
-  [ProtoRefusalCode.AP2_CART_HASH_MISMATCH, 'ap2_cart_hash_mismatch'],
-  [ProtoRefusalCode.AP2_TOOL_REVISION_CHANGED, 'ap2_tool_revision_changed'],
-  [ProtoRefusalCode.AP2_ARGS_HASH_MISMATCH, 'ap2_args_hash_mismatch'],
-  [ProtoRefusalCode.AP2_MANDATE_REPLAYED, 'ap2_mandate_replayed'],
-  [ProtoRefusalCode.AP2_MANDATE_EXPIRED, 'ap2_mandate_expired'],
-  [ProtoRefusalCode.AP2_ENVIRONMENT_MISMATCH, 'ap2_environment_mismatch'],
-  [ProtoRefusalCode.AP2_BUYER_FIELDS_MISSING, 'ap2_buyer_fields_missing'],
-  [ProtoRefusalCode.AP2_BUYER_IDENTITY_MISMATCH, 'ap2_buyer_identity_mismatch'],
-  [ProtoRefusalCode.AP2_CHECKOUT_CLOSED, 'ap2_checkout_closed'],
-  [ProtoRefusalCode.AP2_CHARGE_INVALID, 'ap2_charge_invalid'],
+  [ProtoRefusalCode.CALLER_UNAUTHENTICATED, 'caller_unauthenticated'],
+  [ProtoRefusalCode.OWNER_MISMATCH, 'owner_mismatch'],
+  [ProtoRefusalCode.CHECKOUT_NOT_APPROVED, 'checkout_not_approved'],
+  [ProtoRefusalCode.PAYMENT_RECEIPT_MISSING, 'payment_receipt_missing'],
+  [ProtoRefusalCode.PAYMENT_RECEIPT_INVALID, 'payment_receipt_invalid'],
+  [ProtoRefusalCode.PROCESSOR_NOT_ACCEPTED, 'processor_not_accepted'],
+  [ProtoRefusalCode.LINE_ITEM_UNAVAILABLE, 'line_item_unavailable'],
+  [ProtoRefusalCode.QUOTE_EMPTY, 'quote_empty'],
+  [ProtoRefusalCode.QUOTE_FROZEN, 'quote_frozen'],
+  [ProtoRefusalCode.QUOTE_LINE_ITEMS_CONFLICT, 'quote_line_items_conflict'],
+  [ProtoRefusalCode.QUOTE_CHANGED, 'quote_changed'],
+  [ProtoRefusalCode.TOOL_CONTRACT_CHANGED, 'tool_contract_changed'],
+  [ProtoRefusalCode.TOOL_ARGUMENTS_CHANGED, 'tool_arguments_changed'],
+  [ProtoRefusalCode.APPROVAL_REPLAYED, 'approval_replayed'],
+  [ProtoRefusalCode.APPROVAL_EXPIRED, 'approval_expired'],
+  [ProtoRefusalCode.ENVIRONMENT_MISMATCH, 'environment_mismatch'],
+  [ProtoRefusalCode.BUYER_FIELDS_MISSING, 'buyer_fields_missing'],
+  [ProtoRefusalCode.BUYER_IDENTITY_MISMATCH, 'buyer_identity_mismatch'],
+  [ProtoRefusalCode.CHECKOUT_CLOSED, 'checkout_closed'],
+  [ProtoRefusalCode.CHARGE_INVALID, 'charge_invalid'],
   [ProtoRefusalCode.STORE_CONFLICT, 'store_conflict'],
   [ProtoRefusalCode.INVALID_REQUEST, 'invalid_request'],
   [ProtoRefusalCode.NOT_FOUND, 'not_found'],
+  [ProtoRefusalCode.QUOTE_NOT_FROZEN, 'quote_not_frozen'],
+  [ProtoRefusalCode.WALLET_NOT_ACCEPTED, 'wallet_not_accepted'],
+  [ProtoRefusalCode.INSTRUMENT_DECLINED, 'instrument_declined'],
+  [ProtoRefusalCode.REJECTION_RECEIPT_MISSING, 'rejection_receipt_missing'],
+  [ProtoRefusalCode.DISPUTE_OPEN, 'dispute_open'],
+  [ProtoRefusalCode.TOP_UP_DECLINED, 'top_up_declined'],
 ] as const);
 
 /** Codec for proto `BuyerField` and AP2 JWS buyer field strings. */
@@ -225,19 +230,6 @@ export const subscriptionStatusCodec = protoEnum('SubscriptionStatus', [
 export const paymentMethodRailCodec = protoEnum('PaymentMethodRail', [
   [ProtoPaymentMethodRail.WALLET, 'wallet'],
   [ProtoPaymentMethodRail.HOSTED_CARD, 'hosted_card'],
-] as const);
-
-/** Codec for proto `SavePaymentMethodMode`. */
-export const savePaymentMethodCodec = protoEnum('SavePaymentMethodMode', [
-  [ProtoSavePaymentMethodMode.OPTIONAL, 'optional'],
-  [ProtoSavePaymentMethodMode.REQUIRED, 'required'],
-  [ProtoSavePaymentMethodMode.NEVER, 'never'],
-] as const);
-
-/** Codec for proto `VaultedCardChargeMode`. */
-export const vaultedCardChargeModeCodec = protoEnum('VaultedCardChargeMode', [
-  [ProtoVaultedCardChargeMode.CONFIRM, 'confirm'],
-  [ProtoVaultedCardChargeMode.AUTO_CHARGE, 'auto_charge'],
 ] as const);
 
 /** Codec for proto `CloseStatus`. */
@@ -310,11 +302,11 @@ type CodecValue<C> = C extends ProtoEnumCodec<number, infer S> ? S : never;
 
 /** One refusal code that a `Refusal` carries: every proto `RefusalCode` but `UNSPECIFIED`. */
 export type RefusalCodeValue = CodecValue<typeof refusalCodeCodec>;
-/** One AP2 refusal code: the `errorCode` of every refused answer of a client operation. */
-export type Ap2ErrorCode = Exclude<RefusalCodeValue, RequestErrorCode>;
+/** One refusal code: the `errorCode` of every refused answer of a client operation. */
+export type RefusalCode = Exclude<RefusalCodeValue, RequestErrorCode>;
 /** Standardized AP2 Gate refusal codes, returned as `error` in the JSON text of a refused tool result. */
-export const AP2_ERROR_CODES: readonly Ap2ErrorCode[] = Object.freeze(
-  refusalCodeCodec.values.filter((c): c is Ap2ErrorCode => !(REQUEST_ERROR_CODES as readonly string[]).includes(c)),
+export const REFUSAL_CODES: readonly RefusalCode[] = Object.freeze(
+  refusalCodeCodec.values.filter((c): c is RefusalCode => !(REQUEST_ERROR_CODES as readonly string[]).includes(c)),
 );
 /** One buyer field that a CartMandate may request and an OpenPaymentMandate may disclose. */
 export type BuyerField = CodecValue<typeof buyerFieldCodec>;
@@ -328,21 +320,10 @@ export type RecurrenceFrequency = 'ON_DEMAND' | PeriodFrequency;
 export type LineItemSyncMode = CodecValue<typeof lineItemSyncModeCodec>;
 /** One rail that a checkout handoff can offer: `wallet` or `hosted_card`. */
 export type PaymentMethodRail = CodecValue<typeof paymentMethodRailCodec>;
-/** What the hosted card form offers to do with the card. */
-export type SavePaymentMethodMode = CodecValue<typeof savePaymentMethodCodec>;
-/** How `requirePayment` uses a saved card: `confirm` or `auto_charge`. */
-export type VaultedCardChargeMode = CodecValue<typeof vaultedCardChargeModeCodec>;
 /** How a close ended: `closed` without a proof hash, and `delivered` with one. */
 export type CloseStatus = CodecValue<typeof closeStatusCodec>;
 /** Outcome status of a checkout reversal or refund. */
-export const ReversalStatus = Object.freeze({
-  Refunded: 'refunded',
-  Voided: 'voided',
-  Reversed: 'reversed',
-  PendingReversal: 'pending_reversal',
-} as const);
-/** One `ReversalStatus` value. */
-export type ReversalStatus = CodecValue<typeof reversalStatusCodec>;
+export type ReversalStatus = 'refunded' | 'voided' | 'reversed' | 'pending_reversal';
 /** One sort order of `LaneIdentities.list`. */
 export type BuyerIdentitiesSort = CodecValue<typeof buyerIdentitiesSortCodec>;
 /** One content type of a supporting file of a dispute contest. */
@@ -431,14 +412,14 @@ export type WireUnsignedMandate = {
   readonly canonicalClaimsJson: Uint8Array;
 };
 
-/** Round-trips a `CreateSessionRequest` through binary protobuf encoding to verify schema wiring. */
-export function roundTripCreateSessionRequest(
+/** Round-trips a `CreateCheckoutRequest` through binary protobuf encoding to verify schema wiring. */
+export function roundTripCreateCheckoutRequest(
   checkoutId: string,
   cartMandateJws: string,
 ): {checkoutId: string; cartMandateJws: string} {
   const decoded = fromBinary(
-    CreateSessionRequestSchema,
-    toBinary(CreateSessionRequestSchema, create(CreateSessionRequestSchema, {checkoutId, cartMandateJws})),
+    CreateCheckoutRequestSchema,
+    toBinary(CreateCheckoutRequestSchema, create(CreateCheckoutRequestSchema, {checkoutId, cartMandateJws})),
   );
   return {checkoutId: decoded.checkoutId, cartMandateJws: decoded.cartMandateJws};
 }

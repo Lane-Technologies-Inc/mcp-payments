@@ -2,7 +2,7 @@
   "name": "@getonlane/mcp-payments",
   "version": "0.2.0",
   "type": "module",
-  "description": "Zero-adapter AP2 payment-delivery, Managed KMS (apiKey) + optional self-managed signing, declarative Line Items and Billing Sessions library for any MCP server.",
+  "description": "AP2 payments for any MCP server: paid tools, quotes, declarative line items, and Lane-managed or self-managed mandate signing.",
   "license": "MIT",
   "author": "Lane Technologies Inc",
   "repository": {
@@ -19,10 +19,7 @@
     "ap2",
     "payments",
     "agentic-commerce",
-    "sd-jwt",
-    "escrow",
-    "mandates",
-    "catalog"
+    "mandates"
   ],
   "sideEffects": false,
   "engines": {
@@ -38,11 +35,22 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./conformance": {
+    "./ap2": {
+      "types": "./dist/ap2.d.ts",
+      "default": "./dist/ap2.js"
+    },
+    "./signing": {
+      "types": "./dist/signing.d.ts",
+      "default": "./dist/signing.js"
+    },
+    "./providers": {
+      "types": "./dist/providers.d.ts",
+      "default": "./dist/providers.js"
+    },
+    "./providers/conformance": {
       "types": "./dist/conformance.d.ts",
       "default": "./dist/conformance.js"
     },
-    "./conformance/fixtures.json": "./dist/conformance/fixtures.json",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -77,14 +85,6 @@
     "vitest": "^4.0.18",
     "zod": "^4.4.3"
   },
-  "peerDependencies": {
-    "typescript": ">=5.4"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
-  },
   "publishConfig": {
     "access": "public"
   },
@@ -95,6 +95,7 @@
     "README.md",
     "AGENTS.md",
     "CHANGELOG.md",
+    "PROVIDERS.md",
     "LICENSE"
   ]
 }

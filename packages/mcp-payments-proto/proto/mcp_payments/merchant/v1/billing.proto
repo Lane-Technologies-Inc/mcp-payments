@@ -1,0 +1,299 @@
+syntax = "proto3";
+
+package mcp_payments.merchant.v1;
+
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/merchant/v1/checkout.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+
+// Bill one charge on an authorized checkout.
+message EmitChargeRequest {
+  reserved 10 to 17, 20 to 22;
+  reserved "quote_id", "tool", "args_hash", "contract_hash", "resource", "line_items", "required_buyer_fields", "reopen_closed_quote", "budget_cents", "expected_total_cents", "description";
+  string checkout_id = 1;
+  // The idempotency key of the charge. A repeat with the same key records the
+  // charge once. Without it, the processor mints one, and every call is a new charge.
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  // A line item of the signed cart. Required when the checkout declares line
+  // items; optional on a budget-only checkout with no line items.
+  optional string line_item_id = 4;
+  // The amount to bill, in integer cents. Required on a variable line item or
+  // budget-only checkout; a fixed line item bills its own amount, and a
+  // metered line item bills the rate times `usage`. On a metered line item an
+  // amount that is not the rate result is refused with `charge_invalid`.
+  optional int64 amount_cents = 5;
+  optional string reason = 6;
+  // The idempotency key of the charge that must be recorded on this checkout
+  // before this one. Until it is, the processor refuses this charge with
+  // `store_conflict`: send that charge first, then repeat this call. A charge
+  // that follows its own key is refused with `invalid_request`.
+  optional string follows = 7;
+  // True when the client signs charge receipts locally via `SigningRequired`.
+  optional bool client_signing = 8;
+  // Client-signed charge receipt returned after a `SigningRequired` response.
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 9;
+  // The billed usage of this charge. Required on a metered line item, whose
+  // `rate.unit` it must name; refused on any other line item.
+  mcp_payments.common.v1.ChargeUsage usage = 18;
+  // Negative discount adjustment in integer cents (<= -1) applied from a
+  // discount line item targeting this line item. Computed automatically for
+  // fixed line items and for metered line items.
+  optional int64 discount_cents = 19;
+  // The evidence of the charge, `sha256:<64 lowercase hex>`, which the
+  // signed `ChargeReceipt` carries.
+  optional string proof_hash = 23;
+  // The tool whose call this charge bills. On a cart that binds tools to its
+  // lines, the processor refuses a charge whose line is not bound to it with
+  // `charge_invalid`.
+  optional string tool_name = 24;
+}
+
+message ChargeRecorded {
+  // True when an earlier call with the same idempotency key recorded this
+  // charge.
+  bool duplicate = 1;
+  // The merchant-signed receipt of the charge. A repeat answers the receipt of
+  // the first call.
+  ChargeReceipt charge_receipt = 2;
+  Checkout checkout = 3;
+  // The admission state after this charge. Absent when the processor does
+  // not report it.
+  mcp_payments.processor.v1.AuthorizationSummary authorization = 4;
+}
+
+// Buyer reauthorization is required (either because a charge exceeded the live
+// budget/expiry, or because a pricing update raised the expected total or
+// budget ceiling beyond the live mandate or requested fresh buyer approval).
+message ReauthorizationRequired {
+  string checkout_id = 1;
+  // The key of this call. Retry with it after the buyer approves, and the
+  // operation records once.
+  string idempotency_key = 2;
+  reserved 3;
+  reserved "approval_url";
+  Checkout checkout = 4;
+  // The admission state of the window before reauthorization: nothing changed.
+  // Absent when the processor does not report it.
+  mcp_payments.processor.v1.AuthorizationSummary authorization = 5;
+  // Identifier of the pending reauthorization on the processor, when present.
+  optional string reauthorization_id = 6;
+  // Requested total budget ceiling in integer cents, when known.
+  optional int64 requested_budget_cents = 7;
+  // Updated expected total in integer cents that triggered reauthorization,
+  // when known.
+  optional int64 expected_total_cents = 8;
+  // Plain-language reason for the reauthorization request, when present.
+  optional string reason = 9;
+  reserved 10;
+  reserved "supported_payment_methods";
+  // The wallet URL of the checkout. The agent passes it to the wallet that
+  // approves the top-up.
+  string checkout_url = 11;
+  // The wallets that can approve the top-up.
+  repeated WalletMethod wallets = 12;
+}
+
+message EmitChargeResponse {
+  oneof outcome {
+    ChargeRecorded recorded = 1;
+    ReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+    mcp_payments.common.v1.SigningRequired signing_required = 4;
+  }
+  reserved 5;
+  reserved "payment_required";
+}
+
+// Submit or adjust variable line item prices (or a budget-only checkout's
+// expected total or budget ceiling) on an authorized checkout without emitting
+// a billing event. The processor refreshes its internal authorization silently
+// when covered by the live payment mandate, or returns
+// `reauthorization_required` when buyer approval is needed.
+message UpdateCheckoutPricingRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  // Optional idempotency key for deduplicating pricing updates.
+  optional string idempotency_key = 3;
+  // Variable line item price or usage estimate adjustments. Each entry must
+  // name a `VariablePrice` line item of the signed cart mandate.
+  repeated mcp_payments.processor.v1.VariablePriceAdjustment line_item_prices = 4;
+  // Updated expected total in integer cents (`>= 0`) for a budget-only
+  // checkout with no line items. Refused when the checkout declares line items.
+  optional int64 expected_total_cents = 5;
+  // Optional new total budget ceiling in integer cents (`>= 1`). When omitted,
+  // keeps the current mandate budget unless the updated expected total exceeds
+  // it.
+  optional int64 budget_cents = 6;
+  // Plain-language reason displayed by the wallet when buyer reauthorization is
+  // required (e.g. "Raise auction bid on Lot #42").
+  optional string reason = 7;
+  // When true, require explicit buyer re-approval through the wallet or hosted
+  // card handshake even if the live mandate already covers the updated pricing.
+  optional bool force_approval = 8;
+  // Optional approval rails to offer if buyer approval is required.
+  repeated mcp_payments.processor.v1.PaymentMethodRail payment_methods = 9;
+}
+
+// The checkout pricing update succeeded under the live or replacement payment
+// mandate.
+message CheckoutPricingUpdated {
+  string checkout_id = 1;
+  string payment_mandate_id = 2;
+  optional string payment_id = 3;
+  // The updated expected total of the checkout in integer cents.
+  int64 expected_total_cents = 4;
+  // True when a replacement buyer payment mandate completed for this update;
+  // false when the existing live payment mandate covered it.
+  bool reauthorized = 5;
+  Checkout checkout = 6;
+  mcp_payments.processor.v1.AuthorizationSummary authorization = 7;
+}
+
+message UpdateCheckoutPricingResponse {
+  oneof outcome {
+    CheckoutPricingUpdated updated = 1;
+    ReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+// One charge of an `EmitCharges` batch: the fields of one `EmitCharge`.
+message ChargeItem {
+  string checkout_id = 1;
+  // The idempotency key of the charge. Required: the processor refuses an item without
+  // it with `invalid_request`, because a batch retry must not bill twice.
+  string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  // Target line item id; optional on budget-only checkouts with no line items.
+  optional string line_item_id = 4;
+  optional int64 amount_cents = 5;
+  optional string reason = 6;
+  // The idempotency key of the charge that comes before this one.
+  optional string follows = 7;
+  optional bool client_signing = 8;
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 9;
+  // The merchant quote id, in place of `checkout_id`. A batch opens no
+  // checkout: an item whose quote is not frozen is refused with
+  // `quote_not_frozen`, one whose checkout is not authorized with
+  // `checkout_not_approved`, and one whose checkout is closed with
+  // `checkout_closed`.
+  optional string quote_id = 10;
+  // The billed usage of this charge. Required on a metered line item.
+  mcp_payments.common.v1.ChargeUsage usage = 11;
+  // Negative discount adjustment in integer cents (<= -1) applied from a
+  // discount line item targeting this line item.
+  optional int64 discount_cents = 12;
+  // The evidence of the charge, `sha256:<64 lowercase hex>`.
+  optional string proof_hash = 13;
+  // The tool whose call this charge bills; see `EmitChargeRequest.tool_name`.
+  optional string tool_name = 14;
+}
+
+message EmitChargesRequest {
+  // The charges, in the order that the processor records them.
+  repeated ChargeItem charges = 1;
+}
+
+message ChargeResult {
+  oneof outcome {
+    ChargeRecorded recorded = 1;
+    ReauthorizationRequired reauthorization_required = 2;
+    // the processor refused this item. The other items do not change.
+    mcp_payments.common.v1.Refusal refusal = 3;
+    mcp_payments.common.v1.SigningRequired signing_required = 4;
+  }
+}
+
+message ChargeResults {
+  // One result per item, in request order.
+  repeated ChargeResult results = 1;
+}
+
+message EmitChargesResponse {
+  oneof outcome {
+    ChargeResults results = 1;
+    // the processor refused the whole batch, for example a batch that fails the
+    // contract, and recorded no item.
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message EmitSubscriptionRequest {
+  string checkout_id = 1;
+  optional string idempotency_key = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+  // A recurring line item of the signed cart.
+  string line_item_id = 4;
+}
+
+// The processor started the subscription and billed its first period.
+message SubscriptionRecorded {
+  // True when an earlier call with the same idempotency key started this
+  // subscription.
+  bool duplicate = 1;
+  mcp_payments.processor.v1.SessionSubscription subscription = 2;
+  // The admission state after the first period, which bills under the same
+  // window as a charge. Absent when the processor does not report it.
+  mcp_payments.processor.v1.AuthorizationSummary authorization = 3;
+}
+
+message EmitSubscriptionResponse {
+  oneof outcome {
+    SubscriptionRecorded recorded = 1;
+    // The first period is over the approved budget.
+    ReauthorizationRequired reauthorization_required = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message CancelSubscriptionRequest {
+  string checkout_id = 1;
+  string line_item_id = 2;
+  mcp_payments.common.v1.Actor actor = 3;
+}
+
+message SubscriptionCancelled {
+  string checkout_id = 1;
+  string line_item_id = 2;
+}
+
+message CancelSubscriptionResponse {
+  oneof outcome {
+    SubscriptionCancelled cancelled = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Replace the evidence of one recorded charge, for example with the reference
+// of an outcome that the merchant learns after the call. The processor signs a
+// new receipt with the same `id`, the new `proof_hash`, and the old proof hash
+// appended to `prior_proof_hashes`. On a closed checkout whose close attested
+// the charge proof list, it also signs a delivery attestation of the new list.
+message UpdateChargeReceiptRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  // The `id` of the charge receipt.
+  string charge_receipt_id = 3;
+  // The new evidence: `sha256:<64 lowercase hex>`. A repeat with the current
+  // proof hash changes nothing.
+  string proof_hash = 4;
+  optional bool client_signing = 5;
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 6;
+}
+
+message ChargeReceiptUpdated {
+  // The receipt that now holds the evidence of the charge.
+  ChargeReceipt charge_receipt = 1;
+  // The delivery attestation of the new charge proof list, when the checkout
+  // closed with one.
+  optional ReceiptUpdated delivery = 2;
+}
+
+message UpdateChargeReceiptResponse {
+  oneof outcome {
+    ChargeReceiptUpdated updated = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+    mcp_payments.common.v1.SigningRequired signing_required = 3;
+  }
+}

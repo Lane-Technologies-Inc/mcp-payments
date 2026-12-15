@@ -8,13 +8,8 @@ describe('runSmokeChecks', () => {
     expect(smokeOnly.map((c) => c.name)).toEqual(SMOKE_CHECK_SPECS.map((c) => c.name));
     expect(smokeOnly.every((c) => c.domain === 'smoke')).toBe(true);
 
-    const combined = listConformanceChecks({services: ['BuyerVaultService'], smoke: true});
-    expect(combined.map((c) => c.name)).toEqual([
-      ...SMOKE_CHECK_SPECS.map((c) => c.name),
-      'rpcs.BuyerVaultService',
-      'unauthenticated',
-      'buyer_vault.round_trip',
-    ]);
+    const combined = listConformanceChecks({services: ['LineItemService'], smoke: true});
+    expect(combined.map((c) => c.name)).toEqual([...SMOKE_CHECK_SPECS.map((c) => c.name), 'unauthenticated', 'line_items.round_trip']);
   });
 
   it('passes every packaged SDK and consumer smoke check with zero network calls', async () => {

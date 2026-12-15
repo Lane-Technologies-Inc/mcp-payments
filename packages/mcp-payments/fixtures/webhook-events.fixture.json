@@ -28,7 +28,7 @@
   "mandate.approved": {
     "event": "mandate.approved",
     "checkout_id": "chk_plan_demo",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "payment_mandate_id": "pm_plan_demo",
     "payment_id": "pay_plan_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -41,14 +41,14 @@
   "mandate.declined": {
     "event": "mandate.declined",
     "checkout_id": "chk_plan_demo",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "declined_at": "2026-12-08T12:00:00.000Z"
   },
   "mandate.expired": {
     "event": "mandate.expired",
     "checkout_id": "chk_plan_demo",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "payment_mandate_id": "pm_plan_demo",
     "expired_at": "2027-01-08T12:00:00.000Z"
@@ -56,7 +56,7 @@
   "mandate.cancelled": {
     "event": "mandate.cancelled",
     "checkout_id": "chk_plan_demo",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "payment_mandate_id": "pm_plan_demo",
     "payment_id": "pay_plan_demo",
@@ -67,13 +67,24 @@
   "mandate.reauthorized": {
     "event": "mandate.reauthorized",
     "checkout_id": "chk_plan_demo",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "payment_mandate_id": "pm_plan_demo_2",
     "supersedes_payment_mandate_id": "pm_plan_demo",
     "maximum_total_cents": 9600,
     "currency": "USD",
     "reauthorized_at": "2027-01-08T12:05:00.000Z"
+  },
+  "mandate.revoked": {
+    "event": "mandate.revoked",
+    "checkout_id": "chk_plan_demo",
+    "quote_id": "cart_plan_demo",
+    "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "payment_mandate_id": "pm_plan_demo_2",
+    "recorded_cents": 4200,
+    "currency": "USD",
+    "reason": "buyer ended the budget",
+    "revoked_at": "2027-01-09T12:00:00.000Z"
   },
   "subscription.paused": {
     "event": "subscription.paused",
@@ -105,7 +116,7 @@
     "event": "settlement.succeeded",
     "checkout_id": "chk_plan_demo",
     "order_id": "ord_42",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "payment_mandate_id": "pm_plan_demo",
     "payment_id": "TR_settled_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
@@ -120,7 +131,7 @@
     "event": "settlement.failed",
     "checkout_id": "chk_plan_demo",
     "order_id": "ord_42",
-    "cart_id": "cart_plan_demo",
+    "quote_id": "cart_plan_demo",
     "payment_mandate_id": "pm_plan_demo",
     "payment_id": "AU_hold_demo",
     "cart_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",

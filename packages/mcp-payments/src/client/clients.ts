@@ -1,23 +1,25 @@
 /**
- * @file Actor-bound checkout clients (`CheckoutClient`, `CallerClient`, `MerchantClient`) and mandate read helpers
- * (`listMandates`, `mandateGraph`).
+ * @file Actor-bound checkout clients (`CheckoutClient`, `CallerClient`, `MerchantClient`) and the mandate read helper
+ * `listMandates`.
  */
 
 import type {Checkout} from '../checkout/checkout.js';
-import type {StartBillingSessionOptions} from '../checkout/handoff.js';
 import type {PersistedMandateRecord} from '../mandates/mandate.js';
-import {graphOf, recordOf, type MandateGraph} from '../mandates/receipts.js';
-import {ActorClient, actingOf, answered, callerOf, deriveActor, type LaneClient} from './base.js';
-import {emitCharge, emitCharges, type EmitChargeOptions, type EmitChargeResult, type EmitChargesItem} from './charges.js';
-import {updatePricing, type UpdatePricingOptions, type UpdatePricingResult} from './pricing.js';
-import {startBillingSession} from './require-payment.js';
+import {recordOf, type MandateGraph} from '../mandates/receipts.js';
+import {ActorClient, actingOf, answered, deriveActor, mandateGraph, type LaneClient} from './base.js';
 import {
-  BillingSession,
-  PaidCheckout,
-  getCheckout,
-  type BillingSessionRef,
-  type StartBillingSessionResult,
-} from './session-cart.js';
+  emitCharge,
+  emitCharges,
+  updateChargeReceipt,
+  type BillingRecordedResult,
+  type EmitChargeOptions,
+  type EmitChargeResult,
+  type EmitChargesItem,
+  type UpdateChargeReceiptInput,
+  type UpdateChargeReceiptResult,
+} from './charges.js';
+import {updatePricing, type PricingUpdatedResult, type UpdatePricingOptions} from './pricing.js';
+import {Quote, getCheckout, recorded, updated, type QuoteTarget} from './quote.js';
 import {
   cancelCheckout,
   closeCheckout,
@@ -40,34 +42,20 @@ export async function listMandates(client: LaneClient, checkoutId: string): Prom
   return answered(res.outcome).value.mandates.map((m, i) => recordOf(m, `mandates[${i}]`));
 }
 
-/** Answers the mandates reachable from the checkout, their links, and the charge receipts of the checkout in Lane's order. */
-export async function mandateGraph(client: LaneClient, checkoutId: string): Promise<MandateGraph> {
-  return graphOf(answered((await client.rpc.checkout.getCheckoutMandateGraph({checkoutId})).outcome).value);
-}
-
 /**
  * The operations on an existing checkout whose request names its actor: a caller, who must own the checkout, or the
- * merchant, who skips the owner check. Each operation is one service call, and `checkout(target)` returns a reusable
- * `BillingSession` handle bound to the same actor and checkout.
+ * merchant, who skips the owner check. Each operation is one service call.
  */
 export abstract class CheckoutClient extends ActorClient {
   /**
-   * Answers a `BillingSession` handle bound to this client's actor and targeting `target` (a checkout id string or a
-   * `Checkout` snapshot). Its `checkoutId` and `sessionId` can be swapped in place via `setCheckoutId` and
-   * `setSessionId`.
-   */
-  checkout(target: string | Checkout): BillingSession {
-    return deriveActor(this, new BillingSession(typeof target === 'string' ? {checkoutId: target} : target));
-  }
-
-  /**
    * Bills one line (fixed, variable, budget-only, or recurring subscription) of an authorized checkout with one
-   * stateless call. Lane automatically routes recurring line items to `EmitSubscription`. Await each charge before
-   * closing: Lane refuses a charge after the close with `ap2_checkout_closed`. Over the approved budget it answers
-   * `reauthorization_required` with the approval URL and key to retry with.
+   * stateless call and answers the recorded charge or subscription. Lane automatically routes recurring line items to
+   * `EmitSubscription`. Await each charge before closing: Lane refuses a charge after the close with
+   * `checkout_closed`. A refusal, a `payment_required` handoff and a `reauthorization_required` challenge (with the
+   * approval URL and key to retry with) throw `PaymentNotAdmitted`.
    */
-  async emitCharge(options: EmitChargeOptions): Promise<EmitChargeResult> {
-    return emitCharge(await actingOf(this), options);
+  async emitCharge(options: EmitChargeOptions): Promise<BillingRecordedResult> {
+    return recorded(await emitCharge(await actingOf(this), options));
   }
 
   /**
@@ -81,11 +69,11 @@ export abstract class CheckoutClient extends ActorClient {
   }
 
   /**
-   * Submits or adjusts variable line item prices (or a budget-only checkout's predicted total or budget ceiling) on an
-   * authorized checkout without emitting a billing event.
+   * Submits or adjusts variable line item prices (or a budget-only checkout's expected total or budget ceiling) on an
+   * authorized checkout without emitting a billing event. A reauthorization or a refusal throws `PaymentNotAdmitted`.
    */
-  async updatePricing(options: UpdatePricingOptions): Promise<UpdatePricingResult> {
-    return updatePricing(await actingOf(this), options);
+  async updatePricing(options: UpdatePricingOptions): Promise<PricingUpdatedResult> {
+    return updated(await updatePricing(await actingOf(this), options));
   }
 
   /**
@@ -114,6 +102,14 @@ export abstract class CheckoutClient extends ActorClient {
     return updateReceipt(await actingOf(this), input);
   }
 
+  /**
+   * Replaces the proof hash of one recorded charge, for evidence that the merchant learns after the call, and keeps
+   * the old one in `prior_proof_hashes` of the new receipt.
+   */
+  async updateChargeReceipt(input: UpdateChargeReceiptInput): Promise<UpdateChargeReceiptResult> {
+    return updateChargeReceipt(await actingOf(this), input);
+  }
+
   /** Stops the subscription of one recurring line item on an authorized or closed checkout. */
   async cancelSubscription(options: CancelSubscriptionOptions): Promise<CancelSubscriptionResult> {
     return cancelSubscription(await actingOf(this), options);
@@ -126,26 +122,14 @@ export abstract class CheckoutClient extends ActorClient {
 }
 
 /**
- * Runs every operation that a caller may run, for one caller: starting a billing session, managing a `BillingSession`,
- * and the operations of `CheckoutClient`. With no authenticated caller, each operation answers
- * `ap2_caller_unauthenticated`.
+ * Runs every operation that a caller may run, for one caller: the `Quote` handle of a quote (which freezes it with
+ * `freeze` and checks it out with `checkout`) and the operations of `CheckoutClient`. With no authenticated caller, each operation answers
+ * `caller_unauthenticated`.
  */
 export class CallerClient extends CheckoutClient {
-  /**
-   * Starts or resumes a paid billing session for this caller. When `tool` and `args` are supplied (or customer/card
-   * options are set), binds the tool contract and argument hash; when `tool` or `args` is omitted, opens or reads the
-   * checkout of `sessionId` so multiple tools can bill one billing session. The answer is a handoff for the agent, a
-   * `PaidCheckout` (`BillingSession`), or a refusal. Tool arguments never leave the merchant.
-   */
-  async startBillingSession<Args = unknown>(
-    options: StartBillingSessionOptions<Args>,
-  ): Promise<StartBillingSessionResult> {
-    return startBillingSession(await callerOf(this), options, (fields) => deriveActor(this, new PaidCheckout(fields)));
-  }
-
-  /** Answers a unified `BillingSession` handle of this caller for a `sessionId`, `Checkout`, or `BillingSessionRef`. */
-  billingSession(target: string | Checkout | BillingSessionRef): BillingSession {
-    return deriveActor(this, new BillingSession(target));
+  /** Answers the `Quote` handle of this caller for a `quoteId`, a `Checkout`, or a `QuoteRef`; it names that quote for its life. */
+  quote(target: QuoteTarget): Quote {
+    return deriveActor(this, new Quote(target));
   }
 }
 

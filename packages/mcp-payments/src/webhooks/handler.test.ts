@@ -1,10 +1,5 @@
-import {
-  AttributionStatus,
-  CheckoutService,
-  DisputeEvidenceStatus,
-  DisputeService,
-  ReversalStatus,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CheckoutService, DisputeService} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {AttributionStatus, DisputeEvidenceStatus, ReversalStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
 import {
   WEBHOOK_EVENT_TYPES,

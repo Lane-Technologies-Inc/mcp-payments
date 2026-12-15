@@ -1,8 +1,10 @@
 import {createHash, createHmac} from 'node:crypto';
 import {afterEach, describe, expect, it} from 'vitest';
-import {CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CheckoutService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {API_VERSION} from '../definitions.js';
-import {createLanePayments, defineProvider, generateLaneKeyPair, LANE_PROCESSOR, type Provider, type RequestHeaders} from '../index.js';
+import {createLanePayments} from '../index.js';
+import {defineProvider, LANE_PROCESSOR, type Provider, type RequestHeaders} from '../providers.js';
+import {generateLaneKeyPair} from '../signing.js';
 import {runConformance} from '../conformance.js';
 import {encodeBasicAuth, resolveEnvCredentials} from './auth.js';
 import {channelFor, processorClients} from './connect.js';
@@ -303,7 +305,7 @@ describe('clientId + clientSecret, env resolution, and custom headers (channelFo
       });
       expect(report.filter((c) => c.status === 'failed'), s.label).toEqual([]);
       expect(report.find((c) => c.name === 'unauthenticated')?.status, s.label).toBe(s.expectedUnauthStatus);
-      expect(report.find((c) => c.name === 'processor.wallet_approval_and_charge')?.status, s.label).toBe('passed');
+      expect(report.find((c) => c.name === 'processor.session_round_trip')?.status, s.label).toBe('passed');
     }
   });
 });

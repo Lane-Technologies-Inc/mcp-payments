@@ -3,12 +3,12 @@
  * compares the prepared claims with the call that the merchant made.
  */
 
-import {BillingSessionSnapshot} from '../line-items/cart.js';
+import {QuoteSnapshot} from '../line-items/quote.js';
 import type {LineItemPrice} from '../line-items/prices.js';
 import {CURRENCY} from '../definitions.js';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions} from '../lib/json.js';
 import {buyerFieldCodec, type BuyerField} from '../lib/proto.js';
-import {CartMandate, verifyCartMandateIntegrity} from './cart-mandate.js';
+import {CartMandate, verifyCartMandateIntegrity, type CartMandateLineTool} from './cart-mandate.js';
 import {normalizeReceiptMetadata, type ReceiptMetadata} from './mandate.js';
 import {
   CHARGE_USAGE,
@@ -58,9 +58,11 @@ export function chargeReceiptMismatch(
     discountCents?: number;
     reason?: string;
     follows?: string;
+    proofHash?: string;
   },
 ): string | undefined {
   return mismatch(prepared, (c: ChargeReceiptClaims) => new ChargeReceipt(c), call.issuers, {
+    proof_hash: call.proofHash || undefined,
     checkout_id: call.checkoutId,
     line_item_id: call.lineItemId || undefined,
     idempotency_key: call.idempotencyKey,
@@ -86,6 +88,33 @@ export function orderConfirmationMismatch(
 }
 
 /**
+ * Answers the first field of a prepared charge receipt that does not equal the `UpdateChargeReceipt` call, or
+ * `undefined`: the receipt id, the checkout, the new proof hash, and the proof hash it replaces at the end of
+ * `prior_proof_hashes`.
+ */
+export function replacedChargeReceiptMismatch(
+  prepared: PreparedMandate,
+  call: {issuers: readonly string[]; checkoutId: string; chargeReceiptId: string; proofHash: string; replaced?: string},
+): string | undefined {
+  return mismatch(prepared, (c: ChargeReceiptClaims) => new ChargeReceipt(c), call.issuers, {
+    jti: call.chargeReceiptId,
+    checkout_id: call.checkoutId,
+    proof_hash: call.proofHash,
+  }, (built) => (call.replaced !== undefined && built.prior_proof_hashes?.at(-1) !== call.replaced ? 'prior_proof_hashes' : undefined));
+}
+
+/** Answers the first field of a prepared delivery attestation of a charge proof list that differs from `proofHash`, or `undefined`. */
+export function chargeListAttestationMismatch(
+  prepared: PreparedMandate,
+  call: {issuers: readonly string[]; checkoutId: string; proofHash: string},
+): string | undefined {
+  return mismatch(prepared, (c: ConstructorParameters<typeof DeliveryAttestationMandate>[0]) => new DeliveryAttestationMandate(c), call.issuers, {
+    checkout_id: call.checkoutId,
+    proof_hash: call.proofHash,
+  });
+}
+
+/**
  * Answers the first field of a prepared delivery attestation that does not equal the `CloseCheckout` or
  * `UpdateCheckoutReceipt` call, or `undefined`. `orderId` is checked only when the call names one.
  */
@@ -102,7 +131,7 @@ export function deliveryAttestationMismatch(
 }
 
 /**
- * One line item that the `RequirePayment` call names: its line item id when the call names one, its quantity and its
+ * One line item that the `FreezeQuote` call names: its line item id when the call names one, its quantity and its
  * price. A line that names a stored price by `priceId` has no `price`, and no prepared cart with it passes the check.
  */
 export type PreparedCartLine = {lineItemId?: string; quantity: number; price?: LineItemPrice};
@@ -115,9 +144,9 @@ export const UNSIGNABLE_PRICE_ID =
   'client signing cannot check the amount of a line that names a priceId, because the SDK cannot read the stored price. Give the line an inline price, or use the managed signer of Lane.';
 
 /**
- * Answers the first field of a prepared cart mandate that does not equal the `RequirePayment` call, or `undefined`:
+ * Answers the first field of a prepared cart mandate that does not equal the `FreezeQuote` call, or `undefined`:
  * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, the requested
- * buyer fields, the extensions, the predicted and maximum budgets, a valid `cart_hash` over the claims, and the line
+ * buyer fields, the extensions, the expected and maximum budgets, a valid `cart_hash` over the claims, and the line
  * items when the call names them. A prepared line that holds a stored price never passes: the SDK cannot read the
  * stored price, so it signs no amount that Lane alone set. Throws `RangeError` for a line price that its class refuses.
  */
@@ -129,13 +158,14 @@ export function cartMandateMismatch(
     toolName: string;
     argsHash: string;
     contractHash?: string;
+    lineTools?: readonly CartMandateLineTool[];
     lines?: readonly PreparedCartLine[];
     budgetCents?: number;
-    predictedBudgetCents?: number;
+    expectedTotalCents?: number;
     description?: string;
     acceptedProcessors?: readonly string[];
     requiredBuyerFields?: readonly BuyerField[];
-    cartExtensions?: JsonExtensions;
+    quoteExtensions?: JsonExtensions;
     expiresInSeconds?: number;
   },
 ): string | undefined {
@@ -175,29 +205,30 @@ export function cartMandateMismatch(
         const gotBuyerFields = new Set(cart.requested_buyer_fields ?? []);
         if (call.requiredBuyerFields.some((f) => !gotBuyerFields.has(f))) return 'requested_buyer_fields';
       }
-      if ('cartExtensions' in call) {
-        const expectedExtensions = normalizeJsonExtensions(call.cartExtensions, 'cartExtensions');
+      if ('quoteExtensions' in call) {
+        const expectedExtensions = normalizeJsonExtensions(call.quoteExtensions, 'quoteExtensions');
         if (stableJson(cart.extensions) !== stableJson(expectedExtensions)) return 'extensions';
       }
       if (cart.mandate_links !== undefined) return 'mandate_links';
       if (cart.tool_call.tool_name !== call.toolName) return 'tool_call.tool_name';
       if (cart.tool_call.args_hash !== call.argsHash) return 'tool_call.args_hash';
       if (call.contractHash !== undefined && cart.tool_call.contract_hash !== call.contractHash) return 'tool_call.contract_hash';
-      const linePredicted = new BillingSessionSnapshot(cart.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+      if (stableJson(cart.line_tools ?? []) !== stableJson(call.lineTools ?? [])) return 'line_tools';
+      const lineExpected = new QuoteSnapshot(cart.line_items.map((lineItem) => ({lineItem}))).expectedTotalCents;
       if (call.budgetCents !== undefined) {
         if (cart.maximum_total_cents !== call.budgetCents) return 'maximum_total_cents';
-      } else if (cart.line_items.length > 0 && cart.maximum_total_cents !== linePredicted) {
+      } else if (cart.line_items.length > 0 && cart.maximum_total_cents !== lineExpected) {
         return 'maximum_total_cents';
       }
-      if (call.predictedBudgetCents !== undefined && cart.predicted_budget_cents !== call.predictedBudgetCents) {
-        return 'predicted_budget_cents';
+      if (call.expectedTotalCents !== undefined && cart.expected_total_cents !== call.expectedTotalCents) {
+        return 'expected_total_cents';
       }
       if (call.description !== undefined) {
         const expectedDesc = call.description.trim() || undefined;
         if (cart.description !== expectedDesc) return 'description';
       }
       const integrity = verifyCartMandateIntegrity(cart);
-      if (!integrity.ok) return integrity.code === 'ap2_cart_hash_mismatch' ? 'cart_hash' : 'claims';
+      if (!integrity.ok) return integrity.code === 'quote_changed' ? 'cart_hash' : 'claims';
       const stored = cart.line_items.findIndex((p) => p.extensions?.[STORED_PRICE_EXTENSION] !== undefined);
       if (stored >= 0) return `line_items[${stored}].extensions.${STORED_PRICE_EXTENSION}`;
       if (!call.lines) return undefined;

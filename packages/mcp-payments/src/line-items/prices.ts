@@ -26,14 +26,25 @@ const period = (v: unknown): v is PeriodFrequency => (recurrenceFrequencyCodec.v
 
 const DECIMAL_RE = /^(?:0|[1-9]\d*)(?:\.(\d{1,9}))?$/;
 
-/** Structured unit rate for a linearly metered `VariablePrice` line item (e.g. 20 cents per 1 `gpu_minute`, or 2 cents per 1000 `token`). */
+/** The signed rate of a metered line item (e.g. 20 cents per 1 `gpu_minute`, 2 cents per 1000 `token`, or 5 cents per 1 `call`). */
 export type VariableUnitRate = {
-  /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `request`), 1 to 64 non-blank characters. */
+  /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `call`), 1 to 64 non-blank characters. */
   readonly unit: string;
   /** Price in positive integer cents per `per_units` units (`>= 1`). */
   readonly unit_price_cents: number;
   /** Number of units that `unit_price_cents` covers; defaults to 1 when absent (`>= 1`). */
   readonly per_units?: number;
+  /**
+   * The estimate of the units the line will bill (positive decimal string, e.g. `"10"` or `"2.5"`). Without
+   * `expected_cents`, the line counts `round(estimated_units * unit_price_cents / per_units)` toward the expected total.
+   */
+  readonly estimated_units?: string;
+};
+
+/** The cap of a variable line item: each charge bills an open amount of at most `max_cents_per_charge` before discounts. */
+export type OpenAmount = {
+  /** The most one charge bills, in positive integer cents. */
+  readonly max_cents_per_charge: number;
 };
 
 /** Exact parsed positive decimal quantity (`digits / 10^scale`) and its canonical decimal string. */
@@ -112,33 +123,44 @@ export function computeRatedChargeBounds(quantity: string, rate: VariableUnitRat
   return {floorCents: Number(floor), ceilCents: Number(ceil), defaultCents: Number(def)};
 }
 
-function normalizeUnitRate(rate: VariableUnitRate | undefined): VariableUnitRate | undefined {
-  if (rate === undefined) return undefined;
+function normalizeUnitRate(rate: VariableUnitRate): VariableUnitRate {
   if (typeof rate !== 'object' || rate === null) {
     throw new RangeError('variable rate must be an object with unit and positive integer unit_price_cents');
   }
-  const {unit, unit_price_cents, per_units} = rate;
+  const {unit, unit_price_cents, per_units, estimated_units} = rate;
   if (!unitText(unit) || !cents(unit_price_cents, 1) || (per_units !== undefined && !cents(per_units, 1))) {
     throw new RangeError(
       `variable rate needs unit of 1 to ${MAX_BILLING_UNIT_LENGTH} non-blank characters, positive integer unit_price_cents, and optional positive integer per_units`,
     );
   }
-  return Object.freeze({unit, unit_price_cents, ...(per_units !== undefined ? {per_units} : {})});
+  const base = {unit, unit_price_cents, ...(per_units !== undefined ? {per_units} : {})};
+  if (estimated_units === undefined) return Object.freeze(base);
+  const parsed = parsePositiveDecimal(estimated_units);
+  if (!parsed) throw new RangeError('variable rate estimated_units must be a positive decimal string (up to 9 fractional digits)');
+  computeRatedChargeBounds(parsed.canonical, base);
+  return Object.freeze({...base, estimated_units: parsed.canonical});
 }
 
-function unitRateFromProto(rate: ProtoUnitRate | undefined, field: string): VariableUnitRate | undefined {
-  if (!rate) return undefined;
+function normalizeOpenAmount(open: OpenAmount): OpenAmount {
+  if (typeof open !== 'object' || open === null || !cents(open.max_cents_per_charge, 1)) {
+    throw new RangeError('variable open needs max_cents_per_charge in positive integer cents');
+  }
+  return Object.freeze({max_cents_per_charge: open.max_cents_per_charge});
+}
+
+function unitRateFromProto(rate: ProtoUnitRate, field: string): VariableUnitRate {
   return {
     unit: rate.unit,
     unit_price_cents: centsFromProto(rate.unitPriceCents, `${field}.unit_price_cents`),
     ...(rate.perUnits !== undefined ? {per_units: centsFromProto(rate.perUnits, `${field}.per_units`)} : {}),
+    ...(rate.estimatedUnits !== undefined ? {estimated_units: rate.estimatedUnits} : {}),
   };
 }
 
 /**
  * The base class of the four line item prices. Its constructor sets `type` and then the wire fields as own properties,
  * in the order given, and freezes the instance. A subclass checks its fields in its own constructor and throws
- * `RangeError` before it calls this one, and declares the bodies of `quotedCents` and `dueNowCents`.
+ * `RangeError` before it calls this one, and declares the bodies of `expectedCents` and `dueNowCents`.
  */
 export abstract class BasePrice<T extends string> {
   readonly #constructed = true;
@@ -151,8 +173,8 @@ export abstract class BasePrice<T extends string> {
     Object.freeze(this);
   }
 
-  /** What the line item counts toward the predicted cart budget, in integer cents. */
-  abstract get quotedCents(): number;
+  /** What the line item counts toward the expected total, in integer cents. */
+  abstract get expectedCents(): number;
 
   /** What the line item is due now, in integer cents. */
   abstract get dueNowCents(): number;
@@ -165,25 +187,26 @@ export abstract class BasePrice<T extends string> {
    * unsafe cents and for an unknown frequency, and `RangeError` for a price that its class refuses.
    */
   static fromProto(price: ProtoLineItemPrice | undefined, field = 'price'): LineItemPrice {
-    const quote = (q: bigint | undefined) => (q === undefined ? {} : {quote_cents: centsFromProto(q, `${field}.quote_cents`)});
+    const expected = (q: bigint | undefined) => (q === undefined ? {} : {expected_cents: centsFromProto(q, `${field}.expected_cents`)});
     switch (price?.type.case) {
       case 'fixed':
         return new FixedPrice({amount_cents: centsFromProto(price.type.value.amountCents, `${field}.amount_cents`)});
       case 'variable': {
-        const rate = unitRateFromProto(price.type.value.rate, `${field}.rate`);
-        return new VariablePrice({
-          billing_terms: price.type.value.billingTerms,
-          ...quote(price.type.value.quoteCents),
-          ...(rate ? {rate} : {}),
-          ...(price.type.value.estimatedUnits !== undefined ? {estimated_units: price.type.value.estimatedUnits} : {}),
-        });
+        const v = price.type.value;
+        const kind =
+          v.kind.case === 'rate'
+            ? {rate: unitRateFromProto(v.kind.value, `${field}.rate`)}
+            : v.kind.case === 'open'
+              ? {open: {max_cents_per_charge: centsFromProto(v.kind.value.maxCentsPerCharge, `${field}.open.max_cents_per_charge`)}}
+              : {};
+        return new VariablePrice({billing_terms: v.billingTerms, ...expected(v.expectedCents), ...kind} as VariablePriceFields);
       }
       case 'recurring': {
         const r = price.type.value;
         return new RecurringPrice({
           amount_cents: centsFromProto(r.amountCents, `${field}.amount_cents`),
           frequency: recurrenceFrequencyCodec.fromProto(r.frequency, `${field}.frequency`),
-          ...quote(r.quoteCents),
+          ...expected(r.expectedCents),
         });
       }
       case 'discount':
@@ -194,7 +217,7 @@ export abstract class BasePrice<T extends string> {
   }
 }
 
-const quoteToProto = (q: number | undefined) => (q === undefined ? {} : {quoteCents: BigInt(q)});
+const quoteToProto = (q: number | undefined) => (q === undefined ? {} : {expectedCents: BigInt(q)});
 
 /** The price of a line item with one known amount. The constructor throws `RangeError` for an amount that is not integer cents of zero or more. */
 export class FixedPrice extends BasePrice<'fixed'> {
@@ -207,8 +230,8 @@ export class FixedPrice extends BasePrice<'fixed'> {
     super('fixed', {amount_cents});
   }
 
-  /** What the line item counts toward the predicted cart budget: `amount_cents`. */
-  get quotedCents(): number {
+  /** What the line item counts toward the expected total: `amount_cents`. */
+  get expectedCents(): number {
     return this.amount_cents;
   }
 
@@ -223,62 +246,54 @@ export class FixedPrice extends BasePrice<'fixed'> {
   }
 }
 
+/** The fields of a `VariablePrice`: billing terms, an optional estimate, and exactly one of `rate` (metered) and `open` (variable). */
+export type VariablePriceFields = {billing_terms: string; expected_cents?: number} & (
+  | {rate: VariableUnitRate; open?: never}
+  | {open: OpenAmount; rate?: never}
+);
+
 /**
- * The price of a line item whose amount the merchant learns only when it bills, for example usage or a dynamic fee.
- * The constructor throws `RangeError` for billing terms that are not 1 to 280 characters with one non-space character,
- * a `quote_cents` that is not integer cents of zero or more, a `rate` whose `unit`, `unit_price_cents`, or `per_units`
- * is invalid, or an `estimated_units` that is not a positive decimal string or is supplied without `rate`.
+ * The price of a line item whose amount the merchant learns only when it bills. A metered line (`rate`) bills a signed
+ * rate times the units of each charge; a variable line (`open`) bills an open amount of at most
+ * `open.max_cents_per_charge` per charge. The constructor throws `RangeError` for billing terms that are not 1 to 280
+ * characters with one non-space character, an `expected_cents` that is not integer cents of zero or more, neither or
+ * both of `rate` and `open`, a `rate` whose `unit`, `unit_price_cents`, `per_units` or `estimated_units` is invalid, and
+ * an `open` cap that is not positive integer cents.
  */
 export class VariablePrice extends BasePrice<'variable'> {
   /** Plain text the wallet shows the buyer, for example "$0.20 per GPU minute, billed as used"; 1 to 280 characters. */
   declare readonly billing_terms: string;
-  /** The estimate of the merchant of what the line item will bill; it counts toward the predicted budget and caps no charge. */
-  declare readonly quote_cents?: number;
-  /** Optional structured unit rate (`unit`, `unit_price_cents`, optional `per_units`) checked at charge admission. */
+  /** The estimate of the merchant of what the line item will bill; it counts toward the expected total and caps no charge. */
+  declare readonly expected_cents?: number;
+  /** The signed rate of a metered line item. */
   declare readonly rate?: VariableUnitRate;
-  /**
-   * Optional estimated unit quantity (positive decimal string, e.g. `"10"` or `"2.5"`) paired with `rate`.
-   * When `quote_cents` is absent, contributes `round(estimated_units * unit_price_cents / per_units)` to predicted budget.
-   */
-  declare readonly estimated_units?: string;
+  /** The cap per charge of a variable line item. */
+  declare readonly open?: OpenAmount;
 
-  constructor(fields: {billing_terms: string; quote_cents?: number; rate?: VariableUnitRate; estimated_units?: string}) {
-    const {billing_terms, quote_cents, rate, estimated_units} = fields ?? {};
-    if (!terms(billing_terms) || !optionalCents(quote_cents)) {
+  constructor(fields: VariablePriceFields) {
+    const {billing_terms, expected_cents, rate, open} = (fields ?? {}) as Partial<VariablePriceFields> & {rate?: VariableUnitRate; open?: OpenAmount};
+    if (!terms(billing_terms) || !optionalCents(expected_cents)) {
       throw new RangeError(
-        `variable needs billing_terms of 1 to ${MAX_BILLING_TERMS_LENGTH} characters and a quote_cents of zero or more integer cents`,
+        `variable needs billing_terms of 1 to ${MAX_BILLING_TERMS_LENGTH} characters and a expected_cents of zero or more integer cents`,
       );
     }
-    const normalizedRate = normalizeUnitRate(rate);
-    let canonicalEstimatedUnits: string | undefined;
-    if (estimated_units !== undefined) {
-      if (!normalizedRate) {
-        throw new RangeError('variable estimated_units requires rate to be set');
-      }
-      const parsed = parsePositiveDecimal(estimated_units);
-      if (!parsed) {
-        throw new RangeError('variable estimated_units must be a positive decimal string (up to 9 fractional digits)');
-      }
-      computeRatedChargeBounds(parsed.canonical, normalizedRate);
-      canonicalEstimatedUnits = parsed.canonical;
+    if ((rate === undefined) === (open === undefined)) {
+      throw new RangeError('variable needs exactly one of rate (metered) and open (a cap per charge)');
     }
     super('variable', {
       billing_terms,
-      ...(quote_cents === undefined ? {} : {quote_cents}),
-      ...(normalizedRate === undefined ? {} : {rate: normalizedRate}),
-      ...(canonicalEstimatedUnits === undefined ? {} : {estimated_units: canonicalEstimatedUnits}),
+      ...(expected_cents === undefined ? {} : {expected_cents}),
+      ...(rate !== undefined ? {rate: normalizeUnitRate(rate)} : {open: normalizeOpenAmount(open!)}),
     });
   }
 
   /**
-   * What the line item counts toward the predicted cart budget: `quote_cents`, or the rated estimate from
-   * `rate * estimated_units` when both are set, else 0.
+   * What the line item counts toward the expected total: `expected_cents`, or the rated estimate from
+   * `rate * rate.estimated_units` when both are set, else 0.
    */
-  get quotedCents(): number {
-    if (this.quote_cents !== undefined) return this.quote_cents;
-    if (this.rate !== undefined && this.estimated_units !== undefined) {
-      return computeRatedChargeBounds(this.estimated_units, this.rate).defaultCents;
-    }
+  get expectedCents(): number {
+    if (this.expected_cents !== undefined) return this.expected_cents;
+    if (this.rate?.estimated_units !== undefined) return computeRatedChargeBounds(this.rate.estimated_units, this.rate).defaultCents;
     return 0;
   }
 
@@ -287,32 +302,32 @@ export class VariablePrice extends BasePrice<'variable'> {
     return 0;
   }
 
-  /** @internal Converts the price to its proto `LineItemPrice`: the `variable` member. */
+  /** @internal Converts the price to its proto `LineItemPrice`: the `variable` member with its `rate` or `open` kind. */
   toProto(): MessageInitShape<typeof LineItemPriceSchema> {
-    const rate = this.rate
+    const kind = this.rate
       ? {
-          unit: this.rate.unit,
-          unitPriceCents: BigInt(this.rate.unit_price_cents),
-          ...(this.rate.per_units !== undefined ? {perUnits: BigInt(this.rate.per_units)} : {}),
+          case: 'rate' as const,
+          value: {
+            unit: this.rate.unit,
+            unitPriceCents: BigInt(this.rate.unit_price_cents),
+            ...(this.rate.per_units !== undefined ? {perUnits: BigInt(this.rate.per_units)} : {}),
+            ...(this.rate.estimated_units !== undefined ? {estimatedUnits: this.rate.estimated_units} : {}),
+          },
         }
-      : undefined;
-    return {
-      type: {
-        case: 'variable',
-        value: {
-          billingTerms: this.billing_terms,
-          ...quoteToProto(this.quote_cents),
-          ...(rate ? {rate} : {}),
-          ...(this.estimated_units !== undefined ? {estimatedUnits: this.estimated_units} : {}),
-        },
-      },
-    };
+      : {case: 'open' as const, value: {maxCentsPerCharge: BigInt(this.open!.max_cents_per_charge)}};
+    return {type: {case: 'variable', value: {billingTerms: this.billing_terms, ...quoteToProto(this.expected_cents), kind}}};
   }
 }
 
+/** A metered `VariablePrice`: a signed rate times the units of each charge. `price.metered` builds it. */
+export type MeteredPrice = VariablePrice & {readonly rate: VariableUnitRate; readonly open?: undefined};
+
+/** A variable `VariablePrice` with an open amount up to a cap per charge. `price.variable` builds it. */
+export type OpenPrice = VariablePrice & {readonly open: OpenAmount; readonly rate?: undefined};
+
 /**
  * The price of a line item that the processor bills each period through a subscription. The constructor throws
- * `RangeError` for an amount that is not a positive integer, the frequency `ON_DEMAND`, or a `quote_cents` that is not
+ * `RangeError` for an amount that is not a positive integer, the frequency `ON_DEMAND`, or a `expected_cents` that is not
  * integer cents of zero or more.
  */
 export class RecurringPrice extends BasePrice<'recurring'> {
@@ -321,24 +336,24 @@ export class RecurringPrice extends BasePrice<'recurring'> {
   /** How often the line item bills one period. */
   declare readonly frequency: PeriodFrequency;
   /**
-   * The estimate of the merchant of what the line item will bill over its expected term; it counts toward the predicted
-   * budget, and absent counts as one period. It limits no period.
+   * The estimate of the merchant of what the line item will bill over its expected term; it counts toward the expected
+   * total, and absent counts as one period. It limits no period.
    */
-  declare readonly quote_cents?: number;
+  declare readonly expected_cents?: number;
 
-  constructor(fields: {amount_cents: number; frequency: PeriodFrequency; quote_cents?: number}) {
-    const {amount_cents, frequency, quote_cents} = fields ?? {};
-    if (!cents(amount_cents, 1) || !period(frequency) || !optionalCents(quote_cents)) {
+  constructor(fields: {amount_cents: number; frequency: PeriodFrequency; expected_cents?: number}) {
+    const {amount_cents, frequency, expected_cents} = fields ?? {};
+    if (!cents(amount_cents, 1) || !period(frequency) || !optionalCents(expected_cents)) {
       throw new RangeError(
-        'recurring needs a positive integer amount_cents, a frequency other than ON_DEMAND, and a quote_cents of zero or more integer cents',
+        'recurring needs a positive integer amount_cents, a frequency other than ON_DEMAND, and a expected_cents of zero or more integer cents',
       );
     }
-    super('recurring', {amount_cents, frequency, ...(quote_cents === undefined ? {} : {quote_cents})});
+    super('recurring', {amount_cents, frequency, ...(expected_cents === undefined ? {} : {expected_cents})});
   }
 
-  /** What the line item counts toward the predicted cart budget: `quote_cents`, or one period, `amount_cents`, without a quote. */
-  get quotedCents(): number {
-    return this.quote_cents ?? this.amount_cents;
+  /** What the line item counts toward the expected total: `expected_cents`, or one period, `amount_cents`, without an expected amount. */
+  get expectedCents(): number {
+    return this.expected_cents ?? this.amount_cents;
   }
 
   /** What the line item is due now: the first period, `amount_cents`. */
@@ -348,7 +363,7 @@ export class RecurringPrice extends BasePrice<'recurring'> {
 
   /** @internal Converts the price to its proto `LineItemPrice`: the `recurring` member. */
   toProto(): MessageInitShape<typeof LineItemPriceSchema> {
-    const value = {amountCents: BigInt(this.amount_cents), frequency: recurrenceFrequencyCodec.toProto(this.frequency), ...quoteToProto(this.quote_cents)};
+    const value = {amountCents: BigInt(this.amount_cents), frequency: recurrenceFrequencyCodec.toProto(this.frequency), ...quoteToProto(this.expected_cents)};
     return {type: {case: 'recurring', value}};
   }
 }
@@ -367,8 +382,8 @@ export class DiscountPrice extends BasePrice<'discount'> {
     super('discount', {amount_cents});
   }
 
-  /** What the discount line item subtracts from the predicted cart budget: `amount_cents` (negative). */
-  get quotedCents(): number {
+  /** What the discount line item subtracts from the expected total: `amount_cents` (negative). */
+  get expectedCents(): number {
     return this.amount_cents;
   }
 
@@ -386,72 +401,81 @@ export class DiscountPrice extends BasePrice<'discount'> {
 /** The price of one line item; `type` names how the merchant bills it. Every amount is integer cents. */
 export type LineItemPrice = FixedPrice | VariablePrice | RecurringPrice | DiscountPrice;
 
-/** CamelCase unit rate options accepted by `price.variable`. */
-export type VariableRateOptions = {
-  /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `request`), 1 to 64 non-blank characters. */
+/** Reads a line price as a merchant passes it: integer cents become a fixed price, and a price builder result stays. */
+export const priceOf = (p: number | LineItemPrice): LineItemPrice => (typeof p === 'number' ? new FixedPrice({amount_cents: p}) : p);
+
+/** Options accepted by `price.metered`: the signed rate, and optional estimates. */
+export type MeteredPriceOptions = {
+  /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `call`), 1 to 64 non-blank characters. */
   unit: string;
   /** Price in positive integer cents per `perUnits` units (`>= 1`). */
   unitPriceCents: number;
   /** Number of units that `unitPriceCents` covers; defaults to 1 when absent (`>= 1`). */
   perUnits?: number;
+  /** The estimate of the units the line will bill (positive decimal string or positive finite number). */
+  estimatedUnits?: string | number;
+  /** Estimate of what the line item will bill in integer cents (`>= 0`); counts toward expected total and caps no charge. */
+  expectedCents?: number;
 };
 
-/** Options accepted by `price.variable`. */
+/** Options accepted by `price.variable`: the cap per charge, and an optional estimate. */
 export type VariablePriceOptions = {
-  /** Estimate of what the line item will bill in integer cents (`>= 0`); counts toward predicted budget and caps no charge. */
-  quoteCents?: number;
-  /** Optional structured unit rate (`unit`, `unitPriceCents`, optional `perUnits`) checked at charge admission. */
-  rate?: VariableRateOptions | VariableUnitRate;
-  /** Optional estimated unit quantity (positive decimal string or positive finite number) paired with `rate`. */
-  estimatedUnits?: string | number;
+  /** The most one charge bills before discounts, in positive integer cents. */
+  maxCentsPerCharge: number;
+  /** Estimate of what the line item will bill in integer cents (`>= 0`); counts toward expected total. */
+  expectedCents?: number;
 };
 
 /** Options accepted by `price.recurring`. */
 export type RecurringPriceOptions = {
   /** Estimate of what the line item will bill over its expected term in integer cents (`>= 0`); defaults to one period. */
-  quoteCents?: number;
+  expectedCents?: number;
 };
 
 /**
- * Concise camelCase builders for the four frozen line item price classes (`FixedPrice`, `VariablePrice`,
- * `RecurringPrice`, and `DiscountPrice`). Every method returns an instance of the corresponding price class.
+ * The camelCase builders of every line item price that is not plain integer cents. A fixed price is integer cents
+ * (`price: 500`) or `price.fixed(500)`. Each builder answers the price of the whole line for its `quantity`: the
+ * quantity does not multiply it.
  */
 export const price = Object.freeze({
   /** Builds a frozen `FixedPrice` for `amountCents` (non-negative integer cents). */
   fixed(amountCents: number): FixedPrice {
     return new FixedPrice({amount_cents: amountCents});
   },
-  /** Builds a frozen `VariablePrice` from `billingTerms` and optional camelCase quote, rate, and estimated units. */
-  variable(billingTerms: string, options: VariablePriceOptions = {}): VariablePrice {
-    const rate =
-      options.rate === undefined
-        ? undefined
-        : 'unitPriceCents' in options.rate
-          ? {
-              unit: options.rate.unit,
-              unit_price_cents: options.rate.unitPriceCents,
-              ...(options.rate.perUnits !== undefined ? {per_units: options.rate.perUnits} : {}),
-            }
-          : options.rate;
+  /**
+   * Builds a frozen metered price: `unitPriceCents` per `perUnits` units of `unit`. A charge reports units, and the
+   * processor computes its amount from this rate. A fee per call is a metered price with the unit `call`.
+   */
+  metered(billingTerms: string, options: MeteredPriceOptions): MeteredPrice {
+    const o = options ?? ({} as MeteredPriceOptions);
     const estimatedUnits =
-      typeof options.estimatedUnits === 'number'
-        ? Number.isFinite(options.estimatedUnits)
-          ? String(options.estimatedUnits)
-          : 'invalid'
-        : options.estimatedUnits;
+      typeof o.estimatedUnits === 'number' ? (Number.isFinite(o.estimatedUnits) ? String(o.estimatedUnits) : 'invalid') : o.estimatedUnits;
     return new VariablePrice({
       billing_terms: billingTerms,
-      ...(options.quoteCents !== undefined ? {quote_cents: options.quoteCents} : {}),
-      ...(rate !== undefined ? {rate} : {}),
-      ...(estimatedUnits !== undefined ? {estimated_units: estimatedUnits} : {}),
-    });
+      ...(o.expectedCents !== undefined ? {expected_cents: o.expectedCents} : {}),
+      rate: {
+        unit: o.unit,
+        unit_price_cents: o.unitPriceCents,
+        ...(o.perUnits !== undefined ? {per_units: o.perUnits} : {}),
+        ...(estimatedUnits !== undefined ? {estimated_units: estimatedUnits} : {}),
+      },
+    }) as MeteredPrice;
   },
-  /** Builds a frozen `RecurringPrice` for `amountCents` per `frequency` period and optional `quoteCents`. */
+  /** Builds a frozen variable price: each charge bills an open amount of at most `maxCentsPerCharge`. */
+  variable(billingTerms: string, options: VariablePriceOptions): OpenPrice {
+    const o = options ?? ({} as VariablePriceOptions);
+    return new VariablePrice({
+      billing_terms: billingTerms,
+      ...(o.expectedCents !== undefined ? {expected_cents: o.expectedCents} : {}),
+      open: {max_cents_per_charge: o.maxCentsPerCharge},
+    }) as OpenPrice;
+  },
+  /** Builds a frozen `RecurringPrice` for `amountCents` per `frequency` period and optional `expectedCents`. */
   recurring(amountCents: number, frequency: PeriodFrequency, options: RecurringPriceOptions = {}): RecurringPrice {
     return new RecurringPrice({
       amount_cents: amountCents,
       frequency,
-      ...(options.quoteCents !== undefined ? {quote_cents: options.quoteCents} : {}),
+      ...(options.expectedCents !== undefined ? {expected_cents: options.expectedCents} : {}),
     });
   },
   /**
@@ -476,7 +500,9 @@ export type LineItem = {
   title: string;
   description?: string;
   extensions?: JsonExtensions;
+  /** The quantity the buyer sees; it does not multiply `price`. */
   quantity: number;
+  /** The price of the whole line for its `quantity`, not a unit price. */
   price: LineItemPrice;
   /** Target line item `id` on the cart when this line item is a discount carrying a `DiscountPrice`. */
   applies_to_id?: string;
@@ -485,7 +511,7 @@ export type LineItem = {
 /** The JSON form of a line item price: the fields of one price class and its `type`. */
 export type LineItemPriceJson =
   | ({type: 'fixed'} & ConstructorParameters<typeof FixedPrice>[0])
-  | ({type: 'variable'} & ConstructorParameters<typeof VariablePrice>[0])
+  | ({type: 'variable'} & VariablePriceFields)
   | ({type: 'recurring'} & ConstructorParameters<typeof RecurringPrice>[0])
   | ({type: 'discount'} & ConstructorParameters<typeof DiscountPrice>[0]);
 
@@ -498,7 +524,7 @@ export function lineItemPriceFromWire(w: LineItemPriceJson | LineItemPrice): Lin
     case 'fixed':
       return new FixedPrice(w);
     case 'variable':
-      return new VariablePrice(w);
+      return new VariablePrice(w as VariablePriceFields);
     case 'recurring':
       return new RecurringPrice(w);
     case 'discount':

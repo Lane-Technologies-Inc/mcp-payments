@@ -1,5 +1,6 @@
 import type {ConformanceCheck, ConformanceDomain, ConformanceOptions, ConformanceReport} from '../dist/conformance.js';
-import type {LaneKeyPair, Provider} from '../dist/index.js';
+import type {Provider} from '../dist/providers.js';
+import type {LaneKeyPair} from '../dist/signing.js';
 
 export type ConformanceCliArgs = {
   help: boolean;
@@ -21,6 +22,7 @@ export type ConformanceCliArgs = {
   refusedHeaders: Record<string, string>;
   refusedHeadersJson?: string;
   signingKeyJwk?: string;
+  wallet?: string;
   walletKeyJwk?: string;
 };
 
@@ -34,6 +36,7 @@ export type ConformanceCliDeps = {
   fetchImpl?: typeof fetch;
   signingKeys?: LaneKeyPair | readonly LaneKeyPair[];
   walletKey?: LaneKeyPair;
+  wallet?: Provider;
 };
 
 export function parseConformanceArgs(argv: readonly string[]): ConformanceCliArgs;

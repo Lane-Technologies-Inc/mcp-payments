@@ -1,12 +1,7 @@
-import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {McpServer, createMcpHandler} from '@modelcontextprotocol/server';
 import {z} from 'zod';
-import {
-  computeProofHash,
-  createLanePayments,
-  FixedPrice,
-} from '@getonlane/mcp-payments';
+import {createLanePayments} from '@getonlane/mcp-payments';
 
 const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 4200);
@@ -48,48 +43,27 @@ const textReport = {
   description: 'Generate a paid text report ($0.25 base + $0.10 per 1,000 chars).',
   inputSchema: {
     text: z.string().min(1),
-    session_id: z.string().min(1).describe('Your billing session id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
-    customerId: z.string().optional(),
+    quote_id: z.string().min(1).describe('Your id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
   },
 };
 
-lane.registerTools([
-  {name: 'text_report', description: textReport.description, inputSchema: z.toJSONSchema(z.object(textReport.inputSchema))},
-]);
+const priceOf = (args) => 25 + (Math.max(1, Math.ceil(args.text.length / 1000)) - 1) * 10;
+
+const runTextReport = lane.paidTool(
+  {name: 'text_report', description: textReport.description, item: 'text-report', price: priceOf},
+  (args, paid) => ({
+    status: 'paid_and_delivered',
+    checkout_id: paid.checkoutId,
+    amount_cents: priceOf(args),
+    words: args.text.trim().split(/\s+/).length,
+    chars: args.text.length,
+  }),
+);
 
 function buildMcpServer() {
   const server = new McpServer({name: 'lane-example-merchant', version: '0.1.0'});
 
-  server.registerTool(
-    'text_report',
-    textReport,
-    async (args, extra) => {
-      const blocks = Math.max(1, Math.ceil(args.text.length / 1000));
-      const amountCents = 25 + (blocks - 1) * 10;
-      const payment = await lane.fromContext(extra).startBillingSession({
-        tool: 'text_report',
-        sessionId: args.session_id,
-        args,
-        lineItemId: 'text-report',
-        price: new FixedPrice({amount_cents: amountCents}),
-        ...(args.customerId ? {customerId: args.customerId} : {}),
-      });
-      if (!payment.paid) return payment.response;
-
-      const report = {
-        status: 'paid_and_delivered',
-        checkout_id: payment.checkout.checkoutId,
-        amount_cents: amountCents,
-        words: args.text.trim().split(/\s+/).length,
-        chars: args.text.length,
-      };
-      return payment.withReceipt({
-        orderId: `ord_${randomUUID().slice(0, 8)}`,
-        proofHash: computeProofHash(report),
-        content: [{type: 'text', text: JSON.stringify(report, null, 2)}],
-      });
-    },
-  );
+  server.registerTool('text_report', textReport, runTextReport);
 
   return server;
 }

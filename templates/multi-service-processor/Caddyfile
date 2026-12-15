@@ -1,21 +1,17 @@
 :8080 {
-	handle /mcp_payments.processor.v1.BuyerVaultService/* {
-		reverse_proxy 127.0.0.1:3010
-	}
-
-	handle /mcp_payments.processor.v1.WalletService/* {
+	handle /checkouts/* {
 		reverse_proxy 127.0.0.1:3011
 	}
 
-	handle /mcp_payments.processor.v1.ProcessorSessionService/* {
+	handle /mcp_payments.processor.v1.CheckoutService/* {
 		reverse_proxy 127.0.0.1:3009
 	}
 
-	handle /mcp_payments.processor.v1.ProcessorBillingService/* {
+	handle /mcp_payments.processor.v1.BillingService/* {
 		reverse_proxy 127.0.0.1:3009
 	}
 
-	handle /mcp_payments.processor.v1.ProcessorDisputeService/* {
+	handle /mcp_payments.processor.v1.DisputeService/* {
 		reverse_proxy 127.0.0.1:3009
 	}
 }

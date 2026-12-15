@@ -60,7 +60,10 @@ const WORKSPACE_TSCONFIG_EXAMPLES = {
     baseUrl: '.',
     paths: {
       '@getonlane/mcp-payments': ['./packages/mcp-payments/src/index.ts'],
-      '@getonlane/mcp-payments/conformance': ['./packages/mcp-payments/src/conformance.ts'],
+      '@getonlane/mcp-payments/ap2': ['./packages/mcp-payments/src/ap2.ts'],
+      '@getonlane/mcp-payments/signing': ['./packages/mcp-payments/src/signing.ts'],
+      '@getonlane/mcp-payments/providers': ['./packages/mcp-payments/src/providers.ts'],
+      '@getonlane/mcp-payments/providers/conformance': ['./packages/mcp-payments/src/conformance.ts'],
     },
   },
   include: ['examples/**/*.ts', 'templates/**/*.ts'],

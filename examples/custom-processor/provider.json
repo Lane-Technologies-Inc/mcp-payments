@@ -14,11 +14,9 @@
   "processor": {
     "hostedCheckoutUrl": "https://pay.acme-processor.example/approve",
     "services": [
-      "mcp_payments.processor.v1.ProcessorSessionService",
-      "mcp_payments.processor.v1.ProcessorBillingService",
-      "mcp_payments.processor.v1.BuyerVaultService",
-      "mcp_payments.processor.v1.ProcessorDisputeService",
-      "mcp_payments.processor.v1.WalletService"
+      "mcp_payments.processor.v1.CheckoutService",
+      "mcp_payments.processor.v1.BillingService",
+      "mcp_payments.processor.v1.DisputeService"
     ]
   }
 }

@@ -1,25 +1,25 @@
 /**
  * @file Packaged SDK and consumer smoke checks combined into the conformance harness (`runSmokeChecks`), verifying
  * package exports, removed subpaths, zero-network client construction, custom signing hooks, catalog/pricing/usage
- * helpers, binary protobuf round-trips, and the `./conformance` surface.
+ * helpers, binary protobuf round-trips, and the `./providers/conformance` surface.
  */
 
-import type {BillingSessionSnapshot} from '../line-items/cart.js';
+import type {QuoteSnapshot} from '../line-items/quote.js';
 import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type VariableUnitRate} from '../line-items/prices.js';
 import {DiscountLineItem, defineLineItem, type LaneLineItems} from '../line-items/line-items.js';
 import {extractBuyerId} from '../checkout/buyer-id.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {LaneIdentities} from '../checkout/identities.js';
 import {createLanePayments} from '../client/create-lane-payments.js';
-import type {BillingSession} from '../client/session-cart.js';
+import type {Quote} from '../client/quote.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import {generateLaneKeyPair} from '../lib/crypto.js';
-import {refusalCodeCodec, roundTripCreateSessionRequest} from '../lib/proto.js';
+import {refusalCodeCodec, roundTripCreateCheckoutRequest} from '../lib/proto.js';
 import {AP2Mandate} from '../mandates/mandate.js';
 import type {ChargeUsage, ChargeUsageInput, OrderLineTotal, PaymentReceiptAmount} from '../mandates/receipts.js';
 import type {SignerConfig} from '../signer/signers.js';
 import {defineProvider} from '../transport/providers.js';
-import {PROCESSOR_SERVICES} from '../transport/services.js';
+import {SERVICES, WALLET_SERVICES} from '../transport/services.js';
 import {verifyWebhook} from '../webhooks/verify-webhook.js';
 import {CheckFailed, expectThat, summarizeChecks} from './harness.js';
 import type {ConformanceCheck, ConformanceReport} from './specs.js';
@@ -27,9 +27,9 @@ import type {ConformanceCheck, ConformanceReport} from './specs.js';
 const PACKAGE_NAME = '@getonlane/mcp-payments';
 
 const REMOVED_SUBPATHS: readonly string[] = [
-  'ap2',
   'catalog',
   'cli',
+  'conformance',
   'core',
   'crypto',
   'dev',
@@ -42,7 +42,6 @@ const REMOVED_SUBPATHS: readonly string[] = [
   'meter',
   'models',
   'protocol',
-  'providers',
   'store',
   'telemetry',
   'usage-context',
@@ -68,6 +67,19 @@ const REMOVED_EXPORTS: readonly string[] = [
   'defineProviderRegistry',
   'verifyCartMandateJws',
   'verifyOtlpLogsWebhook',
+  'AP2Mandate',
+  'defineMandateExtension',
+  'verifyChargeReceiptJws',
+  'generateLaneKeyPair',
+  'exportPublicJwks',
+  'Ap2CryptoError',
+  'defineProvider',
+  'LANE_PROCESSOR',
+  'LANE_WALLET',
+  'FixedPrice',
+  'VariablePrice',
+  'RecurringPrice',
+  'DiscountPrice',
 ];
 
 /** Minimal concrete `AP2Mandate` subclass used to verify custom `SignerConfig` signing hooks in smoke checks. */
@@ -176,7 +188,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const resource = new URL('https://shop.example/mcp');
       const lane = createLanePayments({clientId, clientSecret, resource, fetchImpl: refuseFetch});
       expectThat(
-        Object.keys(lane).sort().join(',') === 'disputes,identities,lineItems,merchant,paymentMethods,webhooks',
+        Object.keys(lane).sort().join(',') === 'disputes,identities,lineItems,merchant,webhooks',
         `unexpected LanePayments keys: ${Object.keys(lane).sort().join(',')}`,
       );
       const members: [LaneLineItems, LaneIdentities] = [lane.lineItems, lane.identities];
@@ -220,8 +232,10 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       );
       expectThrows(() => createLanePayments({clientId, clientSecret, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
       expectThat(lane.capability().version === '1.0', `unexpected capability version: ${lane.capability().version}`);
-      expectThat(typeof lane.as(null).startBillingSession === 'function', 'lane.as(null).startBillingSession is not a function');
-      expectThat(!('startBillingSession' in lane.asMerchant()), 'lane.asMerchant() exposed startBillingSession');
+      const handle = lane.as(null).quote('smoke');
+      expectThat(typeof handle.freeze === 'function' && typeof handle.checkout === 'function', 'a Quote handle has no freeze or checkout');
+      expectThat(!('freeze' in lane.as(null)) && !('checkout' in lane.as(null)), 'lane.as(null) exposed a second freeze or checkout');
+      expectThat(!('freeze' in lane.asMerchant()), 'lane.asMerchant() exposed freeze');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: `whsec_${'A'.repeat(32)}`}), /webhook-id/, 'verifyWebhook did not require webhook-id');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
       await expectRejects(lane.webhooks.handle({rawBody: '{}', headers: {}}), TypeError, 'webhooks.handle without secret did not reject with TypeError');
@@ -255,16 +269,16 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         JSON.stringify(new FixedPrice({amount_cents: 500})) === '{"type":"fixed","amount_cents":500}',
         'FixedPrice JSON serialization mismatch',
       );
-      const plan = new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 900});
+      const plan = new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', expected_cents: 900});
       expectThat(
-        plan.quotedCents === 900 && plan.dueNowCents === 300 && new VariablePrice({billing_terms: 'per task'}).dueNowCents === 0,
+        plan.expectedCents === 900 && plan.dueNowCents === 300 && new VariablePrice({billing_terms: 'per task', open: {max_cents_per_charge: 50}}).dueNowCents === 0,
         'RecurringPrice or VariablePrice totals mismatch',
       );
       const rate: VariableUnitRate = {unit: 'gpu_minute', unit_price_cents: 20};
-      const rated = new VariablePrice({billing_terms: '$0.20 per GPU minute', estimated_units: '10', rate});
+      const rated = new VariablePrice({billing_terms: '$0.20 per GPU minute', rate: {...rate, estimated_units: '10'}});
       expectThat(
-        rated.rate?.unit === 'gpu_minute' && rated.rate.unit_price_cents === 20 && rated.quotedCents === 200,
-        'VariablePrice.rate or estimated_units predicted budget mismatch',
+        rated.rate?.unit === 'gpu_minute' && rated.rate.unit_price_cents === 20 && rated.expectedCents === 200,
+        'VariablePrice.rate or estimated_units expected total mismatch',
       );
       const smokeUsageInput: ChargeUsageInput = {quantity: '2.5', unit: 'gpu_minute'};
       const smokeUsage: ChargeUsage = {quantity: smokeUsageInput.quantity, unit: smokeUsageInput.unit};
@@ -283,14 +297,14 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         smokeUsage.unit === 'gpu_minute' && smokeLineTotal.amount_cents === 50 && smokeReceiptAmount.value === 50,
         'variable settlement receipt types mismatch',
       );
-      expectThrows(() => new VariablePrice({billing_terms: ' '}), RangeError, 'VariablePrice accepted blank billing_terms');
-      const sessionAnswers: [Awaited<ReturnType<BillingSession['add']>>, Awaited<ReturnType<BillingSession['items']>>] extends [
-        BillingSessionSnapshot,
-        BillingSessionSnapshot,
+      expectThrows(() => new VariablePrice({billing_terms: ' ', open: {max_cents_per_charge: 50}}), RangeError, 'VariablePrice accepted blank billing_terms');
+      const sessionAnswers: [Awaited<ReturnType<Quote['add']>>, Awaited<ReturnType<Quote['items']>>] extends [
+        QuoteSnapshot,
+        QuoteSnapshot,
       ]
         ? true
         : never = true;
-      expectThat(sessionAnswers, 'BillingSession return type mismatch');
+      expectThat(sessionAnswers, 'Quote return type mismatch');
       expectThrows(() => new RecurringPrice({amount_cents: 0, frequency: 'MONTHLY'}), RangeError, 'RecurringPrice accepted zero');
       expectThat(computeProofHash({b: 1, a: 2}) === computeProofHash('{"a":2,"b":1}'), 'computeProofHash JSON canonicalization mismatch');
       expectThat(computeProofHash(new TextEncoder().encode('1Z999')) === computeProofHash('1Z999'), 'computeProofHash bytes/string mismatch');
@@ -304,54 +318,53 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
 
   checks.push(
     await runSmokeCheck('smoke.proto_round_trip', () => {
-      expectThat(PROCESSOR_SERVICES.cart.typeName === 'mcp_payments.processor.v1.CartService', 'CartService typeName mismatch');
+      expectThat(SERVICES.quote.typeName === 'mcp_payments.merchant.v1.QuoteService', 'QuoteService typeName mismatch');
       expectThat(
-        PROCESSOR_SERVICES.processorSession.typeName === 'mcp_payments.processor.v1.ProcessorSessionService',
-        'ProcessorSessionService typeName mismatch',
+        SERVICES.processorCheckout.typeName === 'mcp_payments.processor.v1.CheckoutService',
+        'processor CheckoutService typeName mismatch',
       );
-      expectThat(PROCESSOR_SERVICES.buyerVault.typeName === 'mcp_payments.processor.v1.BuyerVaultService', 'BuyerVaultService typeName mismatch');
-      expectThat(PROCESSOR_SERVICES.wallet.typeName === 'mcp_payments.processor.v1.WalletService', 'WalletService typeName mismatch');
-      expectThat(typeof refusalCodeCodec.toProto('ap2_cart_frozen') === 'number', 'ap2_cart_frozen refusal codec did not return a number');
+      expectThat(WALLET_SERVICES.walletCheckout.typeName === 'mcp_payments.wallet.v1.CheckoutService', 'wallet CheckoutService typeName mismatch');
+      expectThat(typeof refusalCodeCodec.toProto('quote_frozen') === 'number', 'quote_frozen refusal codec did not return a number');
       expectThat(typeof defineProvider === 'function', 'defineProvider is not a function');
-      const roundTripped = roundTripCreateSessionRequest('chk_smoke', 'a.b.c');
+      const roundTripped = roundTripCreateCheckoutRequest('chk_smoke', 'a.b.c');
       expectThat(
         roundTripped.checkoutId === 'chk_smoke' && roundTripped.cartMandateJws === 'a.b.c',
-        'CreateSessionRequest binary round-trip mismatch',
+        'CreateCheckoutRequest binary round-trip mismatch',
       );
     }),
   );
 
   checks.push(
     await runSmokeCheck('smoke.conformance_surface', async () => {
-      const conformanceSpecifier = `${PACKAGE_NAME}/conformance`;
+      const conformanceSpecifier = `${PACKAGE_NAME}/providers/conformance`;
       const mod = (await import(conformanceSpecifier)) as {
         CONFORMANCE_DOMAINS?: readonly string[];
-        CONFORMANCE_FIXTURES?: {scenarios: readonly unknown[]};
         CONFORMANCE_SERVICES?: readonly unknown[];
-        generateConformanceFixtures?: (filter?: {services?: readonly string[]}) => {scenarios: readonly {name: string}[]};
+        CONFORMANCE_FIXTURES?: unknown;
         listConformanceChecks?: (filter?: {services?: readonly string[]; smoke?: boolean}) => readonly {name: string}[];
+        listWalletConformanceChecks?: () => readonly {name: string}[];
+        conformanceWebhookReceiver?: unknown;
         runConformance?: unknown;
         runServiceConformance?: unknown;
+        runWalletConformance?: unknown;
         runSmokeChecks?: unknown;
       };
-      expectThat(mod.CONFORMANCE_DOMAINS?.length === 3, 'CONFORMANCE_DOMAINS did not list 3 domains');
-      expectThat(mod.CONFORMANCE_SERVICES?.length === 13, 'CONFORMANCE_SERVICES did not list 13 services');
-      expectThat(mod.CONFORMANCE_FIXTURES?.scenarios.length === 20, 'CONFORMANCE_FIXTURES did not list 20 chained scenarios');
+      expectThat(mod.CONFORMANCE_DOMAINS?.length === 2, 'CONFORMANCE_DOMAINS did not list 2 domains');
+      expectThat(mod.CONFORMANCE_SERVICES?.length === 10, 'CONFORMANCE_SERVICES did not list 10 services');
+      expectThat(mod.CONFORMANCE_FIXTURES === undefined, 'CONFORMANCE_FIXTURES is still exported');
       expectThat(
-        mod.generateConformanceFixtures?.({services: ['BuyerVaultService']}).scenarios.map((s) => s.name).join(',') ===
-          'rpcs.BuyerVaultService,buyer_vault.round_trip',
-        'generateConformanceFixtures({services: [BuyerVaultService]}) did not generate expected scenarios',
-      );
-      expectThat(
-        mod.listConformanceChecks?.({services: ['BuyerVaultService']}).some((c) => c.name === 'buyer_vault.round_trip') === true,
-        'listConformanceChecks({services: [BuyerVaultService]}) did not include buyer_vault.round_trip',
+        mod.listConformanceChecks?.({services: ['LineItemService']}).map((c) => c.name).join(',') === 'unauthenticated,line_items.round_trip',
+        'listConformanceChecks({services: [LineItemService]}) did not list unauthenticated and line_items.round_trip',
       );
       expectThat(
         mod.listConformanceChecks?.({smoke: true}).some((c) => c.name === 'smoke.removed_subpaths') === true,
         'listConformanceChecks({smoke: true}) did not include smoke.removed_subpaths',
       );
+      expectThat(mod.listWalletConformanceChecks?.().some((c) => c.name === 'wallet.mandate_verifies') === true, 'listWalletConformanceChecks did not include wallet.mandate_verifies');
       expectThat(typeof mod.runConformance === 'function', 'runConformance is not exported');
       expectThat(typeof mod.runServiceConformance === 'function', 'runServiceConformance is not exported');
+      expectThat(typeof mod.runWalletConformance === 'function', 'runWalletConformance is not exported');
+      expectThat(typeof mod.conformanceWebhookReceiver === 'function', 'conformanceWebhookReceiver is not exported');
       expectThat(typeof mod.runSmokeChecks === 'function', 'runSmokeChecks is not exported');
     }),
   );

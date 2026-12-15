@@ -1,46 +1,38 @@
 /**
- * @file `tool`, the flexible MCP tool wrapper that `lane.tool` answers. Lets any stateless MCP tool manage a swappable
- * `BillingSession`, stage line items onto a session (`emitLineItem`), open or resume payment authorization on demand
- * (`startBillingSession`), run metered loops with deterministic idempotency keys (`chargeStep`), emit charges or
- * recurring subscriptions (`emitCharge` / `emitCharges`), adjust variable pricing (`updatePricing`), and settle
- * (`close`, `cancel`, `reverse`, `updateReceipt`, `cancelSubscription`). Plain string and JSON returns are
- * automatically wrapped into `McpToolResult`.
+ * @file `tool`, the flexible MCP tool wrapper that `lane.tool` answers. The handler names its quote with
+ * `ctx.quote(id)`, freezes it and opens or resumes payment authorization on it (`freeze`, `checkout`), runs metered loops with
+ * deterministic idempotency keys (`chargeStep`), emits charges or recurring subscriptions (`emitCharge` /
+ * `emitCharges`), adjusts variable pricing (`updatePricing`), and settles (`close`, `cancel`, `reverse`,
+ * `updateReceipt`, `cancelSubscription`). Plain string and JSON returns are automatically wrapped into `McpToolResult`.
  */
 
-import type {BillingSessionSnapshot} from '../line-items/cart.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {computeProofHash} from '../checkout/delivery.js';
-import type {StartBillingSessionOptions} from '../checkout/handoff.js';
-import {RecordStatus} from '../definitions.js';
 import {normalizeToolResult, type McpToolResult, type ToolReturn} from '../lib/common.js';
 import type {JsonValue} from '../lib/json.js';
 import type {ChargeUsageInput} from '../mandates/receipts.js';
-import {argsHash, okRefused, statusRefused} from './base.js';
+import {okRefused, statusRefused} from './base.js';
 import type {BillingRecordedResult, EmitChargeResult, EmitChargesItem} from './charges.js';
 import type {CallerClient} from './clients.js';
 import type {PricingUpdatedResult} from './pricing.js';
-import {hasRequirePaymentOnlyFields} from './require-payment.js';
 import {
-  BillingSession,
-  PaidCheckout,
   PaymentNotAdmitted,
+  bindTool,
   closeWithRetry,
-  resolveBillingSessionHandle,
-  type AddLineItemOptions,
-  type BillingSessionCancelOptions,
-  type BillingSessionCancelSubscriptionOptions,
-  type BillingSessionCloseOptions,
-  type BillingSessionPricingOptions,
-  type BillingSessionReceiptInput,
-  type BillingSessionReverseOptions,
-  type BillingSessionSelector,
-  type BillingSessionStatus,
-  type BillingSessionTarget,
+  recorded,
+  type Quote,
+  type QuoteCancelOptions,
+  type QuoteCancelSubscriptionOptions,
+  type QuoteCloseOptions,
+  type QuotePricingOptions,
+  type QuoteReceiptInput,
+  type QuoteReverseOptions,
+  type QuoteStatus,
+  type QuoteTarget,
   type ChargeStepOptions,
   type ChargeStepResult,
   type ChargeStepSpec,
-  type ResolveBillingSession,
-} from './session-cart.js';
+} from './quote.js';
 import type {
   CancelCheckoutResult,
   CloseCheckoutResult,
@@ -49,43 +41,24 @@ import type {
 } from './settlement.js';
 import type {CancelSubscriptionResult} from './subscriptions.js';
 
-/** The definition of a flexible tool (`lane.tool`): what `registerTools` reads plus an optional default `billingSession` selector. */
-export type ToolDefinition<Args, Ctx> = {
+/** The definition of a flexible tool (`lane.tool`): the listed tool whose contract hash it binds. */
+export type ToolDefinition = {
   name: string;
   description?: string;
   /** The JSON Schema of the arguments, as the server lists it in `tools/list`. */
   inputSchema?: Record<string, unknown>;
   annotations?: Record<string, unknown>;
-  /** Optional default billing session selector (`true`, static target, `BillingSession` handle, or per-call resolver). */
-  billingSession?: BillingSessionSelector<Args, Ctx>;
-};
-
-/** Options for `ctx.startBillingSession` inside a `lane.tool` handler. */
-export type ToolStartBillingSessionOptions<Args = unknown> = Omit<StartBillingSessionOptions<Args>, 'sessionId'> & {
-  /** Optional explicit billing session id; defaults to the active session or a per-call session id when inline lines/budget are supplied. */
-  sessionId?: string;
-  /**
-   * Whether `lane.tool` automatically bills any unbilled fixed lines and closes the checkout with delivery proof when
-   * the handler succeeds (and cancels on handler failure or `isError`). Default: `false`.
-   */
-  autoClose?: boolean;
-};
-
-/** One line item staged onto a mutable `BillingSession` via `ctx.emitLineItem`, with optional `sessionId` override. */
-export type ToolLineItemInput = AddLineItemOptions & {
-  sessionId?: string;
 };
 
 /**
  * The options of `ctx.emitCharge` inside a `lane.tool` handler: optional `amountCents` (omitted for fixed, rated
  * variable with `usage`, and recurring subscription lines), targets an already-authorized checkout via explicit
- * `checkoutId`, explicit `sessionId`, or the active `ctx.session`. Requires `idempotencyKey` unless `startBillingSession`
- * opened a per-call session for this invocation.
+ * `checkoutId`, explicit `quoteId`, or the handler's quote (`ctx.activeQuote`). Requires `idempotencyKey`.
  */
 export type ToolChargeOptions = {
   amountCents?: number;
   checkoutId?: string;
-  sessionId?: string;
+  quoteId?: string;
   lineItemId?: string;
   usage?: ChargeUsageInput;
   discountCents?: number;
@@ -94,78 +67,70 @@ export type ToolChargeOptions = {
   follows?: string;
 };
 
-/** Options for `ctx.updatePricing`: optional `checkoutId` defaults to the active `ctx.session` checkout, with shorthand `lineItemId` / `quoteCents` / `estimatedUnits`. */
-export type ToolPricingOptions = BillingSessionPricingOptions & {
+/** Options for `ctx.updatePricing`: optional `checkoutId` defaults to the checkout of the handler's quote, with shorthand `lineItemId` / `expectedCents` / `estimatedUnits`. */
+export type ToolPricingOptions = QuotePricingOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.close`: optional `checkoutId` defaults to the active `ctx.session` checkout, and `orderId` defaults to `ord_<checkoutId>`. */
-export type ToolCloseOptions = BillingSessionCloseOptions & {
+/** Options for `ctx.close`: optional `checkoutId` defaults to the checkout of the handler's quote, and `orderId` defaults to `ord_<checkoutId>`. */
+export type ToolCloseOptions = QuoteCloseOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.cancel`: optional `checkoutId` defaults to the active `ctx.session` checkout. */
-export type ToolCancelOptions = BillingSessionCancelOptions & {
+/** Options for `ctx.cancel`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+export type ToolCancelOptions = QuoteCancelOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.reverse`: optional `checkoutId` defaults to the active `ctx.session` checkout. */
-export type ToolReverseOptions = BillingSessionReverseOptions & {
+/** Options for `ctx.reverse`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+export type ToolReverseOptions = QuoteReverseOptions & {
   checkoutId?: string;
 };
 
-/** Input for `ctx.updateReceipt`: optional `checkoutId` defaults to the active `ctx.session` checkout. */
-export type ToolReceiptInput = BillingSessionReceiptInput & {
+/** Input for `ctx.updateReceipt`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+export type ToolReceiptInput = QuoteReceiptInput & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.cancelSubscription`: optional `checkoutId` defaults to the active `ctx.session` checkout, and optional `lineItemId` defaults to the single recurring line. */
-export type ToolCancelSubscriptionOptions = BillingSessionCancelSubscriptionOptions & {
+/** Options for `ctx.cancelSubscription`: optional `checkoutId` defaults to the checkout of the handler's quote, and optional `lineItemId` defaults to the single recurring line. */
+export type ToolCancelSubscriptionOptions = QuoteCancelSubscriptionOptions & {
   checkoutId?: string;
 };
 
 /**
- * The unified billing session, authorization, metered charging, pricing, and settlement helpers passed to a
- * `lane.tool` handler. Unlike `lane.paidTool`, nothing opens or freezes a billing session until the handler explicitly
- * calls `ctx.startBillingSession(...)`.
+ * The quote, authorization, metered charging, pricing, and settlement helpers passed to a `lane.tool` handler. The
+ * SDK reads no quote id from the arguments or the MCP session: the handler names its quote with `ctx.quote(id)`.
+ * Unlike `lane.paidTool`, nothing freezes or checks out a quote until the handler calls `ctx.quote(id).freeze(...)`
+ * and `.checkout(...)`. A freeze whose `tool` is this tool binds its contract hash, and `checkout({autoClose: true})`
+ * bills the unbilled fixed lines and closes the checkout when the handler succeeds.
  */
 export type ToolCall = {
-  /** The active `BillingSession` handle resolved for this tool call (or bound via `setBillingSession` / `startBillingSession`), else `null`. */
-  readonly session: BillingSession | null;
-  /** The active billing session id on `session`, else `null`. */
-  readonly sessionId: string | null;
-  /** The active checkout id on `session`, else `null`. */
+  /** The handler's quote: the quote that the handler named last with `ctx.quote(target)`, else `null`. */
+  readonly activeQuote: Quote | null;
+  /** The quote id of `activeQuote`, else `null`. */
+  readonly quoteId: string | null;
+  /** The checkout id that `activeQuote` recorded, else `null`. */
   readonly checkoutId: string | null;
-  /** The latest authorized `Checkout` snapshot on `session`, else `null`. */
+  /** The latest `Checkout` snapshot of `activeQuote`, else `null`. */
   readonly checkout: Checkout | null;
-  /** Answers a `BillingSession` for `target`, or the active `session` when omitted (throwing `TypeError` when unset). */
-  billingSession(target?: BillingSessionTarget): BillingSession;
-  /** Adopts a `BillingSession` handle or updates/creates the active session with `target`, returning the active handle. */
-  setBillingSession(target: BillingSessionTarget): BillingSession;
-  /** Swaps the active billing session handle's `sessionId` in place (or creates one if none was active), returning the active handle. */
-  setSessionId(sessionId: string): BillingSession;
-  /** Swaps the active billing session handle's `checkoutId` in place (or creates one if none was active), returning the active handle. */
-  setCheckoutId(target: string | Checkout): BillingSession;
-  /** Answers the combined status (`open`, `awaiting_approval`, `authorized`, `closed`, or `cancelled`), `BillingSessionSnapshot`, and `Checkout` (when frozen) of the active or named session. */
-  sessionStatus(sessionId?: string): Promise<BillingSessionStatus>;
   /**
-   * Starts or resumes a paid billing session for this tool call and returns the authorized `PaidCheckout`
-   * (`BillingSession`). When buyer approval is required (`handoff`) or Lane refuses (`refused`), throws
-   * `PaymentNotAdmitted`, which `lane.tool` catches and returns as the MCP tool result. Updates `ctx.session` with the
-   * authorized checkout.
+   * Names the handler's quote and answers its `Quote` handle; a second call with the same quote id answers the same
+   * handle. Without `target`, answers the handler's quote, and throws `TypeError` when the handler named none. The
+   * handle's `freeze` binds this tool's contract hash when its `tool` is this tool, and its `checkout` takes
+   * `autoClose`.
    */
-  startBillingSession(options?: ToolStartBillingSessionOptions): Promise<PaidCheckout>;
-  /** Emits one line item onto a mutable billing session without opening a checkout, tagging `tool` with this tool's name. */
-  emitLineItem(input: ToolLineItemInput): Promise<BillingSessionSnapshot>;
+  quote(target?: QuoteTarget): Quote;
+  /** Answers the combined status (`open`, `awaiting_approval`, `authorized`, `closed`, or `cancelled`), `QuoteSnapshot`, and `Checkout` (when frozen) of the handler's or the named quote. */
+  quoteStatus(quoteId?: string): Promise<QuoteStatus>;
   /**
    * Emits one billing event (charge or recurring subscription start) against an already-authorized checkout and
-   * answers the recorded result. Never opens or freezes a billing session on its own: an unapproved session refuses
-   * with `ap2_mandate_missing` via `PaymentNotAdmitted`.
+   * answers the recorded result. Never opens or freezes a quote on its own: an unapproved quote refuses
+   * with `checkout_not_approved` via `PaymentNotAdmitted`.
    */
   emitCharge(options?: ToolChargeOptions): Promise<BillingRecordedResult>;
   /**
    * Runs one metered step paired with a deterministic idempotency key (`${checkoutId}:${stepId}` or
-   * `${sessionId}:${stepId}`). Bills before running `work` by default, or after `work` when `when: 'after'` or `charge`
+   * `${quoteId}:${stepId}`). Bills before running `work` by default, or after `work` when `when: 'after'` or `charge`
    * is a function of the work result. Throws `PaymentNotAdmitted` if the charge is not admitted.
    */
   chargeStep<T>(
@@ -173,7 +138,7 @@ export type ToolCall = {
     charge: ChargeStepSpec<T>,
     work: () => Promise<T> | T,
   ): Promise<ChargeStepResult<T>>;
-  /** Bills every remaining unbilled fixed line item on the active checkout snapshot. */
+  /** Bills every remaining unbilled fixed line item on the checkout of the handler's quote. */
   billFixedLines(): Promise<BillingRecordedResult[]>;
   /** Emits a batch of billing events against already-authorized checkouts. Never opens a checkout. */
   emitCharges(charges: readonly EmitChargesItem[]): Promise<EmitChargeResult[]>;
@@ -189,12 +154,12 @@ export type ToolCall = {
   updateReceipt(input: ToolReceiptInput): Promise<UpdateReceiptResult>;
   /** Stops the subscription of one recurring line item on a checkout. */
   cancelSubscription(options?: ToolCancelSubscriptionOptions): Promise<CancelSubscriptionResult>;
-  /** Reads an existing checkout owned by the caller (defaulting to the active session checkout), or `null` when absent. */
+  /** Reads an existing checkout owned by the caller (defaulting to the checkout of the handler's quote), or `null` when absent. */
   getCheckout(checkoutId?: string): Promise<Checkout | null>;
 };
 
 /**
- * The handler of a `lane.tool`: runs with full billing session control and may return an `McpToolResult`, a plain
+ * The handler of a `lane.tool`: runs with full quote control and may return an `McpToolResult`, a plain
  * string, or a plain JSON object/array (sync or async).
  */
 export type ToolHandler<Args> = (args: Args, ctx: ToolCall) => Promise<ToolReturn> | ToolReturn;
@@ -207,237 +172,99 @@ function normalizeStepOptions(
 }
 
 /**
- * Answers the MCP handler for a flexible tool (`lane.tool`). The handler runs immediately with a resolved
- * `BillingSession` (when available) and can stage line items (`emitLineItem`), inspect status (`sessionStatus`),
- * explicitly start or resume buyer authorization (`startBillingSession`), run metered steps (`chargeStep`), bill
- * charges/subscriptions (`emitCharge` / `emitCharges` / `billFixedLines`), adjust variable pricing (`updatePricing`),
- * or settle/cancel/reverse a checkout. Plain string and JSON returns are normalized into `McpToolResult`, and any
- * `PaymentNotAdmitted` is caught and returned as its MCP result.
+ * Answers the MCP handler for a flexible tool (`lane.tool`). The handler runs at once, names its quote with
+ * `ctx.quote(id)`, and can inspect status (`quoteStatus`), freeze it and start or resume buyer authorization on it
+ * (`ctx.quote(id).freeze`, `.checkout`), run metered steps (`chargeStep`), bill charges/subscriptions (`emitCharge` / `emitCharges` /
+ * `billFixedLines`), adjust variable pricing (`updatePricing`), or settle/cancel/reverse a checkout. Plain string and
+ * JSON returns are normalized into `McpToolResult`, and any `PaymentNotAdmitted` is caught and returned as its MCP
+ * result.
  */
 export function tool<Args, Ctx>(
-  callerOf: (extra: Ctx) => CallerClient,
-  definition: ToolDefinition<Args, Ctx>,
+  clientOf: (extra: Ctx) => CallerClient,
+  definition: ToolDefinition,
   handler: ToolHandler<Args>,
-  defaultBillingSession?: ResolveBillingSession<Ctx>,
+  contractHash: string,
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
-    const client = callerOf(extra);
-    let activeSession = await resolveBillingSessionHandle({
-      toolSelector: definition.billingSession,
-      configResolver: defaultBillingSession,
-      args,
-      extra,
-      bind: (target) => client.billingSession(target),
-    });
-    let perCallSession = false;
+    const client = clientOf(extra);
+    let activeQuote: Quote | null = null;
     let shouldAutoClose = false;
     let settledManually = false;
-    let chargeSeq = 0;
     const billedFixedLineKeys = new Set<string>();
-
-    const resolveTargetSession = (explicit?: BillingSessionTarget): BillingSession => {
-      if (explicit !== undefined) {
-        if (explicit instanceof BillingSession) return explicit;
-        if (typeof explicit === 'string') {
-          const trimmed = explicit.trim();
-          if (!trimmed) throw new TypeError(`tool "${definition.name}" requires a non-empty sessionId`);
-          return activeSession && activeSession.sessionId === trimmed ? activeSession : client.billingSession(trimmed);
-        }
-        return client.billingSession(explicit);
-      }
-      if (activeSession) return activeSession;
-      throw new TypeError(
-        `tool "${definition.name}" requires a billingSession (pass sessionId, checkoutId, definition.billingSession, config.resolveBillingSession, args.session_id, args.checkout_id, or an MCP sessionId)`,
-      );
-    };
-
-    const resolveCheckoutSession = (method: string, explicitCheckoutId?: string): BillingSession => {
-      if (explicitCheckoutId !== undefined) {
-        const trimmed = explicitCheckoutId.trim();
-        if (!trimmed) throw new TypeError(`tool "${definition.name}" ${method} requires a non-empty checkoutId`);
-        return activeSession && activeSession.checkoutId === trimmed ? activeSession : client.checkout(trimmed);
-      }
-      if (activeSession) return activeSession;
-      throw new TypeError(
-        `tool "${definition.name}" ${method} requires a checkoutId or active billingSession (pass checkoutId, definition.billingSession, config.resolveBillingSession, args.checkout_id, args.session_id, or call ctx.startBillingSession / ctx.setCheckoutId)`,
-      );
-    };
-
-    const setSessionId = (sessionId: string): BillingSession => {
-      if (activeSession) return activeSession.setSessionId(sessionId);
-      activeSession = client.billingSession(sessionId);
-      return activeSession;
-    };
-
-    const setCheckoutId = (target: string | Checkout): BillingSession => {
-      if (activeSession) return activeSession.setCheckoutId(target);
-      activeSession = client.checkout(target);
-      return activeSession;
-    };
-
-    const setBillingSession = (target: BillingSessionTarget): BillingSession => {
-      if (target instanceof BillingSession) {
-        activeSession = target;
-        return activeSession;
-      }
-      if (typeof target === 'string') return setSessionId(target);
-      activeSession = client.billingSession(target);
-      return activeSession;
-    };
-
-    const sessionStatus = (sessionId?: string): Promise<BillingSessionStatus> =>
-      resolveTargetSession(sessionId).status();
-
-    const startBillingSessionCall = async (
-      options: ToolStartBillingSessionOptions = {},
-    ): Promise<PaidCheckout> => {
-      const {autoClose, sessionId: explicitSessionId, ...rest} = options;
-      const hasInline =
-        rest.price !== undefined ||
-        (rest.lineItems !== undefined && rest.lineItems.length > 0) ||
-        rest.budgetCents !== undefined;
-      let targetSessionId: string;
-      let isPerCall = false;
-      if (explicitSessionId !== undefined) {
-        const trimmed = typeof explicitSessionId === 'string' ? explicitSessionId.trim() : '';
-        if (!trimmed) {
-          throw new TypeError(`tool "${definition.name}" startBillingSession requires a non-empty sessionId`);
-        }
-        targetSessionId = trimmed;
-      } else if (activeSession?.sessionId) {
-        targetSessionId = activeSession.sessionId;
-      } else if (hasInline) {
-        targetSessionId = `${definition.name}:${argsHash(args)}`;
-        isPerCall = true;
-      } else {
-        throw new TypeError(
-          `tool "${definition.name}" startBillingSession requires a sessionId, a resolvable billingSession, or inline price/lineItems/budgetCents`,
-        );
-      }
-
-      const synthesizeItem =
-        rest.price !== undefined &&
-        rest.lineItemId === undefined &&
-        rest.item === undefined &&
-        rest.lineItems === undefined;
-      const requireOnly = hasRequirePaymentOnlyFields(rest);
-      const bindTool = rest.tool !== undefined ? rest.tool : isPerCall || requireOnly ? definition.name : undefined;
-      const bindArgs = rest.args !== undefined ? rest.args : isPerCall || requireOnly ? args : undefined;
-      const reopen =
-        rest.reopenClosedSession !== undefined
-          ? rest.reopenClosedSession
-          : isPerCall && !requireOnly
-            ? true
-            : undefined;
-
-      const started = await client.startBillingSession({
-        ...rest,
-        ...(synthesizeItem ? {item: {id: `tool:${definition.name}`, title: definition.name}} : {}),
-        sessionId: targetSessionId,
-        ...(bindTool !== undefined ? {tool: bindTool} : {}),
-        ...(bindArgs !== undefined ? {args: bindArgs} : {}),
-        ...(reopen ? {reopenClosedSession: true} : {}),
-      });
-      if (!started.paid) throw new PaymentNotAdmitted(started);
-
-      if (activeSession && (explicitSessionId === undefined || activeSession.sessionId === targetSessionId)) {
-        activeSession.setCheckoutId(started.checkout);
-      } else {
-        activeSession = started;
-      }
-      perCallSession = isPerCall;
-      if (autoClose === true) {
+    const own = {
+      name: definition.name,
+      contractHash,
+      autoClose: () => {
         shouldAutoClose = true;
         settledManually = false;
-      }
-      return started;
+      },
+    };
+    const handleOf = (target: QuoteTarget): Quote => {
+      const q = client.quote(target);
+      bindTool(q, own);
+      return q;
     };
 
-    const emitLineItem = async (input: ToolLineItemInput): Promise<BillingSessionSnapshot> => {
-      const {sessionId, ...line} = input;
-      return resolveTargetSession(sessionId).add({...line, tool: line.tool ?? definition.name});
+    const nameQuote = (target?: QuoteTarget): Quote => {
+      if (target === undefined) {
+        if (activeQuote) return activeQuote;
+        throw new TypeError(`tool "${definition.name}" names no quote: call ctx.quote(id) first`);
+      }
+      const id = typeof target === 'string' ? target.trim() : undefined;
+      if (id !== undefined && activeQuote?.quoteId === id) return activeQuote;
+      activeQuote = handleOf(target);
+      return activeQuote;
+    };
+
+    const quoteOf = (quoteId?: string): Quote => {
+      if (quoteId === undefined) return nameQuote();
+      const trimmed = quoteId.trim();
+      if (!trimmed) throw new TypeError(`tool "${definition.name}" requires a non-empty quoteId`);
+      return activeQuote?.quoteId === trimmed ? activeQuote : handleOf(trimmed);
+    };
+
+    const checkoutQuote = (method: string, checkoutId?: string): Quote => {
+      if (checkoutId === undefined) {
+        if (activeQuote) return activeQuote;
+        throw new TypeError(`tool "${definition.name}" ${method} requires a checkoutId, or a quote named with ctx.quote(id)`);
+      }
+      const trimmed = checkoutId.trim();
+      if (!trimmed) throw new TypeError(`tool "${definition.name}" ${method} requires a non-empty checkoutId`);
+      return activeQuote?.checkoutId === trimmed ? activeQuote : handleOf({checkoutId: trimmed});
     };
 
     const emitChargeCall = async (options: ToolChargeOptions = {}): Promise<BillingRecordedResult> => {
-      const named = typeof options.idempotencyKey === 'string' ? options.idempotencyKey.trim() : '';
-      if (!named && !perCallSession) {
+      const key = typeof options.idempotencyKey === 'string' ? options.idempotencyKey.trim() : '';
+      if (!key) {
         throw new TypeError(`tool "${definition.name}" emitCharge requires a non-empty options.idempotencyKey`);
       }
-      if (options.checkoutId !== undefined && options.sessionId !== undefined) {
-        throw new TypeError(`tool "${definition.name}" emitCharge accepts either checkoutId or sessionId, not both`);
+      if (options.checkoutId !== undefined && options.quoteId !== undefined) {
+        throw new TypeError(`tool "${definition.name}" emitCharge accepts either checkoutId or quoteId, not both`);
       }
-      let res: EmitChargeResult;
-      let targetLineItemId = options.lineItemId;
-      if (options.checkoutId !== undefined) {
-        const target = resolveCheckoutSession('emitCharge', options.checkoutId);
-        const key = named || `${target.checkoutId}:${++chargeSeq}`;
-        res = await target.emitCharge({
-          ...(targetLineItemId !== undefined ? {lineItemId: targetLineItemId} : {}),
-          ...(options.amountCents !== undefined ? {amountCents: options.amountCents} : {}),
-          ...(options.usage !== undefined ? {usage: options.usage} : {}),
-          ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
-          idempotencyKey: key,
-          ...(options.reason ? {reason: options.reason} : {}),
-          ...(options.follows ? {follows: options.follows} : {}),
-        });
-      } else if (options.sessionId !== undefined) {
-        const targetSessionId = resolveTargetSession(options.sessionId).sessionId!;
-        const key = named || `${targetSessionId}:${++chargeSeq}`;
-        const batch = await client.emitCharges([
-          {
-            sessionId: targetSessionId,
-            ...(targetLineItemId !== undefined ? {lineItemId: targetLineItemId} : {}),
-            ...(options.amountCents !== undefined ? {amountCents: options.amountCents} : {}),
-            ...(options.usage !== undefined ? {usage: options.usage} : {}),
-            ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
-            idempotencyKey: key,
-            ...(options.reason ? {reason: options.reason} : {}),
-            ...(options.follows ? {follows: options.follows} : {}),
-          },
-        ]);
-        res = batch[0]!;
-      } else if (activeSession?.checkoutId) {
-        const currentLines = activeSession.snapshot?.cart.line_items ?? [];
-        if (targetLineItemId === undefined && currentLines.length > 0) {
-          targetLineItemId = currentLines.find((l) => l.price.type !== 'discount')?.id ?? currentLines[0]!.id;
+      const charge = {
+        ...(options.amountCents !== undefined ? {amountCents: options.amountCents} : {}),
+        ...(options.usage !== undefined ? {usage: options.usage} : {}),
+        ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
+        idempotencyKey: key,
+        ...(options.reason ? {reason: options.reason} : {}),
+        ...(options.follows ? {follows: options.follows} : {}),
+      };
+      let lineItemId = options.lineItemId;
+      let res: BillingRecordedResult;
+      const target = options.checkoutId !== undefined ? checkoutQuote('emitCharge', options.checkoutId) : quoteOf(options.quoteId);
+      if (target.checkoutId) {
+        const lines = target.snapshot?.cart.line_items ?? [];
+        if (lineItemId === undefined && options.checkoutId === undefined && lines.length > 0) {
+          lineItemId = lines.find((l) => l.price.type !== 'discount')?.id ?? lines[0]!.id;
         }
-        const key = named || `${activeSession.checkoutId}:${++chargeSeq}`;
-        res = await activeSession.emitCharge({
-          ...(targetLineItemId !== undefined ? {lineItemId: targetLineItemId} : {}),
-          ...(options.amountCents !== undefined ? {amountCents: options.amountCents} : {}),
-          ...(options.usage !== undefined ? {usage: options.usage} : {}),
-          ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
-          idempotencyKey: key,
-          ...(options.reason ? {reason: options.reason} : {}),
-          ...(options.follows ? {follows: options.follows} : {}),
-        });
+        res = await target.emitCharge({...(lineItemId !== undefined ? {lineItemId} : {}), ...charge});
       } else {
-        const targetSession = resolveTargetSession();
-        const targetSessionId = targetSession.sessionId;
-        if (!targetSessionId) {
-          throw new TypeError(`tool "${definition.name}" emitCharge requires a checkoutId or sessionId`);
-        }
-        const key = named || `${targetSessionId}:${++chargeSeq}`;
-        const batch = await client.emitCharges([
-          {
-            sessionId: targetSessionId,
-            ...(targetLineItemId !== undefined ? {lineItemId: targetLineItemId} : {}),
-            ...(options.amountCents !== undefined ? {amountCents: options.amountCents} : {}),
-            ...(options.usage !== undefined ? {usage: options.usage} : {}),
-            ...(options.discountCents !== undefined ? {discountCents: options.discountCents} : {}),
-            idempotencyKey: key,
-            ...(options.reason ? {reason: options.reason} : {}),
-            ...(options.follows ? {follows: options.follows} : {}),
-          },
-        ]);
-        res = batch[0]!;
+        const quoteId = target.quoteId;
+        if (!quoteId) throw new TypeError(`tool "${definition.name}" emitCharge requires a checkoutId or quoteId`);
+        res = recorded((await client.emitCharges([{quoteId, ...(lineItemId !== undefined ? {lineItemId} : {}), ...charge}]))[0]!);
       }
-      if (res.status !== RecordStatus.Recorded) throw new PaymentNotAdmitted(res);
-      const billedCheckoutId =
-        res.kind === 'charge' ? res.receipt.checkout_id : (options.checkoutId ?? activeSession?.checkoutId);
-      if (targetLineItemId !== undefined && billedCheckoutId) {
-        billedFixedLineKeys.add(`${billedCheckoutId}:${targetLineItemId}`);
-      }
+      const billedCheckoutId = res.kind === 'charge' ? res.receipt.checkout_id : (options.checkoutId ?? target.checkoutId);
+      if (lineItemId !== undefined && billedCheckoutId) billedFixedLineKeys.add(`${billedCheckoutId}:${lineItemId}`);
       return res;
     };
 
@@ -450,10 +277,10 @@ export function tool<Args, Ctx>(
       if (!trimmedStep) {
         throw new TypeError(`tool "${definition.name}" chargeStep requires a non-empty stepId`);
       }
-      const target = resolveTargetSession();
-      const prefix = target.checkoutId ?? target.sessionId;
+      const target = nameQuote();
+      const prefix = target.checkoutId ?? target.quoteId;
       if (!prefix) {
-        throw new TypeError(`tool "${definition.name}" chargeStep requires an active checkoutId or sessionId`);
+        throw new TypeError(`tool "${definition.name}" chargeStep requires an active checkoutId or quoteId`);
       }
       const idempotencyKey = `${prefix}:${trimmedStep}`;
       const bill = async (raw: number | Omit<ChargeStepOptions, 'when'>): Promise<BillingRecordedResult> => {
@@ -481,12 +308,10 @@ export function tool<Args, Ctx>(
     };
 
     const billFixedLinesCall = async (): Promise<BillingRecordedResult[]> => {
-      const target = resolveCheckoutSession('billFixedLines');
+      const target = checkoutQuote('billFixedLines');
       const snapshot = target.snapshot ?? (await target.get());
       if (!snapshot) {
-        throw new PaymentNotAdmitted(
-          statusRefused('ap2_mandate_missing', `billing session "${target.sessionId ?? ''}" has no checkout yet`),
-        );
+        throw new PaymentNotAdmitted(statusRefused('checkout_not_approved', `quote "${target.quoteId ?? ''}" has no checkout yet`));
       }
       const currentId = target.checkoutId ?? snapshot.checkoutId;
       const recorded: BillingRecordedResult[] = [];
@@ -494,7 +319,6 @@ export function tool<Args, Ctx>(
         const lineKey = `${currentId}:${line.id}`;
         if (line.price.type !== 'fixed' || billedFixedLineKeys.has(lineKey)) continue;
         const billed = await target.emitCharge({lineItemId: line.id, idempotencyKey: lineKey});
-        if (billed.status !== RecordStatus.Recorded) throw new PaymentNotAdmitted(billed);
         billedFixedLineKeys.add(lineKey);
         recorded.push(billed);
       }
@@ -503,79 +327,47 @@ export function tool<Args, Ctx>(
 
     const updatePricingCall = async (options: ToolPricingOptions = {}): Promise<PricingUpdatedResult> => {
       const {checkoutId, ...rest} = options;
-      const target = resolveCheckoutSession('updatePricing', checkoutId);
-      const res = await target.updatePricing(rest);
-      if (res.status !== 'updated') throw new PaymentNotAdmitted(res);
-      return res;
+      return checkoutQuote('updatePricing', checkoutId).updatePricing(rest);
     };
 
     const closeCall = async (options: ToolCloseOptions = {}): Promise<CloseCheckoutResult> => {
       const {checkoutId, ...rest} = options;
-      const target = resolveCheckoutSession('close', checkoutId);
+      const target = checkoutQuote('close', checkoutId);
       const res = await target.close(rest);
-      if (res.ok && target === activeSession) settledManually = true;
+      if (res.ok && target === activeQuote) settledManually = true;
       return res;
     };
 
     const cancelCall = async (options: ToolCancelOptions = {}): Promise<CancelCheckoutResult> => {
       const {checkoutId, ...rest} = options;
-      const target = resolveCheckoutSession('cancel', checkoutId);
+      const target = checkoutQuote('cancel', checkoutId);
       const res = await target.cancel(rest);
-      if (res.ok && target === activeSession) settledManually = true;
+      if (res.ok && target === activeQuote) settledManually = true;
       return res;
     };
 
-    const reverseCall = async (options: ToolReverseOptions = {}): Promise<ReverseCheckoutResult> => {
-      const {checkoutId, ...rest} = options;
-      return resolveCheckoutSession('reverse', checkoutId).reverse(rest);
-    };
-
-    const updateReceiptCall = async (input: ToolReceiptInput): Promise<UpdateReceiptResult> => {
-      const {checkoutId, ...rest} = input;
-      return resolveCheckoutSession('updateReceipt', checkoutId).updateReceipt(rest);
-    };
-
-    const cancelSubscriptionCall = async (
-      options: ToolCancelSubscriptionOptions = {},
-    ): Promise<CancelSubscriptionResult> => {
-      const {checkoutId, ...rest} = options;
-      return resolveCheckoutSession('cancelSubscription', checkoutId).cancelSubscription(rest);
-    };
-
-    const getCheckoutCall = async (checkoutId?: string): Promise<Checkout | null> => {
-      const target = resolveCheckoutSession('getCheckout', checkoutId);
-      return target.get();
-    };
-
-    const autoCancel = (failure?: unknown) => {
-      if (!activeSession) return Promise.resolve();
-      return activeSession.cancel().catch((cause: unknown) => {
+    const autoCancel = (quote: Quote, failure?: unknown) =>
+      quote.cancel().catch((cause: unknown) => {
         throw failure === undefined
           ? cause
           : new AggregateError([failure, cause], `the handler of "${definition.name}" failed, and the cancel of its checkout failed`);
       });
-    };
 
     const toolCall: ToolCall = {
-      get session() {
-        return activeSession;
+      get activeQuote() {
+        return activeQuote;
       },
-      get sessionId() {
-        return activeSession?.sessionId ?? null;
+      get quoteId() {
+        return activeQuote?.quoteId ?? null;
       },
       get checkoutId() {
-        return activeSession?.checkoutId ?? null;
+        return activeQuote?.checkoutId ?? null;
       },
       get checkout() {
-        return activeSession?.snapshot ?? null;
+        return activeQuote?.snapshot ?? null;
       },
-      billingSession: resolveTargetSession,
-      setBillingSession,
-      setSessionId,
-      setCheckoutId,
-      sessionStatus,
-      startBillingSession: startBillingSessionCall,
-      emitLineItem,
+      quote: nameQuote,
+      quoteStatus: (quoteId) => quoteOf(quoteId).status(),
       emitCharge: emitChargeCall,
       chargeStep: chargeStepCall,
       billFixedLines: billFixedLinesCall,
@@ -583,10 +375,10 @@ export function tool<Args, Ctx>(
       updatePricing: updatePricingCall,
       close: closeCall,
       cancel: cancelCall,
-      reverse: reverseCall,
-      updateReceipt: updateReceiptCall,
-      cancelSubscription: cancelSubscriptionCall,
-      getCheckout: getCheckoutCall,
+      reverse: ({checkoutId, ...rest} = {}) => checkoutQuote('reverse', checkoutId).reverse(rest),
+      updateReceipt: ({checkoutId, ...rest}) => checkoutQuote('updateReceipt', checkoutId).updateReceipt(rest),
+      cancelSubscription: ({checkoutId, ...rest} = {}) => checkoutQuote('cancelSubscription', checkoutId).cancelSubscription(rest),
+      getCheckout: (checkoutId) => checkoutQuote('getCheckout', checkoutId).get(),
     };
 
     let output: McpToolResult;
@@ -594,12 +386,13 @@ export function tool<Args, Ctx>(
       output = normalizeToolResult(await handler(args, toolCall));
     } catch (err) {
       if (err instanceof PaymentNotAdmitted) return err.result;
-      if (shouldAutoClose && !settledManually) await autoCancel(err);
+      if (shouldAutoClose && !settledManually && activeQuote) await autoCancel(activeQuote, err);
       throw err;
     }
-    if (!shouldAutoClose || settledManually || !activeSession) return output;
+    const quote = activeQuote as Quote | null;
+    if (!shouldAutoClose || settledManually || !quote) return output;
     if (output.isError) {
-      await autoCancel();
+      await autoCancel(quote);
       return output;
     }
     try {
@@ -608,11 +401,11 @@ export function tool<Args, Ctx>(
       if (err instanceof PaymentNotAdmitted) return err.result;
       throw err;
     }
-    const checkoutId = activeSession.checkoutId;
+    const checkoutId = quote.checkoutId;
     if (!checkoutId) {
-      return okRefused('ap2_mandate_missing', `billing session "${activeSession.sessionId ?? ''}" has no checkout yet`).response;
+      return okRefused('checkout_not_approved', `quote "${quote.quoteId ?? ''}" has no checkout yet`).response;
     }
-    const closed = await closeWithRetry(activeSession, {
+    const closed = await closeWithRetry(quote, {
       orderId: `ord_${checkoutId}`,
       proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
       content: output.content,

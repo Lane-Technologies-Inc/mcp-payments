@@ -1,8 +1,8 @@
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
-import {CartSchema, LineItemDefinitionSchema, LineItemUploadSchema} from '@getonlane/mcp-payments-proto/processor/v1';
+import {QuoteSchema, LineItemDefinitionSchema, LineItemUploadSchema} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {describe, expect, it} from 'vitest';
-import {BillingSessionSnapshot, cartDiscountRefusal, discountCentsFor} from './cart.js';
+import {QuoteSnapshot, quoteDiscountRefusal, discountCentsFor} from './quote.js';
 import {
   BasePrice,
   DiscountPrice,
@@ -23,7 +23,7 @@ import {
   lineItemHash,
   lineItemOf,
 } from './line-items.js';
-import {startBillingSessionFields} from '../checkout/handoff.js';
+import {freezeLinesOf} from '../checkout/handoff.js';
 import {CartMandate, computeCartHash, verifyCartMandateIntegrity} from '../mandates/cart-mandate.js';
 
 const wire = <D extends DescMessage>(schema: D, init: MessageInitShape<D>): MessageShape<D> =>
@@ -33,7 +33,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
   it('constructs DiscountPrice only for strictly negative integer cents and exposes negative totals', () => {
     const off = new DiscountPrice({amount_cents: -500});
     expect(off).toMatchObject({type: 'discount', amount_cents: -500});
-    expect([off.quotedCents, off.dueNowCents]).toEqual([-500, -500]);
+    expect([off.expectedCents, off.dueNowCents]).toEqual([-500, -500]);
     expect(JSON.stringify(off)).toBe('{"type":"discount","amount_cents":-500}');
     expect(Object.isFrozen(off)).toBe(true);
 
@@ -73,75 +73,64 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off Report', appliesToLineItemId: 'report'});
     const discount = new DiscountPrice({amount_cents: -500});
 
-    const discountLine = BillingSessionSnapshot.line(promo, {price: discount});
+    const discountLine = QuoteSnapshot.line(promo, {price: discount});
     expect(discountLine).toMatchObject({
       id: 'promo-5',
       applies_to_id: 'report',
       price: {type: 'discount', amount_cents: -500},
     });
 
-    expect(() => BillingSessionSnapshot.line(report, {price: discount})).toThrow(TypeError);
+    expect(() => QuoteSnapshot.line(report, {price: discount})).toThrow(TypeError);
     const spoofed = {...report, appliesToLineItemId: 'other'};
-    expect(() => BillingSessionSnapshot.line(spoofed, {price: discount})).toThrow(TypeError);
-    expect(() => BillingSessionSnapshot.line(promo, {price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
-    expect(() => BillingSessionSnapshot.line(promo, {price: new VariablePrice({billing_terms: 'per call'})})).toThrow(TypeError);
-    expect(() => BillingSessionSnapshot.line(promo, {price: new RecurringPrice({amount_cents: 500, frequency: 'MONTHLY'})})).toThrow(TypeError);
+    expect(() => QuoteSnapshot.line(spoofed, {price: discount})).toThrow(TypeError);
+    expect(() => QuoteSnapshot.line(promo, {price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
+    expect(() => QuoteSnapshot.line(promo, {price: new VariablePrice({billing_terms: 'per call', open: {max_cents_per_charge: 1_000_000}})})).toThrow(TypeError);
+    expect(() => QuoteSnapshot.line(promo, {price: new RecurringPrice({amount_cents: 500, frequency: 'MONTHLY'})})).toThrow(TypeError);
 
     expect(() => lineFields({item: report, price: discount})).toThrow(TypeError);
     expect(() => lineFields({item: promo, price: new FixedPrice({amount_cents: 500})})).toThrow(TypeError);
     expect(() =>
-      startBillingSessionFields('sess_1', {
-        caller: {sub: 'buyer_1'},
-        tool: 'buy',
-        argsHash: '0'.repeat(64),
-        price: discount,
-      }),
+      freezeLinesOf('sess_1', {tool: 'buy', price: discount}),
     ).toThrow(TypeError);
     expect(() =>
-      startBillingSessionFields('sess_1', {
-        caller: {sub: 'buyer_1'},
-        tool: 'buy',
-        argsHash: '0'.repeat(64),
-        item: report,
-        price: discount,
-      }),
+      freezeLinesOf('sess_1', {tool: 'buy', item: report, price: discount}),
     ).toThrow(TypeError);
   });
 
   it('computes net totals, supports merging and partial removal, and validates session-level discount targets', () => {
     const report = defineLineItem({id: 'report', title: 'Executive report'});
     const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off', appliesToLineItemId: 'report'});
-    const reportLine = BillingSessionSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
-    const promoLine = BillingSessionSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -500})});
+    const reportLine = QuoteSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
+    const promoLine = QuoteSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -500})});
 
-    let session = new BillingSessionSnapshot().add(reportLine) as BillingSessionSnapshot;
-    session = session.add(promoLine) as BillingSessionSnapshot;
-    expect([session.predictedBudgetCents, session.dueNowCents]).toEqual([1000, 1000]);
+    let session = new QuoteSnapshot().add(reportLine) as QuoteSnapshot;
+    session = session.add(promoLine) as QuoteSnapshot;
+    expect([session.expectedTotalCents, session.dueNowCents]).toEqual([1000, 1000]);
     expect(discountCentsFor(session.lineItems, 'report')).toBe(-500);
-    expect(cartDiscountRefusal(session.lineItems)).toBeNull();
+    expect(quoteDiscountRefusal(session.lineItems)).toBeNull();
 
-    const doubled = session.add(promoLine) as BillingSessionSnapshot;
+    const doubled = session.add(promoLine) as QuoteSnapshot;
     expect(doubled.lineItems.find((p) => p.id === 'promo-5')).toMatchObject({
       quantity: 2,
       price: {type: 'discount', amount_cents: -1000},
     });
-    expect(doubled.predictedBudgetCents).toBe(500);
+    expect(doubled.expectedTotalCents).toBe(500);
 
-    const halved = doubled.remove('promo-5', 1) as BillingSessionSnapshot;
+    const halved = doubled.remove('promo-5', 1) as QuoteSnapshot;
     expect(halved.lineItems.find((p) => p.id === 'promo-5')).toMatchObject({
       quantity: 1,
       price: {type: 'discount', amount_cents: -500},
     });
-    expect(halved.predictedBudgetCents).toBe(1000);
+    expect(halved.expectedTotalCents).toBe(1000);
 
-    const orphan = new BillingSessionSnapshot([{lineItem: promoLine}]);
-    expect(cartDiscountRefusal(orphan.lineItems)).toMatch(/not a non-discount line item on the billing session/);
+    const orphan = new QuoteSnapshot([{lineItem: promoLine}]);
+    expect(quoteDiscountRefusal(orphan.lineItems)).toMatch(/not a non-discount line item on the quote/);
 
-    const excessive = new BillingSessionSnapshot([
+    const excessive = new QuoteSnapshot([
       {lineItem: reportLine},
-      {lineItem: BillingSessionSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -2000})})},
+      {lineItem: QuoteSnapshot.line(promo, {price: new DiscountPrice({amount_cents: -2000})})},
     ]);
-    expect(cartDiscountRefusal(excessive.lineItems)).toMatch(/exceed its price/);
+    expect(quoteDiscountRefusal(excessive.lineItems)).toMatch(/exceed its price/);
   });
 
   it('round-trips DiscountPrice, DiscountLineItem, and LineItem across protobuf and CartMandate integrity checks', () => {
@@ -164,11 +153,11 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     expect(uploadBack).toBeInstanceOf(DiscountLineItem);
     expect((uploadBack as DiscountLineItem).appliesToLineItemId).toBe('report');
 
-    const reportLine = BillingSessionSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
-    const promoLine = BillingSessionSnapshot.line(promo, {price: discount});
-    const session = new BillingSessionSnapshot([{lineItem: reportLine}, {lineItem: promoLine}], 'chk_disc_1');
-    const sessionBack = BillingSessionSnapshot.fromProto(wire(CartSchema, session.toProto('sess_1')));
-    expect([sessionBack.predictedBudgetCents, sessionBack.dueNowCents]).toEqual([1000, 1000]);
+    const reportLine = QuoteSnapshot.line(report, {price: new FixedPrice({amount_cents: 1500})});
+    const promoLine = QuoteSnapshot.line(promo, {price: discount});
+    const session = new QuoteSnapshot([{lineItem: reportLine}, {lineItem: promoLine}], 'chk_disc_1');
+    const sessionBack = QuoteSnapshot.fromProto(wire(QuoteSchema, session.toProto('sess_1')));
+    expect([sessionBack.expectedTotalCents, sessionBack.dueNowCents]).toEqual([1000, 1000]);
     expect(sessionBack.lineItems[1]).toMatchObject({
       id: 'promo-5',
       applies_to_id: 'report',

@@ -1,7 +1,7 @@
 # `mcp-use` Starter (`@getonlane/mcp-payments`)
 
 Bootstrap an `mcp-use` 2.x server that charges for a tool with `@getonlane/mcp-payments`
-(`lane.fromContext(ctx).startBillingSession(...)` + `lane.registerTools(tools)`). Lane signs, stores, and settles
+with a fixed-price `lane.paidTool`. Lane signs, stores, and settles
 with your per-server `clientId` and `clientSecret`, so the server needs no keys or database of its own.
 
 ## Required setup (do this first)
@@ -15,7 +15,7 @@ with your per-server `clientId` and `clientSecret`, so the server needs no keys 
 3. **Implement caller authentication in `src/caller.ts`.** Implement `callerFromVerifiedToken` before you test
    paid calls or deploy: until then, every request with a bearer token fails closed. Verify the token with your
    authorization server and return `{sub, clientResource}` from its verified claims. `sub` is the user (Lane isolates
-   billing sessions and checkouts per `sub`), and optional `clientResource` is the calling agent's canonical HTTPS URL
+   quotes and checkouts per `sub`), and optional `clientResource` is the calling agent's canonical HTTPS URL
    (for example its Client ID Metadata Document URL). Never pass the bearer token as either value.
 
 ## Run the server
@@ -35,5 +35,5 @@ RESOURCE=https://mcp.example.com/mcp \
 pnpm dev
 ```
 
-The agent sends the same `cart_id` on the initial tool call and on the paid retry after the buyer approves the
+The agent sends the same `quote_id` on the initial tool call and on the paid retry after the buyer approves the
 checkout link.

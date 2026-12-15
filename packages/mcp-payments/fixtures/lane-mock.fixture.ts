@@ -3,14 +3,14 @@ import {timestampFromMs} from '@bufbuild/protobuf/wkt';
 import {createConnectRouter, createRouterTransport, type ConnectRouter, type Interceptor, type ServiceImpl, type Transport} from '@connectrpc/connect';
 import {createFetchHandler} from '@connectrpc/connect/protocol';
 import {PROOF_EVIDENCE, disputeFileFromProto, type DisputeContest} from '../src/checkout/delivery.js';
-import {AttributionStatus, DisputeEvidenceStatus, type SubmitDisputeEvidenceRequest} from '@getonlane/mcp-payments-proto/processor/v1';
-import {DisputeService, PaymentMethodService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {type SubmitDisputeEvidenceRequest} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {AttributionStatus, DisputeEvidenceStatus} from '@getonlane/mcp-payments-proto/processor/v1';
+import {DisputeService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {LANE_PROCESSOR} from '../src/transport/providers.js';
-import type {SavedCard} from '../src/checkout/payment-methods.js';
 import {registry} from './proto-registry.fixture.js';
 
 export const LANE_SERVICES: readonly DescService[] = [...registry].filter(
-  (d): d is DescService => d.kind === 'service' && d.typeName.startsWith('mcp_payments.'),
+  (d): d is DescService => d.kind === 'service' && d.typeName.startsWith('mcp_payments.') && !d.typeName.startsWith('mcp_payments.wallet.'),
 );
 
 export type Sent = {url: string; method: string; headers: Headers};
@@ -79,14 +79,14 @@ export function contestOf(req: SubmitDisputeEvidenceRequest): DisputeContest {
 }
 
 export type ProcessorCall = {
-  rpc: 'submitDisputeEvidence' | 'acceptDispute' | 'listCustomerPaymentMethods' | 'detachPaymentMethod';
+  rpc: 'submitDisputeEvidence' | 'acceptDispute';
   id: string;
   idempotencyKey?: string;
   contest?: DisputeContest;
   reason?: string;
 };
 
-export function laneProcessorRoutes(calls: ProcessorCall[], cards: readonly SavedCard[] = []) {
+export function laneProcessorRoutes(calls: ProcessorCall[]) {
   const receipt = (disputeId: string, status: DisputeEvidenceStatus) => ({
     outcome: {
       case: 'receipt' as const,
@@ -94,25 +94,31 @@ export function laneProcessorRoutes(calls: ProcessorCall[], cards: readonly Save
     },
   });
   return (registrar: LaneMockRegistrar) =>
-    registrar
-      .service(DisputeService, {
-        submitDisputeEvidence: async (req) => {
-          calls.push({rpc: 'submitDisputeEvidence', id: req.disputeId, idempotencyKey: req.idempotencyKey, contest: contestOf(req)});
-          return receipt(req.disputeId, DisputeEvidenceStatus.SUBMITTED);
-        },
-        acceptDispute: async (req) => {
-          calls.push({rpc: 'acceptDispute', id: req.disputeId, idempotencyKey: req.idempotencyKey, ...(req.reason !== undefined ? {reason: req.reason} : {})});
-          return receipt(req.disputeId, DisputeEvidenceStatus.ACCEPTED);
-        },
-      })
-      .service(PaymentMethodService, {
-        listCustomerPaymentMethods: async (req) => {
-          calls.push({rpc: 'listCustomerPaymentMethods', id: req.customerId});
-          return {outcome: {case: 'list', value: {paymentMethods: cards.map((c) => ({...c}))}}};
-        },
-        detachPaymentMethod: async (req) => {
-          calls.push({rpc: 'detachPaymentMethod', id: req.cardId});
-          return {outcome: {case: 'detached', value: {}}};
-        },
-      });
+    registrar.service(DisputeService, {
+      submitDisputeEvidence: async (req) => {
+        calls.push({rpc: 'submitDisputeEvidence', id: req.disputeId, idempotencyKey: req.idempotencyKey, contest: contestOf(req)});
+        return receipt(req.disputeId, DisputeEvidenceStatus.SUBMITTED);
+      },
+      acceptDispute: async (req) => {
+        calls.push({rpc: 'acceptDispute', id: req.disputeId, idempotencyKey: req.idempotencyKey, ...(req.reason !== undefined ? {reason: req.reason} : {})});
+        return receipt(req.disputeId, DisputeEvidenceStatus.ACCEPTED);
+      },
+    });
 }
+
+export const frozenAnswer = (quoteId: string, checkoutId: string, duplicate = false) => ({
+  outcome: {
+    case: 'frozen' as const,
+    value: {
+      quoteId,
+      checkoutId,
+      cartMandateJws: 'h.p.s',
+      cartHash: `sha256:${'0'.repeat(64)}`,
+      lineItems: [],
+      expectedTotalCents: 0n,
+      maximumTotalCents: 0n,
+      expiresAt: timestampFromMs(Date.parse('2099-01-01T00:00:00.000Z')),
+      duplicate,
+    },
+  },
+});

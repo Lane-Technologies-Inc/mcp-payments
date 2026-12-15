@@ -1,8 +1,10 @@
 import {create} from '@bufbuild/protobuf';
 import {Code, ConnectError} from '@connectrpc/connect';
 import {describe, expect, it} from 'vitest';
-import {FixedPrice, LaneManagedApiError, computeProofHash, createLanePayments, generateLaneKeyPair} from '../index.js';
-import {BillingService, CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {LanePaymentsError, computeProofHash, createLanePayments} from '../index.js';
+import {FixedPrice} from '../line-items/prices.js';
+import {generateLaneKeyPair} from '../signing.js';
+import {BillingService, CheckoutService, QuoteService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {SigningRequiredSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {CartMandate} from '../mandates/cart-mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../mandates/receipts.js';
@@ -48,7 +50,7 @@ function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): 
     tool_call: {tool_name: req.tool, args_hash: req.argsHash},
     line_items: lineItems,
     maximum_total_cents: 500,
-    predicted_budget_cents: 500,
+    expected_total_cents: 500,
     currency: 'USD',
     accepted_processors: [PROCESSOR],
   });
@@ -117,8 +119,15 @@ const resubmitted = () => {
 
 function tamperingServer(tamper: Tamper) {
   return laneMock((router) => {
+    router.service(QuoteService, {
+      freezeQuote: async (req) => {
+        if (req.signedMandates.length) return resubmitted();
+        const sub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
+        const cart = cartOf({tool: req.toolBinding?.tool ?? '', argsHash: req.toolBinding?.argsHash ?? '', caller: {sub}});
+        return {outcome: signingRequired(tamper({checkoutId: CHECKOUT, mandates: [cart]}))};
+      },
+    });
     router.service(CheckoutService, {
-      requirePayment: async (req) => (req.signedMandates.length ? resubmitted() : {outcome: signingRequired(tamper({checkoutId: CHECKOUT, mandates: [cartOf(req)]}))}),
       closeCheckout: async (req) => (req.signedMandates.length ? resubmitted() : {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: orderOf(req)}))}),
       updateCheckoutReceipt: async (req) =>
         req.signedMandates.length ? resubmitted() : {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: [deliveryOf(req)]}))},
@@ -126,10 +135,6 @@ function tamperingServer(tamper: Tamper) {
     router.service(BillingService, {
       emitCharge: async (req) => {
         if (req.signedMandates.length) return resubmitted();
-        if (req.cartId !== undefined) {
-          const cart = cartOf({tool: req.tool ?? '', argsHash: req.argsHash ?? '', caller: {sub: CALLER.sub}});
-          return {outcome: signingRequired(tamper({checkoutId: CHECKOUT, mandates: [cart]}))};
-        }
         return {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: [receiptOf(req)]}))};
       },
       emitCharges: async (req) => ({
@@ -148,20 +153,11 @@ function tamperingServer(tamper: Tamper) {
   });
 }
 
-type Rpc = 'requirePayment' | 'emitCharge' | 'emitChargeOnCart' | 'emitCharges' | 'closeCheckout' | 'updateCheckoutReceipt';
+type Rpc = 'freezeQuote' | 'emitCharge' | 'emitCharges' | 'closeCheckout' | 'updateCheckoutReceipt';
 
 const CALLS: Record<Rpc, (actor: ReturnType<ReturnType<typeof createLanePayments>['as']>) => Promise<unknown>> = {
-  requirePayment: (a) => a.startBillingSession({tool: 'buy_widget', sessionId: 'sess_prep', args: {sku: 'w1'}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}),
+  freezeQuote: (a) => a.quote('sess_prep').freeze({tool: 'buy_widget', args: {sku: 'w1'}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}),
   emitCharge: (a) => a.emitCharge({checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 250, idempotencyKey: 'k_one'}),
-  emitChargeOnCart: (a) =>
-    a.emitCharge({
-      sessionId: 'sess_prep',
-      lineItemId: 'p_1',
-      idempotencyKey: 'k_cart',
-      tool: 'buy_widget',
-      args: {sku: 'w1'},
-      lineItems: [{lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}],
-    }),
   emitCharges: (a) =>
     a.emitCharges([
       {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
@@ -177,26 +173,14 @@ const first =
 const claim = (patch: Record<string, unknown>) => first((m) => ({...m, claims: {...m.claims, ...patch}}));
 
 const VALUE_TAMPER: Record<Rpc, [string, Tamper]> = {
-  requirePayment: [
+  freezeQuote: [
     'a cart line price',
     first((m) => ({
       ...m,
       claims: rehashed({
         ...m.claims,
         maximum_total_cents: 1,
-        predicted_budget_cents: 1,
-        line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
-      }),
-    })),
-  ],
-  emitChargeOnCart: [
-    'a cart line price',
-    first((m) => ({
-      ...m,
-      claims: rehashed({
-        ...m.claims,
-        maximum_total_cents: 1,
-        predicted_budget_cents: 1,
+        expected_total_cents: 1,
         line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: 1}}],
       }),
     })),
@@ -222,14 +206,14 @@ const TAMPERS: [string, RegExp, (rpc: Rpc) => Tamper][] = [
   [
     'a mandate kind that the rpc does not sign',
     /kind/,
-    (rpc) => first((m) => ({...m, kind: rpc === 'emitChargeOnCart' ? 'order_confirmation' : OTHER_KIND[m.kind]})),
+    () => first((m) => ({...m, kind: OTHER_KIND[m.kind]})),
   ],
   ['a repeated mandate kind', /repeats/, () => (a) => ({...a, mandates: [...a.mandates, a.mandates[0]!]})],
   ['a claim that the mandate does not define', /claims/, () => claim({admin: true})],
   ['a value of the call', /line_items\[0\]\.price|amount_cents|order_id|proof_hash/, (rpc) => VALUE_TAMPER[rpc][1]],
 ];
 
-const RPCS: Rpc[] = ['requirePayment', 'emitCharge', 'emitChargeOnCart', 'emitCharges', 'closeCheckout', 'updateCheckoutReceipt'];
+const RPCS: Rpc[] = ['freezeQuote', 'emitCharge', 'emitCharges', 'closeCheckout', 'updateCheckoutReceipt'];
 
 async function attempt(rpc: Rpc, tamper: Tamper) {
   const hook = webCryptoHook(await generateLaneKeyPair({kid: `k_${rpc}`}));
@@ -247,7 +231,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
       const {hook, outcome} = await attempt(rpc, tamper(rpc));
       expect('error' in outcome).toBe(true);
       const err = (outcome as {error: Error}).error;
-      expect(err).toBeInstanceOf(LaneManagedApiError);
+      expect(err).toBeInstanceOf(LanePaymentsError);
       expect(err).toMatchObject({status: 502, code: 'internal'});
       expect(err.message).toMatch(field);
       for (const value of [OTHER, EVIL, '99999', 'ord_forged_9', computeProofHash('forged')]) expect(err.message).not.toContain(value);
@@ -263,7 +247,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
 
   it.each([
     ['emitCharge', claim({amount_cents: 'many'})],
-    ['requirePayment', first((m) => ({...m, claims: {...m.claims, line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: -1}}]}}))],
+    ['freezeQuote', first((m) => ({...m, claims: {...m.claims, line_items: [{...(m.claims.line_items as Record<string, unknown>[])[0], price: {type: 'fixed', amount_cents: -1}}]}}))],
   ] as [Rpc, Tamper][])('refuses %s claims that do not form the mandate', async (rpc, tamper) => {
     const {hook, outcome} = await attempt(rpc, tamper);
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/do not form a/)});
@@ -272,27 +256,16 @@ describe('the client signs a prepared mandate only when it describes the call', 
   });
 
   it('refuses a cart prepared for another caller', async () => {
-    const {hook, outcome} = await attempt('requirePayment', first((m) => ({...m, claims: rehashed({...m.claims, sub: 'buyer_forged_9'})})));
+    const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, sub: 'buyer_forged_9'})})));
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/\bsub\b/)});
     expect((outcome as {error: Error}).error.message).not.toContain('buyer_forged_9');
     expect(hook.seen).toHaveLength(0);
   });
 
   it('refuses a cart prepared for other tool arguments', async () => {
-    const {hook, outcome} = await attempt('requirePayment', first((m) => ({...m, claims: rehashed({...m.claims, tool_call: {tool_name: 'buy_widget', args_hash: 'f'.repeat(64)}})})));
+    const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, tool_call: {tool_name: 'buy_widget', args_hash: 'f'.repeat(64)}})})));
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/tool_call\.args_hash/)});
     expect(hook.seen).toHaveLength(0);
-  });
-
-  it('refuses a cart that a charge prepared for another tool or other arguments, and one that binds a tool that the charge leaves unset', async () => {
-    for (const [field, toolCall] of [
-      ['tool_call.args_hash', {tool_name: 'buy_widget', args_hash: 'f'.repeat(64)}],
-      ['tool_call.tool_name', {tool_name: 'other_tool', args_hash: ''}],
-    ] as const) {
-      const {hook, outcome} = await attempt('emitChargeOnCart', first((m) => ({...m, claims: rehashed({...m.claims, tool_call: toolCall})})));
-      expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringContaining(field)});
-      expect(hook.seen).toHaveLength(0);
-    }
   });
 
   it('refuses a cart with a rogue accepted_processor, unbounded exp, injected extensions, or injected mandate_links', async () => {
@@ -305,7 +278,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
       ['extensions', {extensions: {'evil.ns': {grant: true}}}],
       ['mandate_links', {mandate_links: [{rel: 'confirms', targetId: 'm_1'}]}],
     ] as const) {
-      const {hook, outcome} = await attempt('requirePayment', first((m) => ({...m, claims: rehashed({...m.claims, ...patch})})));
+      const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, ...patch})})));
       expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringContaining(field)});
       expect((outcome as {error: Error}).error.message).not.toContain(rogue);
       expect(hook.seen).toHaveLength(0);
@@ -317,9 +290,8 @@ describe('the client signs a prepared mandate only when it describes the call', 
     const server = tamperingServer((a) => a);
     const lane = createLanePayments({clientId: 'mcpc_prepared', clientSecret: 'mcps_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
     await expect(
-      lane.as(CALLER).startBillingSession({
+      lane.as(CALLER).quote('sess_buyer_fields').freeze({
         tool: 'buy_widget',
-        sessionId: 'sess_buyer_fields',
         args: {sku: 'w1'},
         lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
@@ -328,9 +300,8 @@ describe('the client signs a prepared mandate only when it describes the call', 
     ).rejects.toMatchObject({status: 502, code: 'internal', message: expect.stringContaining('requested_buyer_fields')});
 
     await expect(
-      lane.as(CALLER).startBillingSession({
+      lane.as(CALLER).quote('sess_ttl').freeze({
         tool: 'buy_widget',
-        sessionId: 'sess_ttl',
         args: {sku: 'w1'},
         lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),

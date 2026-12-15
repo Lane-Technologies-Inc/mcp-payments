@@ -4,169 +4,147 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
 
 ## What this library does
 
-- `createLanePayments(config)` returns a `LanePayments` root: the members
-  `merchant`, `lineItems`, `identities`, `paymentMethods`,
-  `disputes` and `webhooks`, the methods that bind a client to one actor, and
-  `signMandate`.
-  `lane.as(caller)` and `lane.fromContext(ctx)` answer a `CallerClient`;
-  `lane.asMerchant()` answers a `MerchantClient`, which has no
-  `startBillingSession` and no `billingSession`. Every operation is a method of a client. A
-  `{...lane}` or `{...client}` copy runs no operation and throws `TypeError`.
-- The record calls Lane's `mcp_payments.processor.v1` services over Connect and HTTP
-  with every signer; only `signMandate` calls Lane's managed signer. With
-  `signer` or `signingKeys`, Lane prepares each mandate in a
-  `SigningRequired` answer. The SDK checks the claims against the call,
-  signs them in the merchant process and calls again with the JWS. Each
-  operation makes one call, or two with a merchant signer; `emitCharges`
-  bills a batch in one call, or two.
-- `apiKey` is optional in every config (pass `apiKey` for Bearer auth and/or
-  `headers` for custom request headers). `provider` names the processor
-  (default `LANE_PROCESSOR`) and `wallets` the wallets whose approval tool a
-  handoff may name (default `[LANE_WALLET]`). Read a provider's own entry
-  with `defineProvider(json)`; no release
-  of the SDK is needed for a new provider. The processor fixes the store, the
-  issuer keys and its host. The config has no field for a store, a processor
-  client, an accepted processor, an issuer key or a base URL. The processor
-  reads sandbox or live from the key.
-- Choose one part, the way to sign. Omit `signer` and `signingKeys` for Lane's
-  signer, or pass `signingKeys` (publish `await exportPublicJwks(signingKeys)`
-  at `signingJwksUri`), or pass a `signer` hook, a plain `SignerConfig`
-  object `{kid, alg, signingJwksUri, sign}`. Lane's store is the only store.
-- The `signer` hook signs bytes and nothing else: Lane prepares the payload,
-  the SDK checks it against the call and builds the JWS header, calls
-  `sign(signingInput)` and needs the raw signature
-  back (`R || S`, 64 bytes, for `ES256`). Use it for a KMS or an HSM key. Sign a
-  mandate of your own (`AP2Mandate` subclass, `defineMandateExtension`) with
-  `await lane.signMandate(mandate)`; no public parameter takes a signer.
-- `lane.lineItems` and `lane.identities` are typed `LaneLineItems` and
-  `LaneIdentities`; a merchant never constructs, extends or implements them.
-- Webhooks follow Standard Webhooks 1.0.0: the `webhook-id`,
-  `webhook-timestamp` and `webhook-signature` headers, a `v1,` base64
-  HMAC-SHA256 of `id.timestamp.body` keyed with the decoded `whsec_` secret,
-  300 seconds of tolerance, and the `{type, timestamp, data}` body envelope.
-  Register event callbacks in `webhooks.on`, with `lane.webhooks.on(event, cb)`
-  / `.on('*', cb)` / `.off(...)`, or per delivery in `lane.webhooks.handle(req, callbacks)`
-  (or standalone via `createWebhookHandler`); a handler gets `delivery.id`
-  (`webhook-id`) as its idempotency key.
-- The SDK sends no telemetry and has no telemetry or OTLP logging webhook
-  handlers. Configure `telemetry.events` and bare OTLP/JSON log export
-  webhooks in the Lane Console under Settings -> Webhooks.
-- `lane.paidTool(definition, handler)` is the simple abstraction for fixed-price
-  paid tools (`price` in integer cents or `FixedPrice`). It registers the
-  contract hash, authorizes via `startBillingSession` before running `handler`,
-  normalizes plain string/JSON returns into `McpToolResult`, bills the fixed
-  line on success, closes with delivery proof, and cancels on error.
-- `lane.tool(definition, handler)` is the flexible tool wrapper for multi-tool
-  billing sessions, variable/metered pricing, recurring subscriptions,
-  budget-only envelopes, discounts, and custom settlement. Handlers manage one
-  unified `BillingSession` (`ctx.session`, swappable via `ctx.setSessionId` /
-  `ctx.setCheckoutId`), stage line items (`ctx.emitLineItem`), check status
-  (`ctx.sessionStatus`), open/resume payment on demand
-  (`ctx.startBillingSession({ ..., autoClose? })`), run metered loops with
-  deterministic idempotency keys (`ctx.chargeStep`), bill (`ctx.emitCharge`,
-  `ctx.billFixedLines`), reprice (`ctx.updatePricing`), and settle (`ctx.close`,
-  `ctx.cancel`, `ctx.reverse`). Plain string and JSON returns are wrapped into
-  `McpToolResult`, and `PaymentNotAdmitted` is caught and returned as its MCP
-  result. Explicit `billingSession` selectors and `config.resolveBillingSession`
-  fail closed.
-- `client.emitCharge({sessionId, …})` charges the billing session of the caller
-  in place of a checkout: a session that no buyer approved answers
-  `payment_required` with the handoff of `startBillingSession`, and records once
-  the buyer approves. It binds the tool and the argument hash only when it names
-  `tool` and `args`. `emitCharges` opens no checkout.
-- Each recorded charge and reauthorization carries `authorization`, the
-  `AuthorizationSummary` of the window: the budget, the recorded total, the
-  remainder, the capture and the hold. Admission is synchronous; card capture
-  is asynchronous, and `capturedCents` is the state at the time of the answer.
-- `client.startBillingSession({tool, args, sessionId, …})` is the optional
-  paid-tool guard, for a tool that must not start unpaid or that binds the
-  approval to its exact arguments. The first call signs the `CartMandate`, opens
-  the processor session and answers `payment_required`. After the buyer
-  approves, the same call verifies the user-signed `OpenPaymentMandate` and the
-  processor's receipt and answers a `PaidCheckout` with `paid: true` and the
-  `Checkout`. A retry with the same approval answers the same paid answer again
-  until the merchant closes or cancels the checkout, so the tool delivers once
-  for each `checkoutId`.
-- `customerId` is the merchant's own opaque id for the user, never an email or
-  other personal data. The first purchase binds it to the buyer of the
-  approving wallet; a purchase that another buyer approves is refused with
-  `ap2_buyer_identity_mismatch`. Only `identities.update` moves the binding.
-- Every cart line has one `price`: `new FixedPrice({...})`,
-  `new VariablePrice({...})` or `new RecurringPrice({...})`. The constructor
-  throws `RangeError` for an invalid price, and a plain object does not
-  typecheck. A `variable` line needs `billing_terms`, plain text of 1 to 280 characters
-  that the wallet shows the buyer. A `variable` or `recurring` line takes an
-  optional `quote_cents`, the estimate of what it will bill. Lane signs
-  `maximum_total_cents`, the budget the buyer approves: the fixed amounts, the
-  quotes, 0 for a `variable` line without a quote and one period for a
-  `recurring` line without a quote. No line caps a charge; the processor holds
-  the budget.
-- Lane prices every cart in USD. No option sets a currency; the handoff, the
-  signed cart and the checkout carry `currency: 'USD'`, and Lane
-  refuses another currency with `invalid_request`.
-- After the paid call, every client (`CallerClient`, `MerchantClient`,
-  `BillingSession`, `PaidCheckout`, `ToolCall`) uses one aligned set of checkout
-  methods: `emitCharge` (one charge on one line, or an auto-derived
-  `EmitSubscription` start on a recurring line; await it before closing and pass
-  `follows` to order charges across replicas), `updatePricing`, `close`,
-  `cancel`, `reverse`, `updateReceipt`, and `cancelSubscription`.
-  `client.billingSession(target)` and `client.checkout(target)` return the
-  unified `BillingSession` handle (which `PaidCheckout` extends) with
-  `setSessionId` and `setCheckoutId` to swap targets in place, plus `start` and
-  `chargeStep`. Use `price.fixed`, `price.variable`, `price.recurring`, and
-  `price.discount` as camelCase builders for the frozen price classes.
-- The processor owns the hold, the budget, reauthorization and the subscription
-  schedule. The SDK reads the processor's checkout session; a merchant reads
-  the `Checkout` and the result of each operation.
-- Every URL option, field and answer is a WHATWG `URL`; a string throws
-  `TypeError` that names the field. Compare two URLs by `href`, or by `origin`
-  for an origin. JSON, JWS claims and stored records hold the `href` text.
-- Status, state, and outcome fields are typed as string literal unions matching
-  the wire strings (for example `'recorded'`, `'authorized'`, `'active'`). Compare
-  directly against string literals (`if (charge.status === 'recorded')`).
+- `createLanePayments(config)` returns a `LanePayments` root. Its config is
+  flat: `resource`, `resources`, `merchantId`, `signingJwksUri`, `clientId`,
+  `clientSecret`, `headers`, `provider`, `wallets`, `signingKeys` or `signer`,
+  `resolveCaller`, `resolveCallId`, `variableBudget`, `paymentMethods`,
+  `fetchImpl` and `webhooks`. `clientId` and `clientSecret` default to
+  `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`. `resource` is optional for a
+  sandbox credential.
+- The root holds `merchant`, `lineItems`, `identities`, `disputes` and
+  `webhooks`, the wrappers `paidTool` and `tool`, `release`, `capability` and
+  `signMandate`. `lane.as(caller)` and `lane.fromContext(ctx)` return a
+  `CallerClient`; `lane.asMerchant()` returns a `MerchantClient`, which has no
+  `quote`. A `{...lane}` copy runs no operation.
+- The SDK calls the `mcp_payments.merchant.v1` services of the processor over
+  Connect. With `signingKeys` or `signer`, the processor prepares each mandate
+  in a `SigningRequired` response, and the SDK checks the claims and signs in
+  your process. With neither, Lane signs.
+- `provider` names the processor (default `LANE_PROCESSOR`) and `wallets` the
+  wallets whose approval tool a handoff may name (default `[LANE_WALLET]`).
+  Import both and `defineProvider` from `@getonlane/mcp-payments/providers`.
+
+## The three billing shapes
+
+| Shape | API | Cart | The buyer approves |
+| --- | --- | --- | --- |
+| Fixed paid tool | `lane.paidTool({name, price: 500 \| price.fixed(500)}, handler)` | one frozen cart per call, quote id `<tool>:<args hash>` | each call |
+| Metered or variable paid tool | `lane.paidTool({name, price: price.metered(...) \| price.variable(...)}, handler)` | one shared budget cart per caller, quote id `paid@<variableBudget.name>` (default `paid@shared`) | once per budget |
+| Quote | `lane.tool(definition, handler)` or `lane.fromContext(ctx).quote(id)` | the lines you `add`, then `freeze()`, then `checkout()` | each frozen quote |
+
+Choose a shape:
+
+1. Each call has a known price: use a fixed `lane.paidTool`. The handler holds
+   no payment code. The wrapper bills the line, closes with the proof hash of
+   the output and cancels on a handler error.
+2. Calls draw on a budget (per query, per token, per outcome, an open amount
+   up to a cap): use a metered or variable `lane.paidTool`. Each call charges
+   after the handler succeeds with `call.charge({units})` (metered) or
+   `call.charge({cents})` (variable), and the charge carries a `proof_hash`.
+   `callFee` adds a per-call line (`price.metered` in the unit `call`).
+3. A purchase spans tools, has recurring or discount lines, is budget-only, or
+   you settle it yourself: use `lane.tool` or a quote handle. Settle with
+   `emitCharge`, `emitCharges`, `chargeStep`, `billFixedLines`,
+   `updatePricing`, `close` / `withReceipt`, `cancel`, `reverse`,
+   `updateReceipt`, `updateChargeReceipt` and `cancelSubscription`.
+
+Price kinds: fixed (integer cents or `price.fixed`), metered
+(`price.metered(terms, {unit, unitPriceCents, perUnits?, estimatedUnits?})`, a
+charge sends `usage`) and variable
+(`price.variable(terms, {maxCentsPerCharge})`, a charge sends `amountCents` up
+to the cap). `price.recurring` and `price.discount` build quote lines. Lane
+prices every cart in USD.
+
+## Pitfalls
+
+- **Freeze before checkout.** `quote.checkout()` on a quote that is not frozen
+  throws `PaymentNotAdmitted` with `quote_not_frozen`. Call
+  `quote.freeze({tool, args, ...})`, then `quote.checkout()`. A frozen quote
+  refuses `add` with `quote_frozen`; a changed purchase needs a new quote id
+  (or `freeze({newCheckout: true})` after a close).
+- **The shared cart key is the caller.** Every metered and variable paid tool
+  of one `LanePayments` shares one cart per `sub`. Register every such tool
+  before the first call. Two `LanePayments` of one merchant with different
+  tool sets need different `variableBudget.name` values. A new tool, price or
+  contract changes the cart, closes the old checkout and needs a new approval.
+- **A variable `paidTool` needs a per-call maximum.** A metered tool declares
+  exactly one of `unitsPerCall` or `maxUnitsPerCall`. A variable tool takes its
+  maximum from `price.variable(..., {maxCentsPerCharge})`; `maxCentsPerCall`
+  throws `TypeError`. The wrapper refuses a call that the remaining budget
+  cannot cover with `reauthorization_required` before the handler runs. A
+  top-up is a replacement mandate on the same checkout, which Lane verifies on
+  the next call. After the wallet declines a top-up, a repeat of its
+  `updatePricing` key gets `top_up_declined`, and the paid tool closes the
+  checkout and returns the handoff of a new cart.
+- **Evidence.** Every paid-tool charge carries the proof hash of the tool
+  output, or the hash that the handler sets with
+  `call.evidence(computeProofHash(...))`, and the tool name. Lane refuses a
+  charge on a line of another tool with `charge_invalid`. `computeProofHash` hashes the RFC
+  8785 text of plain JSON and throws `TypeError` for a `Date`, a `Map` or
+  `undefined`. Keep the evidence you hashed: return it from the
+  `dispute.evidence_requested` handler. `updateChargeReceipt` replaces the
+  proof hash of one charge later and keeps the old hash in
+  `prior_proof_hashes`, and answers `dispute_open` while a dispute on the
+  checkout is open.
+- The shared checkout closes when the budget cannot pay for the cheapest
+  call, on `lane.release(caller)`, on a wallet revoke, on a declined top-up,
+  or at expiry. A handler error bills nothing and keeps it open.
+- `resolveCallId` keys each paid-tool charge (default: the MCP `sessionId` and
+  `requestId`), so a retry of one call bills once. Without a `sessionId`, as on
+  a stateless transport, each call bills under a random key: return an id that
+  the client repeats on a retry.
+- Calls of one caller on the shared cart run one after the other in one
+  process. A handler must not call another metered or variable paid tool for
+  the same caller.
 
 ## Rules
 
-- Authenticate the caller in your own middleware. Bind it with
-  `lane.as(caller)`, or with `lane.fromContext(ctx)` and a `resolveCaller` in
-  the config. A client resolves its caller once, on its first operation.
-  Without a caller every operation fails closed with
-  `ap2_caller_unauthenticated`. The subject (`sub`) owns the carts and the
-  checkouts: a checkout of another `sub` answers `ap2_owner_mismatch`, and two
-  agent clients with one `sub` share them. A background worker uses
-  `lane.asMerchant()`.
-- Build `{sub, clientResource}` from the verified claims of the request token,
-  never from the token itself. `clientResource` is the optional canonical HTTPS
-  resource URL of the calling AI agent; it is not a secret, and the library
-  sends it to Lane.
-- Declare `resource: new URL(...)` (or `merchant: {resource, resources}`) in
-  `createLanePayments`. The SDK never derives the resource from a request header.
-- Pass `sessionId` on every call. Set it from your own session model, and pass the
-  same id on the first call and on the paid retry. The billing session id and the
-  caller select the checkout; nothing else does. A changed purchase needs a new
-  `sessionId`.
-- Take the lines from `price` (one line), `lineItems` (several lines) or the
-  `client.billingSession(sessionId)` billing session, never from both a call and
-  a billing session (`ap2_cart_lines_conflict`).
-- Read the totals from the `BillingSessionSnapshot` that `add`, `remove`,
-  `clear` and `items` answer (`predictedBudgetCents`, `dueNowCents`). A second
-  `add` of a line item at another price type or unit price, and a partial
-  `remove` that leaves part of a cent, are refused with `ap2_cart_lines_conflict`:
-  remove the line and add it again.
-- A retry must match the signed cart: another tool answers
-  `ap2_tool_revision_changed`, other arguments `ap2_args_hash_mismatch`, other
-  lines `ap2_cart_frozen`. A closed or cancelled session answers
-  `ap2_checkout_closed`. The store keeps the session id as `checkout.sessionId`.
-- Return `payment.response` when `!payment.paid`. Fulfil every line of
-  `payment.checkout.cart.line_items` after that.
-- On `reauthorization_required`, return the response; the agent shows the
-  approval URL. Retry the charge with the same `idempotencyKey`.
-- `emitCharge` automatically routes a `recurring` line to `EmitSubscription`
-  (in one RPC on `BillingSession` / `PaidCheckout` / `lane.tool`, or derived on
-  cold clients). Start it before `close`; it keeps billing after the close until
-  `cancelSubscription` or `cancel`. A period past the budget pauses it until the
-  buyer approves a new budget.
-- Register your tool contracts with `lane.registerTools(tools)`.
+- Authenticate the caller in your own middleware. Build
+  `{sub, clientResource?}` from the verified claims of the request token, never
+  from the token. Bind it with `lane.as(caller)`, or with
+  `lane.fromContext(ctx)` and `resolveCaller`. Without a caller, every
+  operation refuses with `caller_unauthenticated`. A checkout of another `sub`
+  refuses with `owner_mismatch`. A background worker uses `lane.asMerchant()`.
+- The SDK never derives the resource from a request header.
+- A quote handle names one quote for its life. The quote id and the caller
+  select the checkout. Read totals from the `QuoteSnapshot` that `add`,
+  `remove`, `clear` and `items` return.
+- A retry must match the signed cart: another tool refuses with
+  `tool_contract_changed`, other arguments with `tool_arguments_changed`, a
+  closed checkout with `checkout_closed`.
+- An operation that the buyer has not approved, or that Lane refuses, throws
+  `PaymentNotAdmitted`; return `err.result`. `lane.tool` and `lane.paidTool`
+  catch it for you. Any other failed call throws `LanePaymentsError`, whose
+  `code` is a `RefusalCode`, a request error code or an RPC status. Refusal
+  codes carry no `ap2_` prefix.
+- On `reauthorization_required` from `emitCharge`, return the response and
+  retry with the same `idempotencyKey` after the buyer approves.
+- A recurring line starts with `emitCharge` and keeps billing after `close`
+  until `cancelSubscription` or `cancel`.
+- `customerId` is your own opaque id for the user, never an email. Only
+  `identities.update` moves its binding.
+
+## The wallet handoff
+
+A `payment_required` result lists `wallets[]`, each a `WalletOption`
+`{wallet_id, name, checkout_url}` with a `tool` or an `approval_url`. The
+agent passes the `checkout_url` to the wallet. The wallet calls
+`mcp_payments.wallet.v1.CheckoutService` (`GetCheckout`, `SubmitApproval`,
+`Decline`, `Revoke`) at the `checkout_url`. The processor pushes only
+`checkout.reauthorization_requested` to the wallet. Card saving and approval
+with no screen are wallet policy; the merchant surface has no card option. The
+hosted wallet needs the buyer on its page for each new checkout.
+
+## Webhooks
+
+- The SDK handles the purchase webhooks of `WEBHOOK_EVENT_TYPES`: mandate,
+  subscription, settlement, hold and dispute events. Register callbacks in
+  `webhooks.on`, with `lane.webhooks.on(event, cb)`, or per delivery in
+  `lane.webhooks.handle(req, callbacks)`. A handler gets `delivery.id` as its
+  idempotency key.
+- Lane signs by Standard Webhooks 1.0.0 (`webhook-id`, `webhook-timestamp`,
+  `webhook-signature`, a `whsec_` secret, 300 seconds of tolerance).
+- Telemetry and OTLP log webhooks belong to the Lane Console, not the SDK.
 
 ## What this library does not do
 
@@ -174,12 +152,9 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   card keys in `extensions`.
 - It serves no HTTP route, advertises no capability by default and wraps no MCP
   server.
-- It reads no MCP session id or JSON-RPC request id; the merchant sets `cartId`
-  and `idempotencyKey`.
-- It never calls the wallet or the settlement backend of a processor; the
-  processor calls them.
+- It never calls the wallet or the settlement backend of a processor.
 - It never checks the mandate budget; the processor holds within it.
-- It sends no telemetry. The merchant's own observability is the merchant's.
+- It sends no telemetry.
 
 ## Source layout
 
@@ -216,25 +191,28 @@ the import and the rule when one breaks.
   values are used directly on internal wire types such as `Provider` (`Role`,
   `Protocol`, `AuthScheme`). `src/lib/proto.test.ts` pins every enum codec
   and scalar guard. `src/definitions.ts` holds only what the proto does not
-  define. Domain modules (`catalog/`, `checkout/`, `mandates/`, `signer/`,
+  define. Domain modules (`line-items/`, `checkout/`, `mandates/`, `signer/`,
   `webhooks/`) own explicit `toProto` and `fromProto` conversions directly
   against generated `@getonlane/mcp-payments-proto` messages without a generic
   reflection adapter. `transport/services.ts` holds the service descriptors
   and `<Service>Handlers` types, and `transport/connect.ts` holds `channelFor`,
-  `processorClients`, `answerOf`, `refusedError`, and `LaneManagedApiError`.
-- The shared features (`transport`, `catalog`, `mandates`, `signer`,
+  `processorClients`, `answerOf`, `refusedError`, and `LanePaymentsError`.
+- The shared features (`transport`, `line-items`, `mandates`, `signer`,
   `checkout`, `webhooks`) co-locate their types with their runtime modules and
   never import `src/client/`.
 - `src/client/` holds flat modules for the merchant SDK facade: `merchant.ts`,
   `base.ts`, `discovery.ts`, `charges.ts`, `pricing.ts`, `subscriptions.ts`,
-  `settlement.ts`, `checkout-handle.ts`, `session-cart.ts`,
-  `require-payment.ts`, `clients.ts`, `paid-tool.ts`, `tool.ts`, `webhooks.ts`,
-  and `create-lane-payments.ts`.
-- `src/conformance/` holds the service-definition-generated conformance suite
-  and SDK smoke modules: `fixtures.json` (single declarative JSON fixture file
-  with all 20 chained scenarios), `fixture-suite.ts`, `fixture-runner.ts`,
-  `specs.ts`, `harness.ts`, `universal.ts`, and `smoke.ts` (re-exported by
-  `src/conformance.ts`).
+  `settlement.ts`, `freeze-checkout.ts`, `quote.ts`, `clients.ts`,
+  `paid-tool.ts`, `variable-paid-tool.ts`, `tool.ts`, `webhooks.ts`, and
+  `create-lane-payments.ts`.
+- `src/conformance/` holds the conformance suites and the SDK smoke checks:
+  `specs.ts` (check catalogs and options), `harness.ts`, `merchant.ts` (the
+  processor checks that run through `createLanePayments` and the merchant
+  primitives), `processor-tier.ts` (the raw checks of the processor-tier
+  services, which no merchant primitive reaches), `wallet-actor.ts` (the wallet
+  that the processor suite plays at each `checkout_url`), `wallet-suite.ts`
+  (`runWalletConformance` and its in-process processor), `webhook-receiver.ts`,
+  `universal.ts` and `smoke.ts`, re-exported by `src/conformance.ts`.
 - The SDK holds no engine and no store. Server implementations depend only on
   `@getonlane/mcp-payments-proto` and never import `@getonlane/mcp-payments`.
 
@@ -242,16 +220,15 @@ Modules import concrete files directly: there are no internal `index.ts`
 barrels, no `src/entrypoints/` directory, and no pure type-only files that emit
 empty `.js` stubs into `dist/`. Neither folders nor individual files form an
 import cycle. `package.json` exports only `.` -> `src/index.ts` (minimal
-merchant SDK surface), `./conformance` -> `src/conformance.ts`
-(service-definition-generated conformance suite across all 13
-`mcp_payments.processor.v1` services plus packaged SDK smoke checks),
-`./conformance/fixtures.json` -> `dist/conformance/fixtures.json`, and
-`./package.json`; there are no cross-boundary protocol or internal subpath exports.
+merchant SDK surface), `./ap2`, `./signing`, `./providers`,
+`./providers/conformance` -> `src/conformance.ts` (the processor suite, the
+wallet suite and the packaged SDK smoke checks), and `./package.json`; there are no cross-boundary protocol or internal subpath exports.
 `bin/mcp-payments-conformance.mjs` provides the executable
 `mcp-payments-conformance` CLI (including `--smoke`), `.github/scripts/` holds
 CI/release/mirror automation scripts, `examples/custom-processor/` provides a
-standalone reference starter for the four mandate-only processor services plus
-`WalletService` using only `@getonlane/mcp-payments-proto`, and
+standalone reference starter for the three mandate-only processor services plus
+the wallet `CheckoutService` at each `checkout_url`, using only
+`@getonlane/mcp-payments-proto`, and
 `templates/multi-service-processor/` demonstrates single-port Connect router
 multiplexing and split-process hosting behind Caddy or nginx.
 
@@ -264,6 +241,6 @@ multiplexing and split-process hosting behind Caddy or nginx.
 - Wire contract: `@getonlane/mcp-payments-proto` owns `proto/mcp_payments/`,
   `buf.yaml`, and `pnpm proto:{lint,generate,check,breaking}`. A change to the
   wire updates `@getonlane/mcp-payments-proto` first; client codecs
-  (`catalog/prices.ts`, `catalog/products.ts`, `checkout/checkout.ts`,
+  (`line-items/prices.ts`, `line-items/line-items.ts`, `checkout/checkout.ts`,
   `checkout/handoff.ts`, `checkout/delivery.ts`, `mandates/receipts.ts`) follow
   when their messages change.

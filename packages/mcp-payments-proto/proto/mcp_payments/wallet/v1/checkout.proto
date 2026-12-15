@@ -1,0 +1,246 @@
+syntax = "proto3";
+
+package mcp_payments.wallet.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// The calls that a wallet makes to the processor for one checkout.
+//
+// The processor serves this service with the `checkout_url` of the checkout
+// as the Connect base URL, so a request never names a checkout: the URL does.
+// The URL holds an unguessable capability for one checkout. The processor
+// answers the RPC error NOT_FOUND for a URL that names no checkout, and for a
+// checkout that is closed, cancelled, declined, expired or revoked.
+//
+// The processor never calls a wallet, except to send the
+// `checkout.reauthorization_requested` webhook to the wallet that issued the
+// live payment mandate.
+service CheckoutService {
+  // The picture of the cart that the buyer approves.
+  rpc GetCheckout(GetCheckoutRequest) returns (GetCheckoutResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Approve the checkout, or a pending top-up of its budget, with a payment
+  // mandate that the wallet signed and the instrument that pays. The
+  // processor verifies the mandate with the key of its `iss` in the wallet
+  // registry, and refuses an issuer that the cart does not accept with
+  // `wallet_not_accepted`. A top-up is a replacement mandate on the same
+  // checkout and `cart_hash`.
+  rpc SubmitApproval(SubmitApprovalRequest) returns (SubmitApprovalResponse);
+  // Decline the checkout, or a pending top-up of its budget. The processor
+  // answers a rejection receipt that it signed.
+  rpc Decline(DeclineRequest) returns (DeclineResponse);
+  // End an approved budget. The processor records no further charge and
+  // settles what it recorded.
+  rpc Revoke(RevokeRequest) returns (RevokeResponse);
+}
+
+enum CheckoutStatus {
+  CHECKOUT_STATUS_UNSPECIFIED = 0;
+  CHECKOUT_STATUS_AWAITING_APPROVAL = 1;
+  CHECKOUT_STATUS_AUTHORIZED = 2;
+  // The checkout is authorized and a top-up of its budget awaits approval.
+  CHECKOUT_STATUS_TOP_UP_REQUESTED = 3;
+}
+
+// The merchant that signed the cart.
+message Merchant {
+  // The MCP resource URL of the merchant, the `iss` of the cart mandate.
+  string resource = 1;
+}
+
+// The tool that one line of a budget cart pays for.
+message LineTool {
+  string line_item_id = 1;
+  string tool = 2;
+  // `sha256:<64 lowercase hex>`.
+  string contract_hash = 3;
+}
+
+// A raise of the budget of an authorized checkout that awaits the buyer.
+message TopUp {
+  string reauthorization_id = 1;
+  // The budget of the live payment mandate, in integer cents.
+  int64 current_budget_cents = 2;
+  // What the processor recorded under the live payment mandate so far.
+  int64 recorded_cents = 3;
+  // The budget that the replacement mandate must name at least.
+  int64 requested_budget_cents = 4;
+  optional string reason = 5;
+}
+
+// The picture of the cart. Display the cart from the verified
+// `cart_mandate_jws`; the other fields restate it for convenience.
+message Checkout {
+  string checkout_id = 1;
+  CheckoutStatus status = 2;
+  Merchant merchant = 3;
+  // The cart mandate that the merchant signed, a compact JWS.
+  string cart_mandate_jws = 4;
+  // The claims of `cart_mandate_jws`.
+  google.protobuf.Struct cart_mandate = 5;
+  // The `sha256:` hash that the payment mandate names in `payment.reference`.
+  string cart_hash = 6;
+  repeated mcp_payments.common.v1.LineItem line_items = 7;
+  // The budget ceiling of the cart, in integer cents.
+  int64 maximum_total_cents = 8;
+  int64 expected_total_cents = 9;
+  // The ISO 4217 currency code. Every cart prices in USD only.
+  string currency = 10;
+  optional string description = 11;
+  // For a budget cart, the tool that each line pays for.
+  repeated LineTool line_tools = 12;
+  // When the cart, and with it the approval window, expires.
+  google.protobuf.Timestamp expires_at = 13;
+  // The issuers of the wallets whose payment mandate the cart accepts.
+  repeated string accepted_wallets = 14;
+  // The buyer fields that the payment mandate must disclose.
+  repeated mcp_payments.common.v1.BuyerField required_buyer_fields = 15;
+  // Present while a top-up of the budget awaits approval.
+  TopUp top_up = 16;
+  // The client id of the processor: the `aud` of the payment mandate.
+  string processor = 17;
+  // `sandbox` or `live`: the `environment` of the payment mandate.
+  string environment = 18;
+}
+
+message GetCheckoutRequest {}
+
+message GetCheckoutResponse {
+  oneof outcome {
+    Checkout checkout = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// A hold that the wallet placed on the processor's card rail for this
+// checkout.
+message HeldAuthorization {
+  string authorization_id = 1;
+}
+
+// A single-use token that the processor's hosted card fields minted. It is
+// never a card number.
+message ProcessorToken {
+  string token = 1;
+}
+
+// A reference to a card that this processor vaulted for the wallet. It is
+// never a card number.
+message VaultedCard {
+  string card_id = 1;
+}
+
+// What pays for the checkout.
+message PaymentInstrument {
+  oneof instrument {
+    HeldAuthorization held_authorization = 1;
+    ProcessorToken processor_token = 2;
+    VaultedCard vaulted_card = 3;
+  }
+}
+
+message SubmitApprovalRequest {
+  // The payment mandate that the wallet signed: a compact JWS, or an SD-JWT
+  // that discloses the required buyer fields.
+  string payment_mandate_jws = 1;
+  PaymentInstrument instrument = 2;
+  // The top-up that this approval answers.
+  optional string reauthorization_id = 3;
+  optional string idempotency_key = 4;
+  // Vault the card of a `processor_token` for later approvals of this
+  // wallet. The answer names it in `vaulted_card`.
+  bool vault_instrument = 5;
+}
+
+// A card that the processor vaulted for the wallet: its reference and what a
+// buyer reads. It never carries a card number or a security code.
+message VaultedCardSummary {
+  string card_id = 1;
+  string brand = 2;
+  string last4 = 3;
+  int32 exp_month = 4;
+  int32 exp_year = 5;
+}
+
+message Approved {
+  string checkout_id = 1;
+  // The `jti` of the payment mandate.
+  string payment_mandate_id = 2;
+  string payment_id = 3;
+  // The payment receipt that the processor signed, a compact JWS.
+  string payment_receipt_jws = 4;
+  // The budget of the payment mandate, in integer cents.
+  int64 budget_cents = 5;
+  // The card that the processor vaulted, when `vault_instrument` asked.
+  VaultedCardSummary vaulted_card = 6;
+}
+
+message SubmitApprovalResponse {
+  oneof outcome {
+    Approved approved = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message DeclineRequest {
+  optional string reason = 1;
+  // Decline this pending top-up and keep the authorized checkout. The
+  // processor then refuses the merchant's repeat of the top-up's idempotency
+  // key with `REFUSAL_CODE_TOP_UP_DECLINED`. A wallet that cannot ask its
+  // buyer to approve a top-up declines it, so the merchant stops asking.
+  optional string reauthorization_id = 2;
+  // A compact JWS that a wallet signed, with the `typ`
+  // `mcp-payments+decline+jwt` and the claims `iss`, `aud` (the processor),
+  // `checkout_id`, `iat`, `exp`, and `reauthorization_id` for a top-up. A
+  // checkout that awaits approval takes it from a wallet that the cart
+  // accepts; a top-up takes it from the issuer of the live payment mandate.
+  string decline_jws = 3;
+}
+
+message Declined {
+  string checkout_id = 1;
+  // The rejection receipt that the processor signed, a compact JWS.
+  string rejection_receipt_jws = 2;
+}
+
+message DeclineResponse {
+  oneof outcome {
+    Declined declined = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message RevokeRequest {
+  // A compact JWS that the issuer of the live payment mandate signed, with
+  // the `typ` `mcp-payments+revocation+jwt` and the claims `iss`, `aud` (the
+  // processor), `checkout_id`, `payment_mandate_id`, `iat` and `exp`.
+  string revocation_jws = 1;
+  optional string reason = 2;
+}
+
+message Revoked {
+  string checkout_id = 1;
+  // What the processor recorded and settles, in integer cents.
+  int64 recorded_cents = 2;
+}
+
+message RevokeResponse {
+  oneof outcome {
+    Revoked revoked = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// The payload of the Standard Webhooks event
+// `checkout.reauthorization_requested`, which the processor sends to the
+// webhook URL of the wallet that issued the live payment mandate. The wallet
+// answers with `GetCheckout` and `SubmitApproval` at `checkout_url`.
+message ReauthorizationRequestedEvent {
+  string checkout_url = 1;
+  string reauthorization_id = 2;
+  int64 requested_budget_cents = 3;
+  optional string reason = 4;
+}

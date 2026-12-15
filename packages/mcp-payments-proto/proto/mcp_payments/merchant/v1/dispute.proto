@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package mcp_payments.merchant.v1;
+
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/processor/v1/dispute.proto";
+
+// Merchant dispute messages for `DisputeService`.
+message SubmitDisputeEvidenceRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  // What the merchant delivered, when, and how it matches the order; 1 to 2000
+  // characters.
+  string summary = 3;
+  mcp_payments.processor.v1.ProofEvidence evidence = 4;
+  // At most seven supporting files.
+  repeated mcp_payments.processor.v1.DisputeFile files = 5;
+}
+
+message SubmitDisputeEvidenceResponse {
+  oneof outcome {
+    mcp_payments.processor.v1.DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message AcceptDisputeRequest {
+  string dispute_id = 1;
+  optional string idempotency_key = 2;
+  // A note from the merchant, who concedes and returns the funds.
+  optional string reason = 3;
+}
+
+message AcceptDisputeResponse {
+  oneof outcome {
+    mcp_payments.processor.v1.DisputeEvidenceReceipt receipt = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

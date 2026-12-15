@@ -17,9 +17,13 @@
       "processor": {
         "hostedCheckoutUrl": "https://checkout.getonlane.com/ap2",
         "services": [
-          "mcp_payments.processor.v1.CartService",
-          "mcp_payments.processor.v1.LineItemService"
-        ]
+          "mcp_payments.merchant.v1.QuoteService",
+          "mcp_payments.merchant.v1.LineItemService"
+        ],
+        "hostedWallet": {
+          "issuer": "https://checkout.getonlane.com",
+          "jwksUrl": "https://pay.getonlane.com/.well-known/hosted-wallet/jwks.json"
+        }
       }
     },
     {

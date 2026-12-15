@@ -55,7 +55,7 @@ export type HoldReauthorizationRequestedEvent = {
 export type MandateApprovedEvent = {
   event: 'mandate.approved';
   checkout_id: string;
-  cart_id: string;
+  quote_id: string;
   payment_mandate_id: string;
   payment_id: string;
   cart_hash: string;
@@ -73,7 +73,7 @@ export type MandateApprovedEvent = {
 export type MandateDeclinedEvent = {
   event: 'mandate.declined';
   checkout_id: string;
-  cart_id: string;
+  quote_id: string;
   cart_hash: string;
   declined_at: Instant;
 };
@@ -85,7 +85,7 @@ export type MandateDeclinedEvent = {
 export type MandateExpiredEvent = {
   event: 'mandate.expired';
   checkout_id: string;
-  cart_id: string;
+  quote_id: string;
   cart_hash: string;
   payment_mandate_id?: string;
   expired_at: Instant;
@@ -99,7 +99,7 @@ export type MandateExpiredEvent = {
 export type MandateCancelledEvent = {
   event: 'mandate.cancelled';
   checkout_id: string;
-  cart_id: string;
+  quote_id: string;
   cart_hash: string;
   payment_mandate_id?: string;
   payment_id?: string;
@@ -115,13 +115,29 @@ export type MandateCancelledEvent = {
 export type MandateReauthorizedEvent = {
   event: 'mandate.reauthorized';
   checkout_id: string;
-  cart_id: string;
+  quote_id: string;
   cart_hash: string;
   payment_mandate_id: string;
   supersedes_payment_mandate_id: string;
   maximum_total_cents: number;
   currency: typeof CURRENCY;
   reauthorized_at: Instant;
+};
+
+/**
+ * `mandate.revoked`: the wallet that issued the live payment mandate revoked it. The processor records no further
+ * charge and settles the `recorded_cents` it recorded. The merchant stops serving the checkout.
+ */
+export type MandateRevokedEvent = {
+  event: 'mandate.revoked';
+  checkout_id: string;
+  quote_id: string;
+  cart_hash: string;
+  payment_mandate_id: string;
+  recorded_cents: number;
+  currency: typeof CURRENCY;
+  reason?: string;
+  revoked_at: Instant;
 };
 
 /**
@@ -171,7 +187,7 @@ export type SettlementSucceededEvent = {
   event: 'settlement.succeeded';
   checkout_id: string;
   order_id: string;
-  cart_id?: string;
+  quote_id?: string;
   payment_mandate_id: string;
   payment_id: string;
   cart_hash: string;
@@ -188,7 +204,7 @@ export type SettlementFailedEvent = {
   event: 'settlement.failed';
   checkout_id: string;
   order_id: string;
-  cart_id?: string;
+  quote_id?: string;
   payment_mandate_id: string;
   payment_id?: string;
   cart_hash: string;
@@ -211,6 +227,7 @@ export type WebhookEvent =
   | MandateExpiredEvent
   | MandateCancelledEvent
   | MandateReauthorizedEvent
+  | MandateRevokedEvent
   | SubscriptionPausedEvent
   | SubscriptionResumedEvent
   | SubscriptionCancelledEvent
@@ -267,7 +284,7 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
   },
   'mandate.approved': {
     checkout_id: text,
-    cart_id: text,
+    quote_id: text,
     payment_mandate_id: text,
     payment_id: text,
     cart_hash: hash,
@@ -279,20 +296,20 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
   },
   'mandate.declined': {
     checkout_id: text,
-    cart_id: text,
+    quote_id: text,
     cart_hash: hash,
     declined_at: instant,
   },
   'mandate.expired': {
     checkout_id: text,
-    cart_id: text,
+    quote_id: text,
     cart_hash: hash,
     payment_mandate_id: optional(text),
     expired_at: instant,
   },
   'mandate.cancelled': {
     checkout_id: text,
-    cart_id: text,
+    quote_id: text,
     cart_hash: hash,
     payment_mandate_id: optional(text),
     payment_id: optional(text),
@@ -302,13 +319,23 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
   },
   'mandate.reauthorized': {
     checkout_id: text,
-    cart_id: text,
+    quote_id: text,
     cart_hash: hash,
     payment_mandate_id: text,
     supersedes_payment_mandate_id: text,
     maximum_total_cents: cents,
     currency: usd,
     reauthorized_at: instant,
+  },
+  'mandate.revoked': {
+    checkout_id: text,
+    quote_id: text,
+    cart_hash: hash,
+    payment_mandate_id: text,
+    recorded_cents: cents,
+    currency: usd,
+    reason: optional(text),
+    revoked_at: instant,
   },
   'subscription.paused': {
     checkout_id: text,
@@ -336,7 +363,7 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
   'settlement.succeeded': {
     checkout_id: text,
     order_id: text,
-    cart_id: optional(text),
+    quote_id: optional(text),
     payment_mandate_id: text,
     payment_id: text,
     cart_hash: hash,
@@ -350,7 +377,7 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
   'settlement.failed': {
     checkout_id: text,
     order_id: text,
-    cart_id: optional(text),
+    quote_id: optional(text),
     payment_mandate_id: text,
     payment_id: optional(text),
     cart_hash: hash,

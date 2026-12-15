@@ -3,9 +3,8 @@ syntax = "proto3";
 package mcp_payments.processor.v1;
 
 import "google/protobuf/timestamp.proto";
-import "mcp_payments/common/v1/common.proto";
 
-// Dispute messages for `DisputeService` and `ProcessorDisputeService`.
+// Dispute evidence messages for the merchant and the processor `DisputeService`.
 // What the merchant did with the dispute.
 enum DisputeEvidenceStatus {
   DISPUTE_EVIDENCE_STATUS_UNSPECIFIED = 0;
@@ -55,17 +54,6 @@ message DisputeFile {
   bytes data = 3;
 }
 
-message SubmitDisputeEvidenceRequest {
-  string dispute_id = 1;
-  optional string idempotency_key = 2;
-  // What the merchant delivered, when, and how it matches the order; 1 to 2000
-  // characters.
-  string summary = 3;
-  ProofEvidence evidence = 4;
-  // At most seven supporting files.
-  repeated DisputeFile files = 5;
-}
-
 message DisputeEvidenceReceipt {
   string dispute_id = 1;
   DisputeEvidenceStatus status = 2;
@@ -74,25 +62,4 @@ message DisputeEvidenceReceipt {
   // The proof hash that the checkout committed, when it committed one.
   optional string committed_proof_hash = 5;
   google.protobuf.Timestamp received_at = 6;
-}
-
-message SubmitDisputeEvidenceResponse {
-  oneof outcome {
-    DisputeEvidenceReceipt receipt = 1;
-    mcp_payments.common.v1.Refusal refusal = 2;
-  }
-}
-
-message AcceptDisputeRequest {
-  string dispute_id = 1;
-  optional string idempotency_key = 2;
-  // A note from the merchant, who concedes and returns the funds.
-  optional string reason = 3;
-}
-
-message AcceptDisputeResponse {
-  oneof outcome {
-    DisputeEvidenceReceipt receipt = 1;
-    mcp_payments.common.v1.Refusal refusal = 2;
-  }
 }

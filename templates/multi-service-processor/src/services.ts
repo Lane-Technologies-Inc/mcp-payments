@@ -1,6 +1,6 @@
 /**
- * @file Focused Connect service handlers for the multi-service processor starter template (`ProcessorSessionService`,
- * `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService`, `WalletService`) plus standard Connect
+ * @file Focused Connect service handlers for the multi-service processor starter template (`CheckoutService`,
+ * `BillingService`, `DisputeService`), the wallet `CheckoutService` at each `checkout_url`, plus standard Connect
  * router and Node HTTP helpers. Depends only on `@getonlane/mcp-payments-proto`, `@bufbuild/protobuf`,
  * `@connectrpc/connect`, and `jose`.
  */
@@ -9,34 +9,30 @@ import {createHash, createHmac, randomUUID, timingSafeEqual} from 'node:crypto';
 import {createServer, type IncomingMessage, type Server, type ServerResponse} from 'node:http';
 import {create, toBinary} from '@bufbuild/protobuf';
 import {timestampFromMs} from '@bufbuild/protobuf/wkt';
-import {Code, ConnectError, createConnectRouter, type ConnectRouter, type Interceptor, type ServiceImpl} from '@connectrpc/connect';
-import {createFetchHandler} from '@connectrpc/connect/protocol';
+import type {JsonObject} from '@bufbuild/protobuf';
+import {Code, ConnectError, createConnectRouter, createContextKey, createContextValues, type ConnectRouter, type HandlerContext, type Interceptor, type ServiceImpl} from '@connectrpc/connect';
+import {createFetchHandler, universalServerRequestFromFetch, universalServerResponseToFetch} from '@connectrpc/connect/protocol';
 import {SignJWT, decodeJwt, generateKeyPair, jwtVerify, type CryptoKey as JoseCryptoKey, type JWTPayload, type KeyObject as JoseKeyObject} from 'jose';
+import {RecurrenceFrequency, RefusalCode} from '@getonlane/mcp-payments-proto';
 import {
-  ApprovalCheckoutSchema,
   AttributionStatus,
-  BuyerVaultService,
+  BillingService,
+  ChargeRecordedSchema,
+  CheckoutPricingUpdatedSchema,
+  CheckoutReversedSchema,
+  CheckoutService,
   CheckoutSessionSchema,
   CheckoutSessionStatus,
   DisputeEvidenceReceiptSchema,
   DisputeEvidenceStatus,
-  PendingReauthorizationSchema,
-  ProcessorBillingService,
-  ProcessorChargeRecordedSchema,
-  ProcessorDisputeService,
-  ProcessorReauthorizationRequiredSchema,
-  ProcessorSessionService,
-  ProcessorSubscriptionRecordedSchema,
-  RecurrenceFrequency,
-  RefusalCode,
+  DisputeService,
+  ReauthorizationRequiredSchema,
   ReversalStatus,
-  SavedCardSchema,
-  SessionPricingUpdatedSchema,
-  SessionReversedSchema,
   SessionSubscriptionSchema,
+  SubscriptionRecordedSchema,
   SubscriptionStatus,
-  WalletService,
-} from '@getonlane/mcp-payments-proto';
+} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CheckoutSchema as WalletCheckoutSchema, CheckoutService as WalletCheckoutService, CheckoutStatus as WalletCheckoutStatus} from '@getonlane/mcp-payments-proto/wallet/v1';
 
 const API_VERSION = '2026-12-08';
 const API_VERSION_HEADER = 'mcp-payments-version';
@@ -197,6 +193,7 @@ type UnitRateClaim = {
   unit: string;
   unit_price_cents: number;
   per_units?: number;
+  estimated_units?: string;
 };
 
 type ChargeUsageClaim = {
@@ -226,16 +223,16 @@ type LineItemClaim = {
   applies_to_id?: string;
   price:
     | {type: 'fixed'; amount_cents: number}
-    | {type: 'variable'; billing_terms: string; quote_cents?: number; rate?: UnitRateClaim; estimated_units?: string}
-    | {type: 'recurring'; amount_cents: number; frequency: string; quote_cents?: number}
+    | {type: 'variable'; billing_terms: string; expected_cents?: number; rate?: UnitRateClaim; open?: {max_cents_per_charge: number}}
+    | {type: 'recurring'; amount_cents: number; frequency: string; expected_cents?: number}
     | {type: 'discount'; amount_cents: number};
 };
 
 type PendingReauthorizationRecord = {
   reauthorizationId: string;
   requestedBudgetCents: number;
-  predictedBudgetCents: number;
-  pendingLineQuotes: Map<string, number>;
+  expectedTotalCents: number;
+  pendingLineExpectedCents: Map<string, number>;
   reason?: string;
   approvalUrl: string;
 };
@@ -247,8 +244,8 @@ type SessionRecord = {
   cartHash: string;
   merchant: string;
   lineItems: LineItemClaim[];
-  variableLineQuotes: Map<string, number>;
-  predictedBudgetCents: number;
+  variableLineExpectedCents: Map<string, number>;
+  expectedTotalCents: number;
   description?: string;
   budgetCents: number;
   heldCents: number;
@@ -256,6 +253,10 @@ type SessionRecord = {
   capturedCents: number;
   currency: string;
   approvalUrl: string;
+  checkoutUrl: string;
+  acceptedWallets: string[];
+  rejectionReceiptJws?: string;
+  revoked?: boolean;
   buyerId?: string;
   paymentMandateId?: string;
   paymentId?: string;
@@ -275,16 +276,9 @@ type SessionRecord = {
   committedProofHash?: string;
 };
 
-type SavedCardRecord = {
-  cardId: string;
-  brand: string;
-  last4: string;
-  expMonth: number;
-  expYear: number;
-  label?: string;
-};
-
 const refuse = (code: RefusalCode, message: string) => ({outcome: {case: 'refusal' as const, value: {code, message}}});
+
+const WALLET_SESSION = createContextKey<SessionRecord | null>(null);
 
 const FREQ_TO_PROTO: Record<string, RecurrenceFrequency> = {
   DAILY: RecurrenceFrequency.DAILY,
@@ -321,7 +315,7 @@ function rateBounds(quantity: string, rate: UnitRateClaim): {floorCents: number;
   return {floorCents: Number(floor), ceilCents: Number(ceil), defaultCents: Math.max(1, Number(rounded))};
 }
 
-function quotedCentsOfLine(raw: unknown): {line: LineItemClaim; quoted: number} | null {
+function expectedCentsOfLine(raw: unknown): {line: LineItemClaim; expected: number} | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const line = raw as LineItemClaim;
   if (
@@ -339,11 +333,11 @@ function quotedCentsOfLine(raw: unknown): {line: LineItemClaim; quoted: number} 
   const p = line.price;
   if (p.type === 'fixed') {
     if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents < 0 || line.applies_to_id !== undefined) return null;
-    return {line, quoted: p.amount_cents};
+    return {line, expected: p.amount_cents};
   }
   if (p.type === 'variable') {
     if (typeof p.billing_terms !== 'string' || p.billing_terms.trim() === '' || line.applies_to_id !== undefined) return null;
-    if (p.quote_cents !== undefined && (!Number.isSafeInteger(p.quote_cents) || p.quote_cents < 0)) return null;
+    if (p.expected_cents !== undefined && (!Number.isSafeInteger(p.expected_cents) || p.expected_cents < 0)) return null;
     if (p.rate !== undefined) {
       if (
         typeof p.rate !== 'object' ||
@@ -356,24 +350,24 @@ function quotedCentsOfLine(raw: unknown): {line: LineItemClaim; quoted: number} 
         return null;
       }
     }
-    if (p.estimated_units !== undefined) {
-      if (!p.rate || !parsePositiveDecimal(p.estimated_units)) return null;
-    }
-    const derived = p.quote_cents ?? (p.rate && p.estimated_units ? (rateBounds(p.estimated_units, p.rate)?.defaultCents ?? 0) : 0);
-    return {line, quoted: derived};
+    if (p.rate?.estimated_units !== undefined && !parsePositiveDecimal(p.rate.estimated_units)) return null;
+    if ((p.rate === undefined) === (p.open === undefined)) return null;
+    if (p.open !== undefined && (!Number.isSafeInteger(p.open.max_cents_per_charge) || p.open.max_cents_per_charge < 1)) return null;
+    const derived = p.expected_cents ?? (p.rate?.estimated_units ? (rateBounds(p.rate.estimated_units, p.rate)?.defaultCents ?? 0) : 0);
+    return {line, expected: derived};
   }
   if (p.type === 'recurring') {
     if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents < 1 || !(p.frequency in FREQ_TO_PROTO)) return null;
-    if (p.quote_cents !== undefined && (!Number.isSafeInteger(p.quote_cents) || p.quote_cents < 0)) return null;
+    if (p.expected_cents !== undefined && (!Number.isSafeInteger(p.expected_cents) || p.expected_cents < 0)) return null;
     if (line.applies_to_id !== undefined) return null;
-    return {line, quoted: p.quote_cents ?? p.amount_cents};
+    return {line, expected: p.expected_cents ?? p.amount_cents};
   }
   if (p.type === 'discount') {
     if (!Number.isSafeInteger(p.amount_cents) || p.amount_cents >= 0) return null;
     if (typeof line.applies_to_id !== 'string' || line.applies_to_id.trim() === '' || line.applies_to_id.trim() === line.id) {
       return null;
     }
-    return {line, quoted: p.amount_cents};
+    return {line, expected: p.amount_cents};
   }
   return null;
 }
@@ -395,9 +389,10 @@ type VerifiedCartClaims =
       merchant: string;
       lineItems: LineItemClaim[];
       budgetCents: number;
-      predictedBudgetCents: number;
+      expectedTotalCents: number;
       description?: string;
       currency: string;
+      acceptedWallets: string[];
     }
   | {ok: false; code: RefusalCode; message: string};
 
@@ -429,18 +424,18 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
   if (typeof maxTotal !== 'number' || !Number.isSafeInteger(maxTotal) || maxTotal < 0) {
     return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws maximum_total_cents must be a non-negative integer'};
   }
-  const predictedBudget = claims.predicted_budget_cents !== undefined ? claims.predicted_budget_cents : maxTotal;
-  if (typeof predictedBudget !== 'number' || !Number.isSafeInteger(predictedBudget) || predictedBudget < 0 || predictedBudget > maxTotal) {
-    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws predicted_budget_cents is invalid'};
+  const expectedTotal = claims.expected_total_cents !== undefined ? claims.expected_total_cents : maxTotal;
+  if (typeof expectedTotal !== 'number' || !Number.isSafeInteger(expectedTotal) || expectedTotal < 0 || expectedTotal > maxTotal) {
+    return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws expected_total_cents is invalid'};
   }
   const description = typeof claims.description === 'string' && claims.description.trim() !== '' ? claims.description.trim() : undefined;
   const lineItems: LineItemClaim[] = [];
-  let quotedTotal = 0;
+  let expectedLineTotal = 0;
   for (const raw of claims.line_items) {
-    const parsed = quotedCentsOfLine(raw);
+    const parsed = expectedCentsOfLine(raw);
     if (!parsed) return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws contains an invalid line item'};
     lineItems.push(parsed.line);
-    quotedTotal += parsed.quoted;
+    expectedLineTotal += parsed.expected;
   }
   if (lineItems.length === 0) {
     if (maxTotal < 1) {
@@ -458,8 +453,8 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
         return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'discounts on fixed line item exceed its price'};
       }
     }
-    if (quotedTotal < 0 || predictedBudget < quotedTotal) {
-      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws predicted_budget_cents is below line items total'};
+    if (expectedLineTotal < 0 || expectedTotal < expectedLineTotal) {
+      return {ok: false, code: RefusalCode.INVALID_REQUEST, message: 'cart_mandate_jws expected_total_cents is below line items total'};
     }
   }
   const canonical: Record<string, unknown> = {
@@ -468,7 +463,7 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
     currency: 'USD',
     line_items: lineItems,
     maximum_total_cents: maxTotal,
-    predicted_budget_cents: predictedBudget,
+    expected_total_cents: expectedTotal,
     resource: claims.iss,
     session_owner: claims.sub,
     tool_call: {
@@ -479,6 +474,8 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
   };
   if (claims.environment !== undefined) canonical.environment = claims.environment;
   if (description !== undefined) canonical.description = description;
+  const acceptedWallets = Array.isArray(claims.accepted_wallets) ? [...new Set(claims.accepted_wallets.filter((w): w is string => typeof w === 'string'))].sort() : [];
+  if (acceptedWallets.length > 0) canonical.accepted_wallets = acceptedWallets;
   if (Array.isArray(claims.requested_buyer_fields) && claims.requested_buyer_fields.length > 0) {
     canonical.requested_buyer_fields = [...new Set(claims.requested_buyer_fields as string[])].sort();
   }
@@ -494,7 +491,7 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
   }
   const computed = `sha256:${createHash('sha256').update(canonicalJson(canonical)).digest('hex')}`;
   if (claims.cart_hash !== computed) {
-    return {ok: false, code: RefusalCode.AP2_CART_HASH_MISMATCH, message: 'cart_mandate_jws cart_hash does not match canonical cart claims'};
+    return {ok: false, code: RefusalCode.QUOTE_CHANGED, message: 'cart_mandate_jws cart_hash does not match canonical cart claims'};
   }
   return {
     ok: true,
@@ -502,9 +499,10 @@ function verifyCartMandateClaims(claims: JWTPayload, expectedCheckoutId: string)
     merchant: claims.iss,
     lineItems,
     budgetCents: maxTotal,
-    predictedBudgetCents: predictedBudget,
+    expectedTotalCents: expectedTotal,
     ...(description !== undefined ? {description} : {}),
     currency: 'USD',
+    acceptedWallets,
   };
 }
 
@@ -518,21 +516,24 @@ function toProtoPrice(price: LineItemClaim['price']) {
   if (price.type === 'fixed') return {type: {case: 'fixed' as const, value: {amountCents: BigInt(price.amount_cents)}}};
   if (price.type === 'discount') return {type: {case: 'discount' as const, value: {amountCents: BigInt(price.amount_cents)}}};
   if (price.type === 'variable') {
-    const rate = price.rate
+    const kind = price.rate
       ? {
-          unit: price.rate.unit,
-          unitPriceCents: BigInt(price.rate.unit_price_cents),
-          ...(price.rate.per_units !== undefined ? {perUnits: BigInt(price.rate.per_units)} : {}),
+          case: 'rate' as const,
+          value: {
+            unit: price.rate.unit,
+            unitPriceCents: BigInt(price.rate.unit_price_cents),
+            ...(price.rate.per_units !== undefined ? {perUnits: BigInt(price.rate.per_units)} : {}),
+            ...(price.rate.estimated_units !== undefined ? {estimatedUnits: price.rate.estimated_units} : {}),
+          },
         }
-      : undefined;
+      : {case: 'open' as const, value: {maxCentsPerCharge: BigInt(price.open!.max_cents_per_charge)}};
     return {
       type: {
         case: 'variable' as const,
         value: {
           billingTerms: price.billing_terms,
-          ...(price.quote_cents !== undefined ? {quoteCents: BigInt(price.quote_cents)} : {}),
-          ...(rate ? {rate} : {}),
-          ...(price.estimated_units !== undefined ? {estimatedUnits: price.estimated_units} : {}),
+          ...(price.expected_cents !== undefined ? {expectedCents: BigInt(price.expected_cents)} : {}),
+          kind,
         },
       },
     };
@@ -543,7 +544,7 @@ function toProtoPrice(price: LineItemClaim['price']) {
       value: {
         amountCents: BigInt(price.amount_cents),
         frequency: FREQ_TO_PROTO[price.frequency] ?? RecurrenceFrequency.MONTHLY,
-        ...(price.quote_cents !== undefined ? {quoteCents: BigInt(price.quote_cents)} : {}),
+        ...(price.expected_cents !== undefined ? {expectedCents: BigInt(price.expected_cents)} : {}),
       },
     },
   };
@@ -573,6 +574,27 @@ export function mountConnectFetch(register: (router: ConnectRouter) => void, int
   };
 }
 
+/**
+ * Answers a Fetch handler that serves the wallet `CheckoutService` at `<base>/checkouts/<token>/<rpc>`. `open` answers
+ * the checkout that a capability token names, or `null`, which every rpc answers with `NotFound`. No API credential
+ * guards it: the token is the capability.
+ */
+export function mountWalletCheckoutFetch(
+  handlers: ServiceImpl<typeof WalletCheckoutService>,
+  open: (token: string) => SessionRecord | null,
+): FetchHandler {
+  const router = createConnectRouter();
+  router.service(WalletCheckoutService, handlers);
+  const routes = new Map(router.handlers.map((h) => [h.requestPath, h]));
+  return async (request: Request): Promise<Response> => {
+    const m = /^\/checkouts\/([^/]+)(\/mcp_payments\.wallet\.v1\.CheckoutService\/[A-Za-z]+)$/.exec(new URL(request.url).pathname);
+    const handler = m ? routes.get(m[2]!) : undefined;
+    if (!m || !handler) return new Response('not found', {status: 404});
+    const session = open(decodeURIComponent(m[1]!));
+    return universalServerResponseToFetch(await handler({...universalServerRequestFromFetch(request, {}), contextValues: createContextValues().set(WALLET_SESSION, session)}));
+  };
+}
+
 /** Wraps a Fetch handler in a standard Node `http.Server` (for local processes behind Caddy, nginx, or direct calls). */
 export function createNodeHttpServer(handler: FetchHandler): Server {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -597,8 +619,8 @@ export function createNodeHttpServer(handler: FetchHandler): Server {
 }
 
 /**
- * Constructs the five focused Connect handler groups (`ProcessorSessionService`, `ProcessorBillingService`,
- * `BuyerVaultService`, `ProcessorDisputeService`, `WalletService`) and the shared bearer/version guard interceptor.
+ * Constructs the focused Connect handler groups (`CheckoutService`, `BillingService`, `DisputeService`, the wallet
+ * `CheckoutService`), the shared bearer/version guard interceptor, and the capability `checkout_url` of a checkout.
  */
 export async function createProcessorServices(options: ProcessorTemplateOptions) {
   const baseUrl = (options.baseUrl ?? 'http://127.0.0.1:8080').replace(/\/+$/, '');
@@ -617,17 +639,26 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
     processor: {
       hostedCheckoutUrl: `${baseUrl}/approve`,
       services: [
-        ProcessorSessionService.typeName,
-        ProcessorBillingService.typeName,
-        BuyerVaultService.typeName,
-        ProcessorDisputeService.typeName,
-        WalletService.typeName,
+        CheckoutService.typeName,
+        BillingService.typeName,
+        DisputeService.typeName,
       ],
     },
   };
 
   const sessions = new Map<string, SessionRecord>();
-  const buyerCards = new Map<string, SavedCardRecord[]>();
+  const urlKey = randomUUID();
+  const checkoutMac = (checkoutId: string) => createHmac('sha256', urlKey).update(`mcp-payments-checkout-url\n${checkoutId}`).digest('base64url');
+  const checkoutUrlOf = (checkoutId: string) => `${baseUrl}/checkouts/${encodeURIComponent(checkoutId)}.${checkoutMac(checkoutId)}`;
+  const openCheckoutToken = (token: string): SessionRecord | null => {
+    const dot = token.lastIndexOf('.');
+    if (dot <= 0) return null;
+    const checkoutId = token.slice(0, dot);
+    const mac = Buffer.from(token.slice(dot + 1));
+    const expected = Buffer.from(checkoutMac(checkoutId));
+    if (mac.length !== expected.length || !timingSafeEqual(mac, expected)) return null;
+    return sessions.get(checkoutId) ?? null;
+  };
   const disputes = new Map<string, {checkoutId: string; committedProofHash?: string}>();
   const acceptedKeys = new Map<string, {checkoutId: string; paymentMandateId: string; paymentId: string; paymentReceiptJws: string}>();
 
@@ -639,6 +670,8 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       currency: s.currency,
       chargeCount: s.charges.size,
       approvalUrl: s.approvalUrl,
+      checkoutUrl: s.checkoutUrl,
+      ...(s.rejectionReceiptJws ? {rejectionReceiptJws: s.rejectionReceiptJws} : {}),
       ...(s.buyerId ? {buyerId: s.buyerId} : {}),
       ...(s.paymentMandateJws ? {paymentMandateJws: s.paymentMandateJws} : {}),
       ...(s.paymentReceiptJws ? {paymentReceiptJws: s.paymentReceiptJws} : {}),
@@ -656,12 +689,12 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
     recordedCents: BigInt(s.accruedCents),
     remainingCents: BigInt(Math.max(0, s.budgetCents - s.accruedCents)),
     capturedCents: BigInt(s.capturedCents),
-    predictedBudgetCents: BigInt(s.predictedBudgetCents),
+    expectedTotalCents: BigInt(s.expectedTotalCents),
     expiresAt: timestampFromMs((s.mandateExpSec ?? Math.floor(Date.now() / 1000) + 900) * 1000),
   });
 
-  const processorSession: ServiceImpl<typeof ProcessorSessionService> = {
-    async createSession(req) {
+  const processorSession: ServiceImpl<typeof CheckoutService> = {
+    async createCheckout(req) {
       if (!req.checkoutId || !req.cartMandateJws) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and cart_mandate_jws are required');
       let claims: JWTPayload;
       try {
@@ -676,7 +709,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
         if (existing.cartHash === verified.cartHash) {
           return {outcome: {case: 'session', value: toSessionProto(existing)}};
         }
-        return refuse(RefusalCode.AP2_CART_FROZEN, `checkout "${req.checkoutId}" is already bound to another cart`);
+        return refuse(RefusalCode.QUOTE_FROZEN, `checkout "${req.checkoutId}" is already bound to another cart`);
       }
       const record: SessionRecord = {
         checkoutId: req.checkoutId,
@@ -685,16 +718,17 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
         cartHash: verified.cartHash,
         merchant: verified.merchant,
         lineItems: verified.lineItems,
-        variableLineQuotes: new Map(),
-        predictedBudgetCents: verified.predictedBudgetCents,
+        variableLineExpectedCents: new Map(),
+        expectedTotalCents: verified.expectedTotalCents,
         ...(verified.description !== undefined ? {description: verified.description} : {}),
         budgetCents: verified.budgetCents,
         heldCents: 0,
         accruedCents: 0,
         capturedCents: 0,
         currency: verified.currency,
-        approvalUrl: `${baseUrl}/approve/${encodeURIComponent(req.checkoutId)}`,
-        ...(req.buyerId ? {buyerId: req.buyerId} : {}),
+        approvalUrl: `${baseUrl}/approve?checkout_url=${encodeURIComponent(checkoutUrlOf(req.checkoutId))}`,
+        checkoutUrl: checkoutUrlOf(req.checkoutId),
+        acceptedWallets: verified.acceptedWallets,
         charges: new Map(),
         billedLineItems: new Set(),
         billedByLineItem: new Map(),
@@ -706,35 +740,28 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       return {outcome: {case: 'session', value: toSessionProto(record)}};
     },
 
-    async getSession(req) {
+    async getCheckout(req) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
       return {outcome: {case: 'read', value: {session: s ? toSessionProto(s) : undefined}}};
     },
 
-    async listSessionPaymentMethods(req) {
-      if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
-      const s = sessions.get(req.checkoutId);
-      const cards = s?.buyerId ? (buyerCards.get(s.buyerId) ?? []) : [];
-      return {outcome: {case: 'list', value: {paymentMethods: cards.map((c) => create(SavedCardSchema, c))}}};
-    },
-
-    async closeSession(req) {
+    async closeCheckout(req) {
       if (!req.checkoutId || !req.orderId || !req.orderConfirmationJws) {
         return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id, order_id, and order_confirmation_jws are required');
       }
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
-      if (s.status === CheckoutSessionStatus.CANCELLED) return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, 'session is cancelled');
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
+      if (s.status === CheckoutSessionStatus.CANCELLED) return refuse(RefusalCode.CHECKOUT_CLOSED, 'session is cancelled');
       if (s.closedOrderId !== undefined && s.closedOrderId !== req.orderId) {
-        return refuse(RefusalCode.AP2_MANDATE_REPLAYED, `session "${req.checkoutId}" is already closed as order "${s.closedOrderId}"`);
+        return refuse(RefusalCode.APPROVAL_REPLAYED, `session "${req.checkoutId}" is already closed as order "${s.closedOrderId}"`);
       }
       const orderClaims = await verifyOrDecode(req.orderConfirmationJws, options.merchantPublicKey).catch(() => null); // best-effort: a bad JWS is a refusal
       if (!orderClaims || orderClaims.checkout_id !== req.checkoutId || orderClaims.order_id !== req.orderId) {
         return refuse(RefusalCode.INVALID_REQUEST, 'order_confirmation_jws failed verification');
       }
       if (orderClaims.cart_hash !== s.cartHash) {
-        return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'order_confirmation_jws cart_hash does not match session cart');
+        return refuse(RefusalCode.QUOTE_CHANGED, 'order_confirmation_jws cart_hash does not match quote');
       }
       const hasRollup =
         orderClaims.final_total_cents !== undefined ||
@@ -764,28 +791,28 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
         for (const lt of lineTotals) {
           if (lt.line_item_id === undefined) {
             if (s.lineItems.length > 0) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, 'order line without line_item_id is only allowed on budget-only checkouts');
+              return refuse(RefusalCode.CHARGE_INVALID, 'order line without line_item_id is only allowed on budget-only checkouts');
             }
             if (lt.amount_cents > s.unattachedBilledCents) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `unattached order total (${lt.amount_cents}) exceeds recorded charges (${s.unattachedBilledCents})`);
+              return refuse(RefusalCode.CHARGE_INVALID, `unattached order total (${lt.amount_cents}) exceeds recorded charges (${s.unattachedBilledCents})`);
             }
             continue;
           }
           const cartLine = s.lineItems.find((p) => p.id === lt.line_item_id);
           if (!cartLine || cartLine.price.type === 'discount') {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" is not a billable line item on the cart`);
+            return refuse(RefusalCode.CHARGE_INVALID, `order line "${lt.line_item_id}" is not a billable line item on the cart`);
           }
           if (cartLine.price.type === 'variable') {
             const actual = s.billedByLineItem.get(lt.line_item_id) ?? 0;
             if (lt.amount_cents > actual) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) exceeds recorded charges (${actual})`);
+              return refuse(RefusalCode.CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) exceeds recorded charges (${actual})`);
             }
           } else if (cartLine.price.type === 'fixed') {
             const expected = s.billedLineItems.has(lt.line_item_id)
               ? (s.billedByLineItem.get(lt.line_item_id) ?? 0)
               : Math.max(0, cartLine.price.amount_cents + discountCentsFor(s.lineItems, lt.line_item_id));
             if (lt.amount_cents !== expected) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) does not match fixed line amount (${expected})`);
+              return refuse(RefusalCode.CHARGE_INVALID, `order line "${lt.line_item_id}" total (${lt.amount_cents}) does not match fixed line amount (${expected})`);
             }
           }
         }
@@ -796,7 +823,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
           return refuse(RefusalCode.INVALID_REQUEST, 'delivery_attestation_jws failed verification');
         }
         if (deliveryClaims.cart_hash !== s.cartHash) {
-          return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'delivery_attestation_jws cart_hash does not match session cart');
+          return refuse(RefusalCode.QUOTE_CHANGED, 'delivery_attestation_jws cart_hash does not match quote');
         }
         if (typeof deliveryClaims.proof_hash === 'string') s.committedProofHash = deliveryClaims.proof_hash;
       } else if (typeof orderClaims.proof_hash === 'string') {
@@ -851,10 +878,10 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       };
     },
 
-    async cancelSession(req) {
+    async cancelCheckout(req) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
-      if (s?.closedOrderId) return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, 'session is already closed');
+      if (s?.closedOrderId) return refuse(RefusalCode.CHECKOUT_CLOSED, 'session is already closed');
       if (s) {
         s.status = CheckoutSessionStatus.CANCELLED;
         s.heldCents = s.capturedCents;
@@ -863,101 +890,101 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       return {outcome: {case: 'cancelled', value: {}}};
     },
 
-    async updateSessionReceipt(req) {
+    async updateCheckoutReceipt(req) {
       if (!req.checkoutId || !req.deliveryAttestationJws) {
         return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and delivery_attestation_jws are required');
       }
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
       const claims = await verifyOrDecode(req.deliveryAttestationJws, options.merchantPublicKey).catch(() => null); // best-effort: a bad JWS is a refusal
       if (!claims || claims.checkout_id !== req.checkoutId) {
         return refuse(RefusalCode.INVALID_REQUEST, 'delivery_attestation_jws failed verification');
       }
       if (claims.cart_hash !== s.cartHash) {
-        return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'delivery_attestation_jws cart_hash does not match session cart');
+        return refuse(RefusalCode.QUOTE_CHANGED, 'delivery_attestation_jws cart_hash does not match quote');
       }
       if (typeof claims.proof_hash === 'string') s.committedProofHash = claims.proof_hash;
       return {outcome: {case: 'updated', value: {}}};
     },
 
-    async updateSessionPricing(req) {
+    async updateCheckoutPricing(req) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
       if (s.status !== CheckoutSessionStatus.AUTHORIZED) {
-        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
+        return refuse(RefusalCode.CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
       }
-      const nextQuotes = new Map(s.variableLineQuotes);
-      let nextPredicted = s.predictedBudgetCents;
+      const nextExpectedCents = new Map(s.variableLineExpectedCents);
+      let nextExpected = s.expectedTotalCents;
       if (s.lineItems.length === 0) {
         if (req.lineItemPrices.length > 0) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only checkout has no line items to adjust');
+          return refuse(RefusalCode.CHARGE_INVALID, 'budget-only checkout has no line items to adjust');
         }
-        if (req.predictedBudgetCents !== undefined) {
-          const v = Number(req.predictedBudgetCents);
+        if (req.expectedTotalCents !== undefined) {
+          const v = Number(req.expectedTotalCents);
           if (!Number.isSafeInteger(v) || v < 0) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'predicted_budget_cents must be a non-negative integer');
+            return refuse(RefusalCode.CHARGE_INVALID, 'expected_total_cents must be a non-negative integer');
           }
-          nextPredicted = v;
+          nextExpected = v;
         }
       } else {
-        if (req.predictedBudgetCents !== undefined) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'checkout declares line items; adjust variable line items via line_item_prices');
+        if (req.expectedTotalCents !== undefined) {
+          return refuse(RefusalCode.CHARGE_INVALID, 'checkout declares line items; adjust variable line items via line_item_prices');
         }
         const seen = new Set<string>();
         for (const adj of req.lineItemPrices) {
           const id = adj.lineItemId.trim();
-          if (!id) return refuse(RefusalCode.AP2_CHARGE_INVALID, 'line_item_id is required');
-          if (seen.has(id)) return refuse(RefusalCode.AP2_CHARGE_INVALID, `duplicate adjustment for line_item_id "${id}"`);
+          if (!id) return refuse(RefusalCode.CHARGE_INVALID, 'line_item_id is required');
+          if (seen.has(id)) return refuse(RefusalCode.CHARGE_INVALID, `duplicate adjustment for line_item_id "${id}"`);
           seen.add(id);
           const line = s.lineItems.find((l) => l.id === id);
-          if (!line) return refuse(RefusalCode.AP2_CHARGE_INVALID, `line_item_id "${id}" is not in the signed cart`);
+          if (!line) return refuse(RefusalCode.CHARGE_INVALID, `line_item_id "${id}" is not in the signed cart`);
           if (line.price.type !== 'variable') {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `line_item_id "${id}" is ${line.price.type}; only variable line items can be adjusted`);
+            return refuse(RefusalCode.CHARGE_INVALID, `line_item_id "${id}" is ${line.price.type}; only variable line items can be adjusted`);
           }
-          if (adj.quoteCents === undefined && adj.estimatedUnits === undefined) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `adjustment for "${id}" requires quote_cents or estimated_units`);
+          if (adj.expectedCents === undefined && adj.estimatedUnits === undefined) {
+            return refuse(RefusalCode.CHARGE_INVALID, `adjustment for "${id}" requires expected_cents or estimated_units`);
           }
           let resolved: number;
           if (adj.estimatedUnits !== undefined) {
             if (!line.price.rate) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `estimated_units on "${id}" requires a variable line item with a rate`);
+              return refuse(RefusalCode.CHARGE_INVALID, `estimated_units on "${id}" requires a metered line item`);
             }
             const bounds = rateBounds(adj.estimatedUnits, line.price.rate);
-            if (!bounds) return refuse(RefusalCode.AP2_CHARGE_INVALID, `invalid estimated_units for "${id}"`);
+            if (!bounds) return refuse(RefusalCode.CHARGE_INVALID, `invalid estimated_units for "${id}"`);
             resolved = bounds.defaultCents;
-            if (adj.quoteCents !== undefined) {
-              const q = Number(adj.quoteCents);
+            if (adj.expectedCents !== undefined) {
+              const q = Number(adj.expectedCents);
               if (!Number.isSafeInteger(q) || q < 0 || q !== resolved) {
-                return refuse(RefusalCode.AP2_CHARGE_INVALID, `quote_cents (${q}) does not match rate * estimated_units (${resolved})`);
+                return refuse(RefusalCode.CHARGE_INVALID, `expected_cents (${q}) does not match rate * estimated_units (${resolved})`);
               }
             }
           } else {
-            const q = Number(adj.quoteCents);
+            const q = Number(adj.expectedCents);
             if (!Number.isSafeInteger(q) || q < 0) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `quote_cents for "${id}" must be a non-negative integer`);
+              return refuse(RefusalCode.CHARGE_INVALID, `expected_cents for "${id}" must be a non-negative integer`);
             }
             resolved = q;
           }
-          nextQuotes.set(id, resolved);
+          nextExpectedCents.set(id, resolved);
         }
         let total = 0;
         for (const line of s.lineItems) {
           if (line.price.type === 'discount') continue;
           let gross = 0;
           if (line.price.type === 'fixed') gross = line.price.amount_cents;
-          else if (line.price.type === 'recurring') gross = line.price.quote_cents ?? line.price.amount_cents;
+          else if (line.price.type === 'recurring') gross = line.price.expected_cents ?? line.price.amount_cents;
           else {
-            const override = nextQuotes.get(line.id);
+            const override = nextExpectedCents.get(line.id);
             if (override !== undefined) gross = override;
-            else if (line.price.quote_cents !== undefined) gross = line.price.quote_cents;
-            else if (line.price.rate && line.price.estimated_units) {
-              gross = rateBounds(line.price.estimated_units, line.price.rate)?.defaultCents ?? 0;
+            else if (line.price.expected_cents !== undefined) gross = line.price.expected_cents;
+            else if (line.price.rate?.estimated_units) {
+              gross = rateBounds(line.price.rate.estimated_units, line.price.rate)?.defaultCents ?? 0;
             }
           }
           total += Math.max(0, gross + discountCentsFor(s.lineItems, line.id));
         }
-        nextPredicted = total;
+        nextExpected = total;
       }
 
       const nowSec = Math.floor(Date.now() / 1000);
@@ -965,25 +992,25 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       if (explicitBudget !== undefined && (!Number.isSafeInteger(explicitBudget) || explicitBudget < 1)) {
         return refuse(RefusalCode.INVALID_REQUEST, 'requested_budget_cents must be a positive integer');
       }
-      const requiredBudget = Math.max(s.accruedCents, nextPredicted, explicitBudget ?? 0);
+      const requiredBudget = Math.max(s.accruedCents, nextExpected, explicitBudget ?? 0);
       const unexpired = s.mandateExpSec === undefined || nowSec < s.mandateExpSec;
       const reauthorizedOnRetry =
         s.lastReauthorizedMandateId !== undefined && s.lastReauthorizedMandateId === s.paymentMandateId;
       if ((!req.forceApproval || reauthorizedOnRetry) && unexpired && requiredBudget <= s.budgetCents) {
-        s.variableLineQuotes = nextQuotes;
-        s.predictedBudgetCents = nextPredicted;
-        const desiredHold = Math.max(s.accruedCents, nextPredicted);
+        s.variableLineExpectedCents = nextExpectedCents;
+        s.expectedTotalCents = nextExpected;
+        const desiredHold = Math.max(s.accruedCents, nextExpected);
         s.heldCents = Math.min(s.budgetCents, desiredHold);
         if (reauthorizedOnRetry) s.lastReauthorizedMandateId = undefined;
         return {
           outcome: {
             case: 'updated',
-            value: create(SessionPricingUpdatedSchema, {
+            value: create(CheckoutPricingUpdatedSchema, {
               paymentMandateId: s.paymentMandateId ?? '',
               ...(s.paymentId ? {paymentId: s.paymentId} : {}),
               ...(s.paymentMandateJws ? {paymentMandateJws: s.paymentMandateJws} : {}),
               ...(s.paymentReceiptJws ? {paymentReceiptJws: s.paymentReceiptJws} : {}),
-              predictedBudgetCents: BigInt(s.predictedBudgetCents),
+              expectedTotalCents: BigInt(s.expectedTotalCents),
               reauthorized: reauthorizedOnRetry,
               authorization: authSummary(s),
             }),
@@ -992,23 +1019,24 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       }
       const targetBudget = Math.max(requiredBudget, s.budgetCents);
       const reauthorizationId = `reauth_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-      const approvalUrl = `${s.approvalUrl}/reauth/${reauthorizationId}`;
+      const approvalUrl = s.approvalUrl;
       s.pendingReauthorization = {
         reauthorizationId,
         requestedBudgetCents: targetBudget,
-        predictedBudgetCents: nextPredicted,
-        pendingLineQuotes: nextQuotes,
+        expectedTotalCents: nextExpected,
+        pendingLineExpectedCents: nextExpectedCents,
         ...(req.reason ? {reason: req.reason} : {}),
         approvalUrl,
       };
       return {
         outcome: {
           case: 'reauthorizationRequired',
-          value: create(ProcessorReauthorizationRequiredSchema, {
+          value: create(ReauthorizationRequiredSchema, {
             reauthorizationId,
             approvalUrl,
+            checkoutUrl: s.checkoutUrl,
             requestedBudgetCents: BigInt(targetBudget),
-            predictedBudgetCents: BigInt(nextPredicted),
+            expectedTotalCents: BigInt(nextExpected),
             ...(req.reason ? {reason: req.reason} : {}),
             authorization: authSummary(s),
           }),
@@ -1016,21 +1044,21 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       };
     },
 
-    async reverseSession(req) {
+    async reverseCheckout(req) {
       if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
       if (s.status !== CheckoutSessionStatus.CLOSED) {
-        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not closed`);
+        return refuse(RefusalCode.CHECKOUT_CLOSED, `session "${req.checkoutId}" is not closed`);
       }
       const amount = req.amountCents !== undefined ? Number(req.amountCents) : s.capturedCents;
       if (!Number.isSafeInteger(amount) || amount < 0 || amount > s.capturedCents) {
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, 'amount_cents exceeds captured amount');
+        return refuse(RefusalCode.CHARGE_INVALID, 'amount_cents exceeds captured amount');
       }
       return {
         outcome: {
           case: 'reversed',
-          value: create(SessionReversedSchema, {
+          value: create(CheckoutReversedSchema, {
             reversalId: `rev_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
             status: amount > 0 ? ReversalStatus.REFUNDED : ReversalStatus.REVERSED,
             reversedAmountCents: BigInt(amount),
@@ -1044,18 +1072,18 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
     },
   };
 
-  const processorBilling: ServiceImpl<typeof ProcessorBillingService> = {
+  const processorBilling: ServiceImpl<typeof BillingService> = {
     async recordCharge(req) {
       if (!req.checkoutId || !req.idempotencyKey || !req.chargeReceiptJws) {
         return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id, idempotency_key, and charge_receipt_jws are required');
       }
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
       if (s.charges.has(req.idempotencyKey)) {
         return {
           outcome: {
             case: 'recorded',
-            value: create(ProcessorChargeRecordedSchema, {
+            value: create(ChargeRecordedSchema, {
               duplicate: true,
               chargeReceiptJws: s.charges.get(req.idempotencyKey),
               authorization: authSummary(s),
@@ -1063,8 +1091,8 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
           },
         };
       }
-      if (s.status !== CheckoutSessionStatus.AUTHORIZED) {
-        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
+      if (s.status !== CheckoutSessionStatus.AUTHORIZED || s.revoked) {
+        return refuse(RefusalCode.CHECKOUT_CLOSED, `session "${req.checkoutId}" is not authorized`);
       }
       let amountCents: number;
       let lineItemId: string | undefined;
@@ -1073,11 +1101,11 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       try {
         const claims = await verifyOrDecode(req.chargeReceiptJws, options.merchantPublicKey);
         if (claims.checkout_id !== req.checkoutId || claims.idempotency_key !== req.idempotencyKey) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws does not match request');
+          return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws does not match request');
         }
         if (claims.line_item_id !== undefined) {
           if (typeof claims.line_item_id !== 'string' || claims.line_item_id.trim() === '') {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws line_item_id must be non-empty when present');
+            return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws line_item_id must be non-empty when present');
           }
           lineItemId = claims.line_item_id;
         }
@@ -1085,106 +1113,103 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
         if (claims.usage !== undefined) {
           const u = claims.usage as Partial<ChargeUsageClaim>;
           if (typeof u !== 'object' || u === null || !parsePositiveDecimal(u.quantity) || !isUnitName(u.unit)) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws usage is invalid');
+            return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws usage is invalid');
           }
           usage = {quantity: u.quantity!, unit: u.unit};
         }
         if (claims.discount_cents !== undefined) {
           if (typeof claims.discount_cents !== 'number' || !Number.isSafeInteger(claims.discount_cents) || claims.discount_cents >= 0) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws discount_cents must be a negative integer');
+            return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws discount_cents must be a negative integer');
           }
           discountCents = claims.discount_cents;
         }
       } catch { // best-effort: a bad input is a refusal, not an error
-        return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws failed verification');
+        return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws failed verification');
       }
       if (s.lineItems.length === 0) {
         if (lineItemId !== undefined) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
+          return refuse(RefusalCode.CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
         }
         if (discountCents !== undefined) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only checkout has no line item discounts');
+          return refuse(RefusalCode.CHARGE_INVALID, 'budget-only checkout has no line item discounts');
         }
         if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'budget-only charge requires positive integer amount_cents');
+          return refuse(RefusalCode.CHARGE_INVALID, 'budget-only charge requires positive integer amount_cents');
         }
       } else {
         if (!lineItemId) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, 'charge_receipt_jws line_item_id is required when cart declares line items');
+          return refuse(RefusalCode.CHARGE_INVALID, 'charge_receipt_jws line_item_id is required when cart declares line items');
         }
         const line = s.lineItems.find((p) => p.id === lineItemId);
         if (!line) {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
+          return refuse(RefusalCode.CHARGE_INVALID, `line item "${lineItemId}" is not on the signed cart`);
         }
         if (line.price.type === 'discount') {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is a discount and applies to its target line item`);
+          return refuse(RefusalCode.CHARGE_INVALID, `line item "${lineItemId}" is a discount and applies to its target line item`);
         }
         if (line.price.type === 'recurring') {
-          return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${lineItemId}" is recurring and bills through its subscription`);
+          return refuse(RefusalCode.CHARGE_INVALID, `line item "${lineItemId}" is recurring and bills through its subscription`);
         }
         const lineDiscount = discountCentsFor(s.lineItems, lineItemId);
         if (line.price.type === 'fixed') {
           const netAmount = line.price.amount_cents + lineDiscount;
           if (netAmount < 0 || amountCents !== netAmount) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" bills exactly ${netAmount} cents`);
+            return refuse(RefusalCode.CHARGE_INVALID, `fixed line item "${lineItemId}" bills exactly ${netAmount} cents`);
           }
           if (discountCents !== undefined && discountCents !== lineDiscount) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" discount_cents mismatch`);
+            return refuse(RefusalCode.CHARGE_INVALID, `fixed line item "${lineItemId}" discount_cents mismatch`);
           }
           if (s.billedLineItems.has(lineItemId)) {
-            return refuse(RefusalCode.AP2_CHARGE_INVALID, `fixed line item "${lineItemId}" is already billed`);
+            return refuse(RefusalCode.CHARGE_INVALID, `fixed line item "${lineItemId}" is already billed`);
           }
         } else {
           const priorDiscount = s.discountAppliedByLineItem.get(lineItemId) ?? 0;
           const remainingDiscount = Math.min(0, lineDiscount - priorDiscount);
           if (line.price.rate) {
             if (!usage || usage.unit !== line.price.rate.unit) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires usage in unit "${line.price.rate.unit}"`);
+              return refuse(RefusalCode.CHARGE_INVALID, `metered line item "${lineItemId}" requires usage in unit "${line.price.rate.unit}"`);
             }
             const bounds = rateBounds(usage.quantity, line.price.rate);
             if (!bounds) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `invalid usage quantity for line item "${lineItemId}"`);
+              return refuse(RefusalCode.CHARGE_INVALID, `invalid usage quantity for line item "${lineItemId}"`);
             }
-            if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires non-negative integer amount_cents`);
-            }
-            const candidates = [...new Set([Math.max(1, bounds.floorCents), Math.max(1, bounds.ceilCents)])];
-            const matched = candidates.some((gross) => {
-              const applied = remainingDiscount < 0 ? -Math.min(gross, -remainingDiscount) : 0;
-              return gross + applied === amountCents && (discountCents ?? 0) === applied;
-            });
-            if (!matched) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" amount_cents does not match unit rate and discount`);
+            const applied = remainingDiscount < 0 ? -Math.min(bounds.defaultCents, -remainingDiscount) : 0;
+            if (amountCents !== bounds.defaultCents + applied || (discountCents ?? 0) !== applied) {
+              return refuse(RefusalCode.CHARGE_INVALID, `metered line item "${lineItemId}" amount_cents is not the rate result`);
             }
           } else {
             if (discountCents !== undefined) {
               if (lineDiscount === 0 || discountCents < remainingDiscount) {
-                return refuse(RefusalCode.AP2_CHARGE_INVALID, `discount_cents exceeds remaining cart discount for line item "${lineItemId}"`);
+                return refuse(RefusalCode.CHARGE_INVALID, `discount_cents exceeds remaining cart discount for line item "${lineItemId}"`);
               }
             }
             if (!Number.isSafeInteger(amountCents) || (discountCents !== undefined ? amountCents < 0 : amountCents <= 0)) {
-              return refuse(RefusalCode.AP2_CHARGE_INVALID, `variable line item "${lineItemId}" requires a valid integer amount_cents`);
+              return refuse(RefusalCode.CHARGE_INVALID, `variable line item "${lineItemId}" requires a valid integer amount_cents`);
+            }
+            if (amountCents - (discountCents ?? 0) > line.price.open!.max_cents_per_charge) {
+              return refuse(RefusalCode.CHARGE_INVALID, `variable line item "${lineItemId}" bills at most ${line.price.open!.max_cents_per_charge} cents per charge`);
             }
           }
         }
       }
       if (s.accruedCents + amountCents > s.budgetCents) {
         const reauthorizationId = `reauth_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-        const approvalUrl = `${s.approvalUrl}/limit/${reauthorizationId}`;
+        const approvalUrl = s.approvalUrl;
         const needed = s.accruedCents + amountCents;
         s.pendingReauthorization = {
           reauthorizationId,
           requestedBudgetCents: needed,
-          predictedBudgetCents: Math.max(s.predictedBudgetCents, needed),
-          pendingLineQuotes: new Map(s.variableLineQuotes),
+          expectedTotalCents: Math.max(s.expectedTotalCents, needed),
+          pendingLineExpectedCents: new Map(s.variableLineExpectedCents),
           approvalUrl,
         };
         return {
           outcome: {
             case: 'reauthorizationRequired',
-            value: create(ProcessorReauthorizationRequiredSchema, {
+            value: create(ReauthorizationRequiredSchema, {
               reauthorizationId,
               approvalUrl,
+              checkoutUrl: s.checkoutUrl,
               requestedBudgetCents: BigInt(needed),
               authorization: authSummary(s),
             }),
@@ -1205,7 +1230,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       return {
         outcome: {
           case: 'recorded',
-          value: create(ProcessorChargeRecordedSchema, {
+          value: create(ChargeRecordedSchema, {
             duplicate: false,
             chargeReceiptJws: req.chargeReceiptJws,
             authorization: authSummary(s),
@@ -1214,21 +1239,21 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       };
     },
 
-    async recordSubscription(req) {
+    async emitSubscription(req) {
       if (!req.checkoutId || !req.lineItemId || !req.idempotencyKey) {
         return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id, line_item_id, and idempotency_key are required');
       }
       const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.AP2_MANDATE_MISSING, `unknown session "${req.checkoutId}"`);
+      if (!s) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, `unknown session "${req.checkoutId}"`);
       const line = s.lineItems.find((p) => p.id === req.lineItemId);
-      if (!line || line.price.type !== 'recurring') return refuse(RefusalCode.AP2_CHARGE_INVALID, `line item "${req.lineItemId}" is not recurring`);
+      if (!line || line.price.type !== 'recurring') return refuse(RefusalCode.CHARGE_INVALID, `line item "${req.lineItemId}" is not recurring`);
       s.accruedCents += line.price.amount_cents;
       const sub = {lineItemId: req.lineItemId, status: SubscriptionStatus.ACTIVE, paidThroughMs: Date.now() + 30 * 86_400_000, idempotencyKey: req.idempotencyKey};
       s.subscriptions.set(req.lineItemId, sub);
       return {
         outcome: {
           case: 'recorded',
-          value: create(ProcessorSubscriptionRecordedSchema, {
+          value: create(SubscriptionRecordedSchema, {
             duplicate: false,
             subscription: create(SessionSubscriptionSchema, {lineItemId: sub.lineItemId, status: sub.status, paidThrough: timestampFromMs(sub.paidThroughMs)}),
             authorization: authSummary(s),
@@ -1237,7 +1262,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       };
     },
 
-    async cancelSessionSubscription(req) {
+    async cancelSubscription(req) {
       if (!req.checkoutId || !req.lineItemId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and line_item_id are required');
       const sub = sessions.get(req.checkoutId)?.subscriptions.get(req.lineItemId);
       if (sub) sub.status = SubscriptionStatus.CANCELLED;
@@ -1245,43 +1270,8 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
     },
   };
 
-  const buyerVault: ServiceImpl<typeof BuyerVaultService> = {
-    async listBuyerPaymentMethods(req) {
-      if (!req.buyerId) return refuse(RefusalCode.INVALID_REQUEST, 'buyer_id is required');
-      const cards = buyerCards.get(req.buyerId) ?? [];
-      return {outcome: {case: 'list', value: {paymentMethods: cards.map((c) => create(SavedCardSchema, c))}}};
-    },
-
-    async vaultBuyerPaymentMethod(req) {
-      if (!req.buyerId || !req.source.case) return refuse(RefusalCode.INVALID_REQUEST, 'buyer_id and vault source are required');
-      const card: SavedCardRecord =
-        req.source.case === 'fromToken'
-          ? {
-              cardId: `card_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
-              brand: req.source.value.brand,
-              last4: req.source.value.last4,
-              expMonth: req.source.value.expMonth,
-              expYear: req.source.value.expYear,
-            }
-          : {cardId: `card_${randomUUID().replace(/-/g, '').slice(0, 12)}`, brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030};
-      buyerCards.set(req.buyerId, [...(buyerCards.get(req.buyerId) ?? []), card]);
-      return {outcome: {case: 'vaulted', value: {paymentMethod: create(SavedCardSchema, card)}}};
-    },
-
-    async detachBuyerPaymentMethod(req) {
-      if (!req.cardId) return refuse(RefusalCode.INVALID_REQUEST, 'card_id is required');
-      for (const [buyerId, list] of buyerCards.entries()) {
-        if (list.some((c) => c.cardId === req.cardId)) {
-          buyerCards.set(buyerId, list.filter((c) => c.cardId !== req.cardId));
-          return {outcome: {case: 'detached', value: {}}};
-        }
-      }
-      return refuse(RefusalCode.NOT_FOUND, `unknown card "${req.cardId}"`);
-    },
-  };
-
-  const processorDispute: ServiceImpl<typeof ProcessorDisputeService> = {
-    async contestDispute(req) {
+  const processorDispute: ServiceImpl<typeof DisputeService> = {
+    async submitDisputeEvidence(req) {
       if (!req.disputeId || !req.summary) return refuse(RefusalCode.INVALID_REQUEST, 'dispute_id and summary are required');
       const evidence = evidenceFromProto(req.evidence);
       if (evidence === null) return refuse(RefusalCode.INVALID_REQUEST, 'evidence is required');
@@ -1309,7 +1299,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       };
     },
 
-    async concedeDispute(req) {
+    async acceptDispute(req) {
       if (!req.disputeId) return refuse(RefusalCode.INVALID_REQUEST, 'dispute_id is required');
       const dispute = disputes.get(req.disputeId);
       if (!dispute) return refuse(RefusalCode.NOT_FOUND, `unknown dispute "${req.disputeId}"`);
@@ -1327,20 +1317,46 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
     },
   };
 
-  const wallet: ServiceImpl<typeof WalletService> = {
-    async getApprovalCheckout(req) {
-      if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
-      const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.NOT_FOUND, `unknown checkout "${req.checkoutId}"`);
+  const openSession = (ctx: HandlerContext, readDeclined = false): SessionRecord => {
+    const s = ctx.values.get(WALLET_SESSION);
+    const open = s && (s.status === CheckoutSessionStatus.AWAITING_APPROVAL || s.status === CheckoutSessionStatus.AUTHORIZED || (readDeclined && s.status === CheckoutSessionStatus.DECLINED));
+    if (!s || !open || s.revoked) throw new ConnectError('checkout not found', Code.NotFound);
+    return s;
+  };
+
+  const signRejection = (s: SessionRecord, reason: string | undefined, reauthorizationId: string | undefined) => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    return new SignJWT({
+      iss: issuer,
+      aud: s.merchant,
+      jti: `prj_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      iat: nowSec,
+      exp: nowSec + 3600,
+      checkout_id: s.checkoutId,
+      cart_hash: s.cartHash,
+      environment: 'sandbox',
+      ...(reason ? {reason} : {}),
+      ...(reauthorizationId ? {reauthorization_id: reauthorizationId, payment_mandate_id: s.paymentMandateId} : {}),
+    })
+      .setProtectedHeader({alg: processorKey.alg ?? 'ES256', typ: 'mcp-payments+rejection-receipt+jwt', kid: processorKey.kid})
+      .sign(processorKey.privateKey);
+  };
+
+  const walletCheckoutHandlers: ServiceImpl<typeof WalletCheckoutService> = {
+    async getCheckout(_req, ctx) {
+      const s = openSession(ctx);
+      const cart = decodeJwt(s.cartMandateJws);
+      const pending = s.pendingReauthorization;
       return {
         outcome: {
           case: 'checkout',
-          value: create(ApprovalCheckoutSchema, {
+          value: create(WalletCheckoutSchema, {
             checkoutId: s.checkoutId,
-            status: s.status,
+            status: pending ? WalletCheckoutStatus.TOP_UP_REQUESTED : s.status === CheckoutSessionStatus.AUTHORIZED ? WalletCheckoutStatus.AUTHORIZED : WalletCheckoutStatus.AWAITING_APPROVAL,
+            merchant: {resource: s.merchant},
             cartMandateJws: s.cartMandateJws,
+            cartMandate: cart as JsonObject,
             cartHash: s.cartHash,
-            merchant: s.merchant,
             lineItems: s.lineItems.map((p) => ({
               id: p.id,
               version: p.version ?? 1,
@@ -1351,79 +1367,81 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
               ...(p.applies_to_id ? {appliesToId: p.applies_to_id} : {}),
             })),
             maximumTotalCents: BigInt(s.budgetCents),
-            predictedBudgetCents: BigInt(s.predictedBudgetCents),
+            expectedTotalCents: BigInt(s.expectedTotalCents),
+            currency: s.currency,
             ...(s.description !== undefined ? {description: s.description} : {}),
-            ...(s.pendingReauthorization
+            ...(typeof cart.exp === 'number' ? {expiresAt: timestampFromMs(cart.exp * 1000)} : {}),
+            acceptedWallets: s.acceptedWallets,
+            ...(pending
               ? {
-                  pendingReauthorization: create(PendingReauthorizationSchema, {
-                    reauthorizationId: s.pendingReauthorization.reauthorizationId,
-                    previousPaymentMandateId: s.paymentMandateId ?? '',
+                  topUp: {
+                    reauthorizationId: pending.reauthorizationId,
                     currentBudgetCents: BigInt(s.budgetCents),
                     recordedCents: BigInt(s.accruedCents),
-                    requestedBudgetCents: BigInt(s.pendingReauthorization.requestedBudgetCents),
-                    predictedBudgetCents: BigInt(s.pendingReauthorization.predictedBudgetCents),
-                    ...(s.pendingReauthorization.reason ? {reason: s.pendingReauthorization.reason} : {}),
-                  }),
+                    requestedBudgetCents: BigInt(pending.requestedBudgetCents),
+                    ...(pending.reason ? {reason: pending.reason} : {}),
+                  },
                 }
               : {}),
-            currency: s.currency,
+            processor: issuer,
+            environment: 'sandbox',
           }),
         },
       };
     },
 
-    async acceptPaymentMandate(req) {
-      if (!req.checkoutId || !req.paymentMandateJws) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id and payment_mandate_jws are required');
+    async submitApproval(req, ctx) {
+      const s = openSession(ctx);
+      if (!req.paymentMandateJws || !req.instrument?.instrument.case) {
+        return refuse(RefusalCode.INVALID_REQUEST, 'payment_mandate_jws and instrument are required');
+      }
       if (req.idempotencyKey) {
-        const repeat = acceptedKeys.get(`${req.checkoutId}\n${req.idempotencyKey}`);
-        if (repeat) return {outcome: {case: 'accepted', value: repeat}};
+        const repeat = acceptedKeys.get(`${s.checkoutId}\n${req.idempotencyKey}`);
+        if (repeat) return {outcome: {case: 'approved', value: repeat}};
       }
-      const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.NOT_FOUND, `unknown checkout "${req.checkoutId}"`);
       const isReauth = s.status === CheckoutSessionStatus.AUTHORIZED;
-      if (s.status !== CheckoutSessionStatus.AWAITING_APPROVAL && !isReauth) {
-        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `checkout "${req.checkoutId}" does not await approval`);
+      if (isReauth && (!s.pendingReauthorization || req.reauthorizationId !== s.pendingReauthorization.reauthorizationId)) {
+        return refuse(RefusalCode.INVALID_REQUEST, 'reauthorization_id does not name the pending top-up');
       }
-      if (
-        isReauth &&
-        req.reauthorizationId !== undefined &&
-        s.pendingReauthorization &&
-        req.reauthorizationId !== s.pendingReauthorization.reauthorizationId
-      ) {
-        return refuse(RefusalCode.INVALID_REQUEST, `reauthorization_id "${req.reauthorizationId}" does not match pending reauthorization`);
-      }
-      const claims = await verifyOrDecode(req.paymentMandateJws, options.walletPublicKey).catch(() => null); // best-effort: a bad JWS is a refusal
-      if (!claims || claims.checkout_id !== s.checkoutId || typeof claims.jti !== 'string') {
-        return refuse(RefusalCode.INVALID_REQUEST, 'payment_mandate_jws failed verification');
-      }
-      if (isReauth && claims.jti === s.paymentMandateId) {
-        return refuse(RefusalCode.AP2_MANDATE_REPLAYED, 'reauthorization requires a new OpenPaymentMandate jti');
+      let claims: JWTPayload;
+      try {
+        if (s.acceptedWallets.length > 0 && !s.acceptedWallets.includes(String(decodeJwt(req.paymentMandateJws.split('~')[0]!).iss))) {
+          return refuse(RefusalCode.WALLET_NOT_ACCEPTED, 'the cart does not accept the wallet that signed the payment mandate');
+        }
+        claims = await verifyOrDecode(req.paymentMandateJws, options.walletPublicKey);
+      } catch { // best-effort: a bad input is a refusal, not an error
+        return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, 'payment_mandate_jws failed verification');
       }
       const constraints = claims.constraints as {
         'payment.reference'?: {conditional_transaction_id?: string};
         'payment.budget'?: {max?: number};
         'payment.allowed_payees'?: {allowed?: unknown};
       } | undefined;
+      if (claims.checkout_id !== s.checkoutId || typeof claims.jti !== 'string') {
+        return refuse(RefusalCode.QUOTE_CHANGED, 'payment_mandate_jws names another checkout');
+      }
+      if (isReauth && claims.jti === s.paymentMandateId) {
+        return refuse(RefusalCode.APPROVAL_REPLAYED, 'a top-up requires a new OpenPaymentMandate jti');
+      }
       if (constraints?.['payment.reference']?.conditional_transaction_id !== s.cartHash) {
-        return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'payment_mandate_jws cart_hash mismatch');
+        return refuse(RefusalCode.QUOTE_CHANGED, 'payment_mandate_jws cart_hash mismatch');
       }
       const allowedPayees = constraints?.['payment.allowed_payees']?.allowed;
       if (allowedPayees !== undefined && (!Array.isArray(allowedPayees) || !allowedPayees.includes(s.merchant))) {
-        return refuse(RefusalCode.AP2_CART_HASH_MISMATCH, 'payment_mandate_jws does not allow the cart merchant');
+        return refuse(RefusalCode.QUOTE_CHANGED, 'payment_mandate_jws does not allow the cart merchant');
       }
+      const paymentId = `pay_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      const nowSec = Math.floor(Date.now() / 1000);
       const approvedBudget = typeof constraints?.['payment.budget']?.max === 'number' ? constraints['payment.budget'].max : s.budgetCents;
-      if (isReauth && approvedBudget < s.accruedCents) {
-        return refuse(RefusalCode.INVALID_REQUEST, `replacement mandate budget (${approvedBudget}) is below accrued charges (${s.accruedCents})`);
+      if (isReauth && approvedBudget < (s.pendingReauthorization?.requestedBudgetCents ?? s.accruedCents)) {
+        return refuse(RefusalCode.INVALID_REQUEST, `replacement mandate budget (${approvedBudget}) is below the requested top-up`);
       }
       s.budgetCents = approvedBudget;
       if (isReauth && s.pendingReauthorization) {
-        s.variableLineQuotes = new Map(s.pendingReauthorization.pendingLineQuotes);
-        s.predictedBudgetCents = s.pendingReauthorization.predictedBudgetCents;
+        s.variableLineExpectedCents = new Map(s.pendingReauthorization.pendingLineExpectedCents);
+        s.expectedTotalCents = s.pendingReauthorization.expectedTotalCents;
       }
-      s.heldCents = Math.min(approvedBudget, Math.max(s.accruedCents, s.predictedBudgetCents));
-      if (typeof claims.exp === 'number') s.mandateExpSec = claims.exp;
-      const paymentId = `pay_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-      const nowSec = Math.floor(Date.now() / 1000);
+      s.heldCents = Math.min(approvedBudget, Math.max(s.accruedCents, s.expectedTotalCents));
       const paymentReceiptJws = await new SignJWT({
         vct: 'ap2.payment_receipt.1',
         iss: issuer,
@@ -1438,6 +1456,7 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       })
         .setProtectedHeader({alg: processorKey.alg ?? 'ES256', typ: 'ap2+payment-receipt+jwt', kid: processorKey.kid})
         .sign(processorKey.privateKey);
+      if (typeof claims.exp === 'number') s.mandateExpSec = claims.exp;
       s.status = CheckoutSessionStatus.AUTHORIZED;
       s.paymentMandateId = claims.jti;
       if (isReauth) s.lastReauthorizedMandateId = claims.jti;
@@ -1445,24 +1464,44 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
       s.paymentMandateJws = req.paymentMandateJws;
       s.paymentReceiptJws = paymentReceiptJws;
       s.pendingReauthorization = undefined;
-      const accepted = {checkoutId: s.checkoutId, paymentMandateId: claims.jti, paymentId, paymentReceiptJws};
-      if (req.idempotencyKey) acceptedKeys.set(`${req.checkoutId}\n${req.idempotencyKey}`, accepted);
-      return {outcome: {case: 'accepted', value: accepted}};
+      const approved = {checkoutId: s.checkoutId, paymentMandateId: claims.jti, paymentId, paymentReceiptJws, budgetCents: BigInt(approvedBudget)};
+      if (req.idempotencyKey) acceptedKeys.set(`${s.checkoutId}\n${req.idempotencyKey}`, approved);
+      return {outcome: {case: 'approved', value: approved}};
     },
 
-    async declineCheckout(req) {
-      if (!req.checkoutId) return refuse(RefusalCode.INVALID_REQUEST, 'checkout_id is required');
-      const s = sessions.get(req.checkoutId);
-      if (!s) return refuse(RefusalCode.NOT_FOUND, `unknown checkout "${req.checkoutId}"`);
-      if (s.status === CheckoutSessionStatus.AUTHORIZED && s.pendingReauthorization) {
+    async decline(req, ctx) {
+      const s = openSession(ctx, true);
+      if (s.status === CheckoutSessionStatus.DECLINED && s.rejectionReceiptJws) {
+        return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId, rejectionReceiptJws: s.rejectionReceiptJws}}};
+      }
+      if (s.status === CheckoutSessionStatus.AUTHORIZED) {
+        if (!s.pendingReauthorization || req.reauthorizationId !== s.pendingReauthorization.reauthorizationId) {
+          return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, 'an authorized checkout declines only its pending top-up');
+        }
+        const receipt = await signRejection(s, req.reason, s.pendingReauthorization.reauthorizationId);
         s.pendingReauthorization = undefined;
-        return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId}}};
+        return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId, rejectionReceiptJws: receipt}}};
       }
-      if (s.status !== CheckoutSessionStatus.AWAITING_APPROVAL) {
-        return refuse(RefusalCode.AP2_CHECKOUT_CLOSED, `checkout "${req.checkoutId}" does not await approval`);
-      }
+      s.rejectionReceiptJws = await signRejection(s, req.reason, undefined);
       s.status = CheckoutSessionStatus.DECLINED;
-      return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId}}};
+      return {outcome: {case: 'declined', value: {checkoutId: s.checkoutId, rejectionReceiptJws: s.rejectionReceiptJws}}};
+    },
+
+    async revoke(req, ctx) {
+      const s = openSession(ctx);
+      if (s.status !== CheckoutSessionStatus.AUTHORIZED) return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, 'the checkout has no approved budget to revoke');
+      let claims: JWTPayload;
+      try {
+        claims = await verifyOrDecode(req.revocationJws, options.walletPublicKey);
+      } catch { // best-effort: a bad input is a refusal, not an error
+        return refuse(RefusalCode.CHECKOUT_NOT_APPROVED, 'revocation_jws failed verification');
+      }
+      if (claims.checkout_id !== s.checkoutId || claims.payment_mandate_id !== s.paymentMandateId) {
+        return refuse(RefusalCode.QUOTE_CHANGED, 'the revocation names another checkout or payment mandate');
+      }
+      s.revoked = true;
+      s.budgetCents = s.accruedCents;
+      return {outcome: {case: 'revoked', value: {checkoutId: s.checkoutId, recordedCents: BigInt(s.accruedCents)}}};
     },
   };
 
@@ -1479,6 +1518,8 @@ export async function createProcessorServices(options: ProcessorTemplateOptions)
   return {
     providerJson,
     guard,
-    services: {processorSession, processorBilling, buyerVault, processorDispute, wallet},
+    services: {processorSession, processorBilling, processorDispute, walletCheckout: walletCheckoutHandlers},
+    checkoutUrlOf,
+    openCheckoutToken,
   };
 }

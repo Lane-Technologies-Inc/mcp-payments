@@ -2,7 +2,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {exportJWK} from 'jose';
 import {describe, expect, it} from 'vitest';
-import {generateLaneKeyPair} from '../src/index.js';
+import {generateLaneKeyPair} from '../src/signing.js';
 import {createCustomProcessor} from '../../../examples/custom-processor/src/server.js';
 import {runConformanceCli} from './mcp-payments-conformance.mjs';
 
@@ -21,9 +21,9 @@ describe('mcp-payments-conformance CLI', () => {
 
     out = '';
     err = '';
-    expect(await runConformanceCli(['--list', '--service', 'BuyerVaultService', '--json'], {stdout: (s: string) => (out += s), stderr: (s: string) => (err += s)})).toBe(0);
+    expect(await runConformanceCli(['--list', '--service', 'LineItemService', '--json'], {stdout: (s: string) => (out += s), stderr: (s: string) => (err += s)})).toBe(0);
     const listed = JSON.parse(out) as {checks: Array<{name: string}>};
-    expect(listed.checks.map((c) => c.name)).toEqual(['rpcs.BuyerVaultService', 'unauthenticated', 'buyer_vault.round_trip']);
+    expect(listed.checks.map((c) => c.name)).toEqual(['unauthenticated', 'line_items.round_trip']);
 
     out = '';
     err = '';
@@ -43,19 +43,8 @@ describe('mcp-payments-conformance CLI', () => {
 
     out = '';
     err = '';
-    expect(
-      await runConformanceCli(['--fixtures', '--service', 'BuyerVaultService'], {
-        stdout: (s: string) => (out += s),
-        stderr: (s: string) => (err += s),
-      }),
-    ).toBe(0);
-    const dumped = JSON.parse(out) as {scenarios: Array<{name: string; steps: Array<{service: string; method: string}>}>};
-    expect(dumped.scenarios.map((s) => s.name)).toEqual(['rpcs.BuyerVaultService', 'buyer_vault.round_trip']);
-    expect(dumped.scenarios[0]!.steps.map((st) => st.method)).toEqual([
-      'ListBuyerPaymentMethods',
-      'VaultBuyerPaymentMethod',
-      'DetachBuyerPaymentMethod',
-    ]);
+    expect(await runConformanceCli(['--fixtures'], {stdout: (s: string) => (out += s), stderr: (s: string) => (err += s)})).toBe(1);
+    expect(err).toContain('unknown argument: --fixtures');
   });
 
   it('validates the standalone custom processor from provider.json in both table and --json modes with zero sockets', async () => {
@@ -81,16 +70,11 @@ describe('mcp-payments-conformance CLI', () => {
       },
     );
     expect(code1).toBe(0);
-    expect(table).toContain('[PASS] rpcs.ProcessorSessionService');
-    expect(table).toContain('[PASS] rpcs.ProcessorBillingService');
-    expect(table).toContain('[PASS] rpcs.BuyerVaultService');
-    expect(table).toContain('[PASS] rpcs.ProcessorDisputeService');
-    expect(table).toContain('[PASS] rpcs.WalletService');
-    expect(table).toContain('[PASS] processor.wallet_approval_and_charge');
-    expect(table).toContain('[PASS] processor.subscription_lifecycle');
-    expect(table).toContain('[PASS] buyer_vault.round_trip');
-    expect(table).toContain('[PASS] processor_dispute.validation');
-    expect(table).toContain('[PASS] wallet.decline_and_tamper');
+    expect(table).toContain('[PASS] rpcs.processor.CheckoutService');
+    expect(table).toContain('[PASS] rpcs.processor.BillingService');
+    expect(table).toContain('[PASS] rpcs.processor.DisputeService');
+    expect(table).toContain('[PASS] processor.session_round_trip');
+    expect(table).toContain('[PASS] processor.cart_immutability');
     expect(table).toContain('0 failed');
 
     let jsonOut = '';
@@ -123,28 +107,27 @@ describe('mcp-payments-conformance CLI', () => {
       walletPublicKey: walletKey.publicKey,
     });
 
-    let vaultOut = '';
-    const vaultCode = await runConformanceCli(
+    let disputeOut = '';
+    const disputeCode = await runConformanceCli(
       [
         '--url',
         'http://127.0.0.1:3009',
         '--service',
-        'BuyerVaultService',
+        'mcp_payments.processor.v1.DisputeService',
         '--client-id',
         'mcpc_url',
         '--client-secret',
         'mcps_test_url',
         '--json',
       ],
-      {stdout: (s: string) => (vaultOut += s), stderr: () => undefined, fetchImpl: server.fetch},
+      {stdout: (s: string) => (disputeOut += s), stderr: () => undefined, fetchImpl: server.fetch},
     );
-    expect(vaultCode).toBe(0);
-    const vaultParsed = JSON.parse(vaultOut) as {ok: boolean; checks: Array<{name: string; status: string}>};
-    expect(vaultParsed.ok).toBe(true);
-    expect(vaultParsed.checks).toEqual([
-      {name: 'rpcs.BuyerVaultService', status: 'passed'},
+    expect(disputeCode).toBe(0);
+    const disputeParsed = JSON.parse(disputeOut) as {ok: boolean; checks: Array<{name: string; status: string}>};
+    expect(disputeParsed.ok).toBe(true);
+    expect(disputeParsed.checks).toEqual([
       {name: 'unauthenticated', status: 'passed'},
-      {name: 'buyer_vault.round_trip', status: 'passed'},
+      {name: 'rpcs.processor.DisputeService', status: 'passed'},
     ]);
 
     let walletOut = '';
@@ -153,7 +136,7 @@ describe('mcp-payments-conformance CLI', () => {
         '--url',
         'http://127.0.0.1:3009',
         '--service',
-        'ProcessorSessionService,WalletService',
+        'mcp_payments.processor.v1.CheckoutService',
         '--client-id',
         'mcpc_url',
         '--client-secret',
@@ -170,12 +153,10 @@ describe('mcp-payments-conformance CLI', () => {
     const walletParsed = JSON.parse(walletOut) as {ok: boolean; checks: Array<{name: string; status: string}>};
     expect(walletParsed.ok).toBe(true);
     expect(walletParsed.checks.filter((c) => c.status === 'passed').map((c) => c.name)).toEqual([
-      'rpcs.ProcessorSessionService',
-      'rpcs.WalletService',
       'unauthenticated',
+      'rpcs.processor.CheckoutService',
       'processor.session_round_trip',
       'processor.cart_immutability',
-      'wallet.decline_and_tamper',
     ]);
   });
 
@@ -251,7 +232,7 @@ describe('mcp-payments-conformance CLI', () => {
         '--url',
         'http://127.0.0.1:3012',
         '--service',
-        'BuyerVaultService',
+        'mcp_payments.processor.v1.CheckoutService',
         '--client-id',
         'mcpc_combo',
         '--client-secret',
@@ -264,6 +245,6 @@ describe('mcp-payments-conformance CLI', () => {
     const parsed = JSON.parse(combinedOut) as {ok: boolean; checks: Array<{name: string; status: string}>};
     expect(parsed.ok).toBe(true);
     expect(parsed.checks.some((c) => c.name === 'smoke.removed_subpaths' && c.status === 'passed')).toBe(true);
-    expect(parsed.checks.some((c) => c.name === 'buyer_vault.round_trip' && c.status === 'passed')).toBe(true);
+    expect(parsed.checks.some((c) => c.name === 'processor.session_round_trip' && c.status === 'passed')).toBe(true);
   });
 });

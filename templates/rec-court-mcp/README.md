@@ -10,8 +10,8 @@ Copy-and-deploy starter template for a public recreation court booking MCP serve
    - `GET /v1/price?siteId=...&from=...&to=...` quotes the authoritative live price in integer cents (never fabricated).
 2. **Buyer payment acceptance (`@getonlane/mcp-payments`):**
    - `buy_day_pass` uses `lane.paidTool` (`$10.00` fixed price) with `requiredBuyerFields: ['email']`.
-   - `add_court_slot`, `add_booking_addon`, `remove_booking_item`, `view_booking_session`, and `checkout_booking` use `lane.tool` bound to `session_id`. Each staged court slot commits its exact Rec.us `location_id`, `court_id`, `court_sport_id`, `date`, `start_time`, `end_time`, and `duration_minutes` inside the signed AP2 `CartMandate` line item `extensions`.
-   - `checkout_booking` uses `ctx.startBillingSession({autoClose: true, requiredBuyerFields: ['email']})`. If live Rec.us re-validation, hold creation, or pre-click checkout fails, the handler returns an error and `autoClose: true` cancels the Lane checkout without charging the buyer.
+   - `add_court_slot`, `add_booking_addon`, `remove_booking_item`, `view_booking_session`, and `checkout_booking` use `lane.tool`; each handler names its quote with `ctx.quote(session_id)`. Each staged court slot commits its exact Rec.us `location_id`, `court_id`, `court_sport_id`, `date`, `start_time`, `end_time`, and `duration_minutes` inside the signed AP2 `CartMandate` line item `extensions`.
+   - `checkout_booking` calls `quote.freeze({tool, args, requiredBuyerFields: ['email']})`, then `quote.checkout({autoClose: true})`. If live Rec.us re-validation, hold creation, or pre-click checkout fails, the handler returns an error and `autoClose: true` cancels the Lane checkout without charging the buyer.
 3. **Upstream Rec.us session, card on file, and fulfillment (`src/courts.ts` + `src/browser-use.ts`):**
    - **Read-only + sandbox mode (no Rec.us session):** Reads and live prices come from `api.rec.us`, and paid bookings confirm in the local sandbox ledger (`fulfillment_mode: "sandbox_local"`).
    - **Rec.us session acquisition:** Acquires a live Firebase ID token (`firebaseLocalStorageDb`) via one of three paths:
@@ -45,11 +45,11 @@ Copy-and-deploy starter template for a public recreation court booking MCP serve
 | `search_courts` | Public | Queries live parks from `api.rec.us` (`query`, `city`, `sport`, `limit`, `offset`) plus add-ons and day pass pricing |
 | `check_availability` | Public | Queries live bookable slots, walk-up courts, published dates, and real `/v1/price` quotes for a `location_id` and `YYYY-MM-DD` date |
 | `buy_day_pass` | Required | `lane.paidTool` (`$10.00`); verifies `location_id` against `api.rec.us` and issues a `PASS-...` drop-in pass with receipt |
-| `add_court_slot` | Required | `lane.tool` (`billingSession`); validates slot availability, quotes live price from `api.rec.us`, and stages the court line item with signed `extensions` |
-| `add_booking_addon` | Required | `lane.tool` (`billingSession`); stages optional lighting, paddle/racket kits, ball machine rentals, or guest passes |
-| `remove_booking_item` | Required | `lane.tool` (`billingSession`); removes a court slot or add-on from an open session |
-| `view_booking_session` | Required | `lane.tool` (`billingSession`); inspects staged items, `due_now_cents`, `predicted_budget_cents`, and checkout status |
-| `checkout_booking` | Required | `lane.tool` (`billingSession`); collects buyer payment via Lane, re-verifies live availability/price, fulfills against `api.rec.us` (`rec_api_saved_card` or Browser Use v4), and stores dispute evidence |
+| `add_court_slot` | Required | `lane.tool` (`ctx.quote(session_id).add`); validates slot availability, quotes live price from `api.rec.us`, and stages the court line item with signed `extensions` |
+| `add_booking_addon` | Required | `lane.tool` (`ctx.quote(session_id).add`); stages optional lighting, paddle/racket kits, ball machine rentals, or guest passes |
+| `remove_booking_item` | Required | `lane.tool` (`ctx.quote(session_id).remove`); removes a court slot or add-on from an open quote |
+| `view_booking_session` | Required | `lane.tool` (`ctx.quoteStatus(session_id)`); inspects staged items, `due_now_cents`, `expected_total_cents`, and checkout status |
+| `checkout_booking` | Required | `lane.tool` (`quote.freeze` + `quote.checkout`); collects buyer payment via Lane, re-verifies live availability/price, fulfills against `api.rec.us` (`rec_api_saved_card` or Browser Use v4), and stores dispute evidence |
 | `list_reservations` | Required | Lists the caller's reservations plus live upcoming Rec.us bookings when Rec.us auth is configured |
 | `cancel_reservation` | Required | Cancels upstream Rec.us booking (`bulk-cancel`) or active hold, reverses the Lane checkout via `ctx.reverse`, and marks cancelled |
 | `verify_rec_sms` | Required | Checks Rec.us mobile SMS verification freshness (`status`), requests a code (`send`), or submits one (`verify`) before holding |

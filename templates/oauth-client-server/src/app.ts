@@ -5,15 +5,9 @@
 
 import type {JSONWebKeySet} from 'jose';
 import {MCPServer} from 'mcp-use';
-import {
-  createLanePayments,
-  exportPublicJwks,
-  price,
-  type LaneKeyPair,
-  type LanePayments,
-  type McpToolResult,
-  type RequestHeaders,
-} from '@getonlane/mcp-payments';
+import {createLanePayments, price, type LanePayments, type McpToolResult} from '@getonlane/mcp-payments';
+import type {RequestHeaders} from '@getonlane/mcp-payments/providers';
+import {exportPublicJwks, type LaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {z} from 'zod';
 import {createDevOAuthServer, type DevOAuthClientSeed, type DevOAuthServer} from './oauth-dev-server.js';
 import {
@@ -69,11 +63,11 @@ const ANALYSIS_SCHEMA = z.object({
     .string()
     .min(1)
     .optional()
-    .describe('Optional billing session id; reuse the same id on retry after payment approval.'),
+    .describe('Optional request id; reuse the same id on retry after payment approval.'),
 });
 
 const METERED_JOB_SCHEMA = z.object({
-  session_id: z.string().min(1).describe('Stable billing session id for this metered job.'),
+  session_id: z.string().min(1).describe('Stable quote id for this metered job.'),
   items: z.array(z.string().min(1)).min(1).max(10).describe('Items to process at $0.50 per item.'),
 });
 
@@ -331,19 +325,21 @@ export async function createOAuthPaidServer(opts: OAuthPaidServerOptions): Promi
   const meteredJobHandler = lane.tool<z.infer<typeof METERED_JOB_SCHEMA>>(
     {
       name: 'start_metered_job',
-      description: 'Process a batch of items at $0.50 per item inside an OAuth-isolated billing session.',
+      description: 'Process a batch of items at $0.50 per item inside an OAuth-isolated quote.',
       inputSchema: z.toJSONSchema(METERED_JOB_SCHEMA) as Record<string, unknown>,
-      billingSession: (args) => `oauth-job:${args.session_id}`,
     },
     async (args, ctx) => {
-      const paid = await ctx.startBillingSession({
+      const quote = ctx.quote(`oauth-job:${args.session_id}`);
+      await quote.freeze({
+        tool: 'start_metered_job',
+        args,
         item: 'processed-item',
-        price: price.variable('50 cents per processed item', {quoteCents: args.items.length * 50}),
-        autoClose: true,
+        price: price.variable('50 cents per processed item', {maxCentsPerCharge: 50, expectedCents: args.items.length * 50}),
       });
+      const paid = await quote.checkout({autoClose: true});
       const processed: string[] = [];
       for (const [index, item] of args.items.entries()) {
-        const {value} = await ctx.chargeStep(`${args.session_id}:${index}:${item}`, 50, async () =>
+        const {value} = await ctx.chargeStep(`${args.session_id}:${index}:${item}`, {amountCents: 50, lineItemId: 'processed-item'}, async () =>
           `processed:${item}`,
         );
         processed.push(value);
@@ -361,7 +357,7 @@ export async function createOAuthPaidServer(opts: OAuthPaidServerOptions): Promi
   server.tool(
     {
       name: 'start_metered_job',
-      description: 'Process a batch of items at $0.50 per item inside an OAuth-isolated billing session.',
+      description: 'Process a batch of items at $0.50 per item inside an OAuth-isolated quote.',
       inputSchema: METERED_JOB_SCHEMA,
     },
     async (args, ctx) => {

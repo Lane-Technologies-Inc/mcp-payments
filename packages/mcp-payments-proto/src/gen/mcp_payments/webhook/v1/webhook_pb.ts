@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/webhook/v1/webhook.proto.
  */
 export const file_mcp_payments_webhook_v1_webhook: GenFile = /*@__PURE__*/
-  fileDesc("CiVtY3BfcGF5bWVudHMvd2ViaG9vay92MS93ZWJob29rLnByb3RvEhdtY3BfcGF5bWVudHMud2ViaG9vay52MSKoAwodRGlzcHV0ZUV2aWRlbmNlUmVxdWVzdGVkRXZlbnQSEgoKZGlzcHV0ZV9pZBgBIAEoCRITCgtjaGVja291dF9pZBgCIAEoCRIVCghvcmRlcl9pZBgDIAEoCUgAiAEBEhIKCnBheW1lbnRfaWQYBCABKAkSGgoScGF5bWVudF9tYW5kYXRlX2lkGAUgASgJEhEKCWNhcnRfaGFzaBgGIAEoCRIhChRjb21taXR0ZWRfcHJvb2ZfaGFzaBgHIAEoCUgBiAEBEjYKBnNvdXJjZRgIIAEoDjImLm1jcF9wYXltZW50cy53ZWJob29rLnYxLkRpc3B1dGVTb3VyY2USDgoGcmVhc29uGAkgASgJEhQKDGFtb3VudF9jZW50cxgKIAEoAxIQCghjdXJyZW5jeRgLIAEoCRIuCgpyZXNwb25kX2J5GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIbChNzdWJtaXRfZXZpZGVuY2VfdXJsGA0gASgJQgsKCV9vcmRlcl9pZEIXChVfY29tbWl0dGVkX3Byb29mX2hhc2gi2AEKIUhvbGRSZWF1dGhvcml6YXRpb25SZXF1ZXN0ZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIaChJyZWF1dGhfY2hlY2tvdXRfaWQYAiABKAkSFAoMYXBwcm92YWxfdXJsGAMgASgJEhUKDWFjY3J1ZWRfY2VudHMYBCABKAMSGAoQaG9sZF9saW1pdF9jZW50cxgFIAEoAxIXCg9yZXF1ZXN0ZWRfY2VudHMYBiABKAMSIgoac3VnZ2VzdGVkX2hvbGRfbGltaXRfY2VudHMYByABKAMirQIKFE1hbmRhdGVBcHByb3ZlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEg8KB2NhcnRfaWQYAiABKAkSGgoScGF5bWVudF9tYW5kYXRlX2lkGAMgASgJEhIKCnBheW1lbnRfaWQYBCABKAkSEQoJY2FydF9oYXNoGAUgASgJEhsKE21heGltdW1fdG90YWxfY2VudHMYBiABKAMSEAoIY3VycmVuY3kYByABKAkSGAoLY3VzdG9tZXJfaWQYCCABKAlIAIgBARIVCghidXllcl9pZBgJIAEoCUgBiAEBEi8KC2FwcHJvdmVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIOCgxfY3VzdG9tZXJfaWRCCwoJX2J1eWVyX2lkIoABChRNYW5kYXRlRGVjbGluZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIPCgdjYXJ0X2lkGAIgASgJEhEKCWNhcnRfaGFzaBgDIAEoCRIvCgtkZWNsaW5lZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAitgEKE01hbmRhdGVFeHBpcmVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSDwoHY2FydF9pZBgCIAEoCRIRCgljYXJ0X2hhc2gYAyABKAkSHwoScGF5bWVudF9tYW5kYXRlX2lkGAQgASgJSACIAQESLgoKZXhwaXJlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCFQoTX3BheW1lbnRfbWFuZGF0ZV9pZCLFAgoVTWFuZGF0ZUNhbmNlbGxlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEg8KB2NhcnRfaWQYAiABKAkSEQoJY2FydF9oYXNoGAMgASgJEh8KEnBheW1lbnRfbWFuZGF0ZV9pZBgEIAEoCUgAiAEBEhcKCnBheW1lbnRfaWQYBSABKAlIAYgBARJBCgxjYW5jZWxsZWRfYnkYBiABKA4yKy5tY3BfcGF5bWVudHMud2ViaG9vay52MS5DYW5jZWxsYXRpb25Tb3VyY2USEwoGcmVhc29uGAcgASgJSAKIAQESMAoMY2FuY2VsbGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIVChNfcGF5bWVudF9tYW5kYXRlX2lkQg0KC19wYXltZW50X2lkQgkKB19yZWFzb24i+gEKGE1hbmRhdGVSZWF1dGhvcml6ZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIPCgdjYXJ0X2lkGAIgASgJEhEKCWNhcnRfaGFzaBgDIAEoCRIaChJwYXltZW50X21hbmRhdGVfaWQYBCABKAkSJQodc3VwZXJzZWRlc19wYXltZW50X21hbmRhdGVfaWQYBSABKAkSGwoTbWF4aW11bV90b3RhbF9jZW50cxgGIAEoAxIQCghjdXJyZW5jeRgHIAEoCRIzCg9yZWF1dGhvcml6ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIsEBChdTdWJzY3JpcHRpb25QYXVzZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIUCgxsaW5lX2l0ZW1faWQYAiABKAkSGgoScGF5bWVudF9tYW5kYXRlX2lkGAMgASgJEjAKDHBhaWRfdGhyb3VnaBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJcGF1c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLDAQoYU3Vic2NyaXB0aW9uUmVzdW1lZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIaChJwYXltZW50X21hbmRhdGVfaWQYAyABKAkSMAoMcGFpZF90aHJvdWdoGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXN1bWVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKqAgoaU3Vic2NyaXB0aW9uQ2FuY2VsbGVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSFAoMbGluZV9pdGVtX2lkGAIgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgDIAEoCRJBCgxjYW5jZWxsZWRfYnkYBCABKA4yKy5tY3BfcGF5bWVudHMud2ViaG9vay52MS5DYW5jZWxsYXRpb25Tb3VyY2USEwoGcmVhc29uGAUgASgJSACIAQESMAoMcGFpZF90aHJvdWdoGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxjYW5jZWxsZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgkKB19yZWFzb24iYwoNVGVsZW1ldHJ5TGluZRIUCgxsaW5lX2l0ZW1faWQYASABKAkSEAoIcXVhbnRpdHkYAiABKAUSGQoMYW1vdW50X2NlbnRzGAMgASgDSACIAQFCDwoNX2Ftb3VudF9jZW50cyLkBgoOVGVsZW1ldHJ5RXZlbnQSOQoEdHlwZRgBIAEoDjIrLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlRlbGVtZXRyeUV2ZW50VHlwZRIRCglvcGVyYXRpb24YAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhAKCHJlc291cmNlGAQgASgJEhEKBHRvb2wYBSABKAlIAIgBARIYCgtjaGVja291dF9pZBgGIAEoCUgBiAEBEhUKCG9yZGVyX2lkGAcgASgJSAKIAQESFwoKcGF5bWVudF9pZBgIIAEoCUgDiAEBEh8KEnBheW1lbnRfbWFuZGF0ZV9pZBgJIAEoCUgEiAEBEhYKCWNhcnRfaGFzaBgKIAEoCUgFiAEBEjUKBWxpbmVzGAsgAygLMiYubWNwX3BheW1lbnRzLndlYmhvb2sudjEuVGVsZW1ldHJ5TGluZRIZCgxsaW5lX2l0ZW1faWQYDCABKAlIBogBARIZCgxhbW91bnRfY2VudHMYDSABKANIB4gBARIgChNtYXhpbXVtX3RvdGFsX2NlbnRzGA4gASgDSAiIAQESFQoIY3VycmVuY3kYDyABKAlICYgBARI+CgxyZWZ1c2FsX2NvZGUYECABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlSAqIAQESEwoLZHVyYXRpb25fbXMYESABKA0SFQoIYnV5ZXJfaWQYEiABKAlIC4gBARIYCgtjdXN0b21lcl9pZBgTIAEoCUgMiAEBEhwKD2NsaWVudF9yZXNvdXJjZRgUIAEoCUgNiAEBQgcKBV90b29sQg4KDF9jaGVja291dF9pZEILCglfb3JkZXJfaWRCDQoLX3BheW1lbnRfaWRCFQoTX3BheW1lbnRfbWFuZGF0ZV9pZEIMCgpfY2FydF9oYXNoQg8KDV9saW5lX2l0ZW1faWRCDwoNX2Ftb3VudF9jZW50c0IWChRfbWF4aW11bV90b3RhbF9jZW50c0ILCglfY3VycmVuY3lCDwoNX3JlZnVzYWxfY29kZUILCglfYnV5ZXJfaWRCDgoMX2N1c3RvbWVyX2lkQhIKEF9jbGllbnRfcmVzb3VyY2Ui2gEKFFRlbGVtZXRyeUV2ZW50c0V2ZW50EhAKCGJhdGNoX2lkGAEgASgJEjAKDHdpbmRvd19zdGFydBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKd2luZG93X2VuZBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoGZXZlbnRzGAQgAygLMicubWNwX3BheW1lbnRzLndlYmhvb2sudjEuVGVsZW1ldHJ5RXZlbnQSFQoNZHJvcHBlZF9jb3VudBgFIAEoDSKGAwoYU2V0dGxlbWVudFN1Y2NlZWRlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCG9yZGVyX2lkGAIgASgJEhQKB2NhcnRfaWQYAyABKAlIAIgBARIaChJwYXltZW50X21hbmRhdGVfaWQYBCABKAkSEgoKcGF5bWVudF9pZBgFIAEoCRIRCgljYXJ0X2hhc2gYBiABKAkSFAoMYW1vdW50X2NlbnRzGAcgASgDEhAKCGN1cnJlbmN5GAggASgJEhgKC2N1c3RvbWVyX2lkGAkgASgJSAGIAQESFQoIYnV5ZXJfaWQYCiABKAlIAogBARIgChNwYXltZW50X3JlY2VpcHRfandzGAsgASgJSAOIAQESLgoKc2V0dGxlZF9hdBgMIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCCgoIX2NhcnRfaWRCDgoMX2N1c3RvbWVyX2lkQgsKCV9idXllcl9pZEIWChRfcGF5bWVudF9yZWNlaXB0X2p3cyLeAwoVU2V0dGxlbWVudEZhaWxlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCG9yZGVyX2lkGAIgASgJEhQKB2NhcnRfaWQYAyABKAlIAIgBARIaChJwYXltZW50X21hbmRhdGVfaWQYBCABKAkSFwoKcGF5bWVudF9pZBgFIAEoCUgBiAEBEhEKCWNhcnRfaGFzaBgGIAEoCRIUCgxhbW91bnRfY2VudHMYByABKAMSEAoIY3VycmVuY3kYCCABKAkSFAoMZmFpbHVyZV9jb2RlGAkgASgJEhwKD2ZhaWx1cmVfbWVzc2FnZRgKIAEoCUgCiAEBEhgKC2N1c3RvbWVyX2lkGAsgASgJSAOIAQESFQoIYnV5ZXJfaWQYDCABKAlIBIgBARIgChNwYXltZW50X3JlY2VpcHRfandzGA0gASgJSAWIAQESLQoJZmFpbGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIKCghfY2FydF9pZEINCgtfcGF5bWVudF9pZEISChBfZmFpbHVyZV9tZXNzYWdlQg4KDF9jdXN0b21lcl9pZEILCglfYnV5ZXJfaWRCFgoUX3BheW1lbnRfcmVjZWlwdF9qd3Mi2wgKDFdlYmhvb2tFdmVudBJcChpkaXNwdXRlX2V2aWRlbmNlX3JlcXVlc3RlZBgBIAEoCzI2Lm1jcF9wYXltZW50cy53ZWJob29rLnYxLkRpc3B1dGVFdmlkZW5jZVJlcXVlc3RlZEV2ZW50SAASZAoeaG9sZF9yZWF1dGhvcml6YXRpb25fcmVxdWVzdGVkGAIgASgLMjoubWNwX3BheW1lbnRzLndlYmhvb2sudjEuSG9sZFJlYXV0aG9yaXphdGlvblJlcXVlc3RlZEV2ZW50SAASSQoQbWFuZGF0ZV9hcHByb3ZlZBgDIAEoCzItLm1jcF9wYXltZW50cy53ZWJob29rLnYxLk1hbmRhdGVBcHByb3ZlZEV2ZW50SAASSQoQbWFuZGF0ZV9kZWNsaW5lZBgEIAEoCzItLm1jcF9wYXltZW50cy53ZWJob29rLnYxLk1hbmRhdGVEZWNsaW5lZEV2ZW50SAASRwoPbWFuZGF0ZV9leHBpcmVkGAUgASgLMiwubWNwX3BheW1lbnRzLndlYmhvb2sudjEuTWFuZGF0ZUV4cGlyZWRFdmVudEgAEksKEW1hbmRhdGVfY2FuY2VsbGVkGAYgASgLMi4ubWNwX3BheW1lbnRzLndlYmhvb2sudjEuTWFuZGF0ZUNhbmNlbGxlZEV2ZW50SAASUQoUbWFuZGF0ZV9yZWF1dGhvcml6ZWQYByABKAsyMS5tY3BfcGF5bWVudHMud2ViaG9vay52MS5NYW5kYXRlUmVhdXRob3JpemVkRXZlbnRIABJPChNzdWJzY3JpcHRpb25fcGF1c2VkGAggASgLMjAubWNwX3BheW1lbnRzLndlYmhvb2sudjEuU3Vic2NyaXB0aW9uUGF1c2VkRXZlbnRIABJRChRzdWJzY3JpcHRpb25fcmVzdW1lZBgJIAEoCzIxLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlN1YnNjcmlwdGlvblJlc3VtZWRFdmVudEgAElUKFnN1YnNjcmlwdGlvbl9jYW5jZWxsZWQYCiABKAsyMy5tY3BfcGF5bWVudHMud2ViaG9vay52MS5TdWJzY3JpcHRpb25DYW5jZWxsZWRFdmVudEgAEkkKEHRlbGVtZXRyeV9ldmVudHMYCyABKAsyLS5tY3BfcGF5bWVudHMud2ViaG9vay52MS5UZWxlbWV0cnlFdmVudHNFdmVudEgAElEKFHNldHRsZW1lbnRfc3VjY2VlZGVkGA0gASgLMjEubWNwX3BheW1lbnRzLndlYmhvb2sudjEuU2V0dGxlbWVudFN1Y2NlZWRlZEV2ZW50SAASSwoRc2V0dGxlbWVudF9mYWlsZWQYDiABKAsyLi5tY3BfcGF5bWVudHMud2ViaG9vay52MS5TZXR0bGVtZW50RmFpbGVkRXZlbnRIAEIHCgVldmVudEoECAwQDVITdGVsZW1ldHJ5X290bHBfbG9ncyqXAQoNRGlzcHV0ZVNvdXJjZRIeChpESVNQVVRFX1NPVVJDRV9VTlNQRUNJRklFRBAAEiIKHkRJU1BVVEVfU09VUkNFX0VTQ1JPV19SRVZFUlNBTBABEiEKHURJU1BVVEVfU09VUkNFX1dBTExFVF9ESVNQVVRFEAISHwobRElTUFVURV9TT1VSQ0VfQ0FSRF9ORVRXT1JLEAMqnQEKEkNhbmNlbGxhdGlvblNvdXJjZRIjCh9DQU5DRUxMQVRJT05fU09VUkNFX1VOU1BFQ0lGSUVEEAASHQoZQ0FOQ0VMTEFUSU9OX1NPVVJDRV9CVVlFUhABEiAKHENBTkNFTExBVElPTl9TT1VSQ0VfTUVSQ0hBTlQQAhIhCh1DQU5DRUxMQVRJT05fU09VUkNFX1BST0NFU1NPUhADKqQDChJUZWxlbWV0cnlFdmVudFR5cGUSJAogVEVMRU1FVFJZX0VWRU5UX1RZUEVfVU5TUEVDSUZJRUQQABIoCiRURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX0hBTkRPRkYQARIoCiRURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX1JFRlVTRUQQAhIrCidURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX0FVVEhPUklaRUQQAxIoCiRURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX0NIQVJHRUQQBBI5CjVURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX1JFQVVUSE9SSVpBVElPTl9SRVFVSVJFRBAFEioKJlRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfQ0FOQ0VMTEVEEAYSKgomVEVMRU1FVFJZX0VWRU5UX1RZUEVfUEFZTUVOVF9DT05GSVJNRUQQBxIqCiZURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX0RFTElWRVJFRBAIYgZwcm90bzM", [file_google_protobuf_timestamp, file_mcp_payments_common_v1_common]);
+  fileDesc("CiVtY3BfcGF5bWVudHMvd2ViaG9vay92MS93ZWJob29rLnByb3RvEhdtY3BfcGF5bWVudHMud2ViaG9vay52MSKoAwodRGlzcHV0ZUV2aWRlbmNlUmVxdWVzdGVkRXZlbnQSEgoKZGlzcHV0ZV9pZBgBIAEoCRITCgtjaGVja291dF9pZBgCIAEoCRIVCghvcmRlcl9pZBgDIAEoCUgAiAEBEhIKCnBheW1lbnRfaWQYBCABKAkSGgoScGF5bWVudF9tYW5kYXRlX2lkGAUgASgJEhEKCWNhcnRfaGFzaBgGIAEoCRIhChRjb21taXR0ZWRfcHJvb2ZfaGFzaBgHIAEoCUgBiAEBEjYKBnNvdXJjZRgIIAEoDjImLm1jcF9wYXltZW50cy53ZWJob29rLnYxLkRpc3B1dGVTb3VyY2USDgoGcmVhc29uGAkgASgJEhQKDGFtb3VudF9jZW50cxgKIAEoAxIQCghjdXJyZW5jeRgLIAEoCRIuCgpyZXNwb25kX2J5GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIbChNzdWJtaXRfZXZpZGVuY2VfdXJsGA0gASgJQgsKCV9vcmRlcl9pZEIXChVfY29tbWl0dGVkX3Byb29mX2hhc2gi2AEKIUhvbGRSZWF1dGhvcml6YXRpb25SZXF1ZXN0ZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIaChJyZWF1dGhfY2hlY2tvdXRfaWQYAiABKAkSFAoMYXBwcm92YWxfdXJsGAMgASgJEhUKDWFjY3J1ZWRfY2VudHMYBCABKAMSGAoQaG9sZF9saW1pdF9jZW50cxgFIAEoAxIXCg9yZXF1ZXN0ZWRfY2VudHMYBiABKAMSIgoac3VnZ2VzdGVkX2hvbGRfbGltaXRfY2VudHMYByABKAMirgIKFE1hbmRhdGVBcHByb3ZlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCHF1b3RlX2lkGAIgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgDIAEoCRISCgpwYXltZW50X2lkGAQgASgJEhEKCWNhcnRfaGFzaBgFIAEoCRIbChNtYXhpbXVtX3RvdGFsX2NlbnRzGAYgASgDEhAKCGN1cnJlbmN5GAcgASgJEhgKC2N1c3RvbWVyX2lkGAggASgJSACIAQESFQoIYnV5ZXJfaWQYCSABKAlIAYgBARIvCgthcHByb3ZlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCDgoMX2N1c3RvbWVyX2lkQgsKCV9idXllcl9pZCKBAQoUTWFuZGF0ZURlY2xpbmVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSEAoIcXVvdGVfaWQYAiABKAkSEQoJY2FydF9oYXNoGAMgASgJEi8KC2RlY2xpbmVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCK3AQoTTWFuZGF0ZUV4cGlyZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIQCghxdW90ZV9pZBgCIAEoCRIRCgljYXJ0X2hhc2gYAyABKAkSHwoScGF5bWVudF9tYW5kYXRlX2lkGAQgASgJSACIAQESLgoKZXhwaXJlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCFQoTX3BheW1lbnRfbWFuZGF0ZV9pZCLGAgoVTWFuZGF0ZUNhbmNlbGxlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCHF1b3RlX2lkGAIgASgJEhEKCWNhcnRfaGFzaBgDIAEoCRIfChJwYXltZW50X21hbmRhdGVfaWQYBCABKAlIAIgBARIXCgpwYXltZW50X2lkGAUgASgJSAGIAQESQQoMY2FuY2VsbGVkX2J5GAYgASgOMisubWNwX3BheW1lbnRzLndlYmhvb2sudjEuQ2FuY2VsbGF0aW9uU291cmNlEhMKBnJlYXNvbhgHIAEoCUgCiAEBEjAKDGNhbmNlbGxlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCFQoTX3BheW1lbnRfbWFuZGF0ZV9pZEINCgtfcGF5bWVudF9pZEIJCgdfcmVhc29uIvsBChhNYW5kYXRlUmVhdXRob3JpemVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSEAoIcXVvdGVfaWQYAiABKAkSEQoJY2FydF9oYXNoGAMgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgEIAEoCRIlCh1zdXBlcnNlZGVzX3BheW1lbnRfbWFuZGF0ZV9pZBgFIAEoCRIbChNtYXhpbXVtX3RvdGFsX2NlbnRzGAYgASgDEhAKCGN1cnJlbmN5GAcgASgJEjMKD3JlYXV0aG9yaXplZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi5QEKE01hbmRhdGVSZXZva2VkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSEAoIcXVvdGVfaWQYAiABKAkSEQoJY2FydF9oYXNoGAMgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgEIAEoCRIWCg5yZWNvcmRlZF9jZW50cxgFIAEoAxIQCghjdXJyZW5jeRgGIAEoCRITCgZyZWFzb24YByABKAlIAIgBARIuCgpyZXZva2VkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIJCgdfcmVhc29uIsEBChdTdWJzY3JpcHRpb25QYXVzZWRFdmVudBITCgtjaGVja291dF9pZBgBIAEoCRIUCgxsaW5lX2l0ZW1faWQYAiABKAkSGgoScGF5bWVudF9tYW5kYXRlX2lkGAMgASgJEjAKDHBhaWRfdGhyb3VnaBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJcGF1c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLDAQoYU3Vic2NyaXB0aW9uUmVzdW1lZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIaChJwYXltZW50X21hbmRhdGVfaWQYAyABKAkSMAoMcGFpZF90aHJvdWdoGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpyZXN1bWVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKqAgoaU3Vic2NyaXB0aW9uQ2FuY2VsbGVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSFAoMbGluZV9pdGVtX2lkGAIgASgJEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgDIAEoCRJBCgxjYW5jZWxsZWRfYnkYBCABKA4yKy5tY3BfcGF5bWVudHMud2ViaG9vay52MS5DYW5jZWxsYXRpb25Tb3VyY2USEwoGcmVhc29uGAUgASgJSACIAQESMAoMcGFpZF90aHJvdWdoGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxjYW5jZWxsZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgkKB19yZWFzb24iYwoNVGVsZW1ldHJ5TGluZRIUCgxsaW5lX2l0ZW1faWQYASABKAkSEAoIcXVhbnRpdHkYAiABKAUSGQoMYW1vdW50X2NlbnRzGAMgASgDSACIAQFCDwoNX2Ftb3VudF9jZW50cyLkBgoOVGVsZW1ldHJ5RXZlbnQSOQoEdHlwZRgBIAEoDjIrLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlRlbGVtZXRyeUV2ZW50VHlwZRIRCglvcGVyYXRpb24YAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhAKCHJlc291cmNlGAQgASgJEhEKBHRvb2wYBSABKAlIAIgBARIYCgtjaGVja291dF9pZBgGIAEoCUgBiAEBEhUKCG9yZGVyX2lkGAcgASgJSAKIAQESFwoKcGF5bWVudF9pZBgIIAEoCUgDiAEBEh8KEnBheW1lbnRfbWFuZGF0ZV9pZBgJIAEoCUgEiAEBEhYKCWNhcnRfaGFzaBgKIAEoCUgFiAEBEjUKBWxpbmVzGAsgAygLMiYubWNwX3BheW1lbnRzLndlYmhvb2sudjEuVGVsZW1ldHJ5TGluZRIZCgxsaW5lX2l0ZW1faWQYDCABKAlIBogBARIZCgxhbW91bnRfY2VudHMYDSABKANIB4gBARIgChNtYXhpbXVtX3RvdGFsX2NlbnRzGA4gASgDSAiIAQESFQoIY3VycmVuY3kYDyABKAlICYgBARI+CgxyZWZ1c2FsX2NvZGUYECABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlSAqIAQESEwoLZHVyYXRpb25fbXMYESABKA0SFQoIYnV5ZXJfaWQYEiABKAlIC4gBARIYCgtjdXN0b21lcl9pZBgTIAEoCUgMiAEBEhwKD2NsaWVudF9yZXNvdXJjZRgUIAEoCUgNiAEBQgcKBV90b29sQg4KDF9jaGVja291dF9pZEILCglfb3JkZXJfaWRCDQoLX3BheW1lbnRfaWRCFQoTX3BheW1lbnRfbWFuZGF0ZV9pZEIMCgpfY2FydF9oYXNoQg8KDV9saW5lX2l0ZW1faWRCDwoNX2Ftb3VudF9jZW50c0IWChRfbWF4aW11bV90b3RhbF9jZW50c0ILCglfY3VycmVuY3lCDwoNX3JlZnVzYWxfY29kZUILCglfYnV5ZXJfaWRCDgoMX2N1c3RvbWVyX2lkQhIKEF9jbGllbnRfcmVzb3VyY2Ui2gEKFFRlbGVtZXRyeUV2ZW50c0V2ZW50EhAKCGJhdGNoX2lkGAEgASgJEjAKDHdpbmRvd19zdGFydBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKd2luZG93X2VuZBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoGZXZlbnRzGAQgAygLMicubWNwX3BheW1lbnRzLndlYmhvb2sudjEuVGVsZW1ldHJ5RXZlbnQSFQoNZHJvcHBlZF9jb3VudBgFIAEoDSKIAwoYU2V0dGxlbWVudFN1Y2NlZWRlZEV2ZW50EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCG9yZGVyX2lkGAIgASgJEhUKCHF1b3RlX2lkGAMgASgJSACIAQESGgoScGF5bWVudF9tYW5kYXRlX2lkGAQgASgJEhIKCnBheW1lbnRfaWQYBSABKAkSEQoJY2FydF9oYXNoGAYgASgJEhQKDGFtb3VudF9jZW50cxgHIAEoAxIQCghjdXJyZW5jeRgIIAEoCRIYCgtjdXN0b21lcl9pZBgJIAEoCUgBiAEBEhUKCGJ1eWVyX2lkGAogASgJSAKIAQESIAoTcGF5bWVudF9yZWNlaXB0X2p3cxgLIAEoCUgDiAEBEi4KCnNldHRsZWRfYXQYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgsKCV9xdW90ZV9pZEIOCgxfY3VzdG9tZXJfaWRCCwoJX2J1eWVyX2lkQhYKFF9wYXltZW50X3JlY2VpcHRfandzIuADChVTZXR0bGVtZW50RmFpbGVkRXZlbnQSEwoLY2hlY2tvdXRfaWQYASABKAkSEAoIb3JkZXJfaWQYAiABKAkSFQoIcXVvdGVfaWQYAyABKAlIAIgBARIaChJwYXltZW50X21hbmRhdGVfaWQYBCABKAkSFwoKcGF5bWVudF9pZBgFIAEoCUgBiAEBEhEKCWNhcnRfaGFzaBgGIAEoCRIUCgxhbW91bnRfY2VudHMYByABKAMSEAoIY3VycmVuY3kYCCABKAkSFAoMZmFpbHVyZV9jb2RlGAkgASgJEhwKD2ZhaWx1cmVfbWVzc2FnZRgKIAEoCUgCiAEBEhgKC2N1c3RvbWVyX2lkGAsgASgJSAOIAQESFQoIYnV5ZXJfaWQYDCABKAlIBIgBARIgChNwYXltZW50X3JlY2VpcHRfandzGA0gASgJSAWIAQESLQoJZmFpbGVkX2F0GA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEILCglfcXVvdGVfaWRCDQoLX3BheW1lbnRfaWRCEgoQX2ZhaWx1cmVfbWVzc2FnZUIOCgxfY3VzdG9tZXJfaWRCCwoJX2J1eWVyX2lkQhYKFF9wYXltZW50X3JlY2VpcHRfandzIqQJCgxXZWJob29rRXZlbnQSXAoaZGlzcHV0ZV9ldmlkZW5jZV9yZXF1ZXN0ZWQYASABKAsyNi5tY3BfcGF5bWVudHMud2ViaG9vay52MS5EaXNwdXRlRXZpZGVuY2VSZXF1ZXN0ZWRFdmVudEgAEmQKHmhvbGRfcmVhdXRob3JpemF0aW9uX3JlcXVlc3RlZBgCIAEoCzI6Lm1jcF9wYXltZW50cy53ZWJob29rLnYxLkhvbGRSZWF1dGhvcml6YXRpb25SZXF1ZXN0ZWRFdmVudEgAEkkKEG1hbmRhdGVfYXBwcm92ZWQYAyABKAsyLS5tY3BfcGF5bWVudHMud2ViaG9vay52MS5NYW5kYXRlQXBwcm92ZWRFdmVudEgAEkkKEG1hbmRhdGVfZGVjbGluZWQYBCABKAsyLS5tY3BfcGF5bWVudHMud2ViaG9vay52MS5NYW5kYXRlRGVjbGluZWRFdmVudEgAEkcKD21hbmRhdGVfZXhwaXJlZBgFIAEoCzIsLm1jcF9wYXltZW50cy53ZWJob29rLnYxLk1hbmRhdGVFeHBpcmVkRXZlbnRIABJLChFtYW5kYXRlX2NhbmNlbGxlZBgGIAEoCzIuLm1jcF9wYXltZW50cy53ZWJob29rLnYxLk1hbmRhdGVDYW5jZWxsZWRFdmVudEgAElEKFG1hbmRhdGVfcmVhdXRob3JpemVkGAcgASgLMjEubWNwX3BheW1lbnRzLndlYmhvb2sudjEuTWFuZGF0ZVJlYXV0aG9yaXplZEV2ZW50SAASRwoPbWFuZGF0ZV9yZXZva2VkGA8gASgLMiwubWNwX3BheW1lbnRzLndlYmhvb2sudjEuTWFuZGF0ZVJldm9rZWRFdmVudEgAEk8KE3N1YnNjcmlwdGlvbl9wYXVzZWQYCCABKAsyMC5tY3BfcGF5bWVudHMud2ViaG9vay52MS5TdWJzY3JpcHRpb25QYXVzZWRFdmVudEgAElEKFHN1YnNjcmlwdGlvbl9yZXN1bWVkGAkgASgLMjEubWNwX3BheW1lbnRzLndlYmhvb2sudjEuU3Vic2NyaXB0aW9uUmVzdW1lZEV2ZW50SAASVQoWc3Vic2NyaXB0aW9uX2NhbmNlbGxlZBgKIAEoCzIzLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlN1YnNjcmlwdGlvbkNhbmNlbGxlZEV2ZW50SAASSQoQdGVsZW1ldHJ5X2V2ZW50cxgLIAEoCzItLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlRlbGVtZXRyeUV2ZW50c0V2ZW50SAASUQoUc2V0dGxlbWVudF9zdWNjZWVkZWQYDSABKAsyMS5tY3BfcGF5bWVudHMud2ViaG9vay52MS5TZXR0bGVtZW50U3VjY2VlZGVkRXZlbnRIABJLChFzZXR0bGVtZW50X2ZhaWxlZBgOIAEoCzIuLm1jcF9wYXltZW50cy53ZWJob29rLnYxLlNldHRsZW1lbnRGYWlsZWRFdmVudEgAQgcKBWV2ZW50SgQIDBANUhN0ZWxlbWV0cnlfb3RscF9sb2dzKpcBCg1EaXNwdXRlU291cmNlEh4KGkRJU1BVVEVfU09VUkNFX1VOU1BFQ0lGSUVEEAASIgoeRElTUFVURV9TT1VSQ0VfRVNDUk9XX1JFVkVSU0FMEAESIQodRElTUFVURV9TT1VSQ0VfV0FMTEVUX0RJU1BVVEUQAhIfChtESVNQVVRFX1NPVVJDRV9DQVJEX05FVFdPUksQAyqdAQoSQ2FuY2VsbGF0aW9uU291cmNlEiMKH0NBTkNFTExBVElPTl9TT1VSQ0VfVU5TUEVDSUZJRUQQABIdChlDQU5DRUxMQVRJT05fU09VUkNFX0JVWUVSEAESIAocQ0FOQ0VMTEFUSU9OX1NPVVJDRV9NRVJDSEFOVBACEiEKHUNBTkNFTExBVElPTl9TT1VSQ0VfUFJPQ0VTU09SEAMqpAMKElRlbGVtZXRyeUV2ZW50VHlwZRIkCiBURUxFTUVUUllfRVZFTlRfVFlQRV9VTlNQRUNJRklFRBAAEigKJFRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfSEFORE9GRhABEigKJFRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfUkVGVVNFRBACEisKJ1RFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfQVVUSE9SSVpFRBADEigKJFRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfQ0hBUkdFRBAEEjkKNVRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfUkVBVVRIT1JJWkFUSU9OX1JFUVVJUkVEEAUSKgomVEVMRU1FVFJZX0VWRU5UX1RZUEVfUEFZTUVOVF9DQU5DRUxMRUQQBhIqCiZURUxFTUVUUllfRVZFTlRfVFlQRV9QQVlNRU5UX0NPTkZJUk1FRBAHEioKJlRFTEVNRVRSWV9FVkVOVF9UWVBFX1BBWU1FTlRfREVMSVZFUkVEEAhiBnByb3RvMw", [file_google_protobuf_timestamp, file_mcp_payments_common_v1_common]);
 
 /**
  * The processor asks the merchant to contest or accept a dispute by `respond_by`.
@@ -84,7 +84,7 @@ export type DisputeEvidenceRequestedEvent = Message<"mcp_payments.webhook.v1.Dis
   amountCents: bigint;
 
   /**
-   * The ISO 4217 currency code. Every cart prices in USD only.
+   * The ISO 4217 currency code. Every quote prices in USD only.
    *
    * @generated from field: string currency = 11;
    */
@@ -184,11 +184,11 @@ export type MandateApprovedEvent = Message<"mcp_payments.webhook.v1.MandateAppro
   checkoutId: string;
 
   /**
-   * The merchant cart id that the checkout froze.
+   * The merchant quote id that the checkout froze.
    *
-   * @generated from field: string cart_id = 2;
+   * @generated from field: string quote_id = 2;
    */
-  cartId: string;
+  quoteId: string;
 
   /**
    * @generated from field: string payment_mandate_id = 3;
@@ -216,7 +216,7 @@ export type MandateApprovedEvent = Message<"mcp_payments.webhook.v1.MandateAppro
   maximumTotalCents: bigint;
 
   /**
-   * The ISO 4217 currency code. Every cart prices in USD only.
+   * The ISO 4217 currency code. Every quote prices in USD only.
    *
    * @generated from field: string currency = 7;
    */
@@ -259,9 +259,9 @@ export type MandateDeclinedEvent = Message<"mcp_payments.webhook.v1.MandateDecli
   checkoutId: string;
 
   /**
-   * @generated from field: string cart_id = 2;
+   * @generated from field: string quote_id = 2;
    */
-  cartId: string;
+  quoteId: string;
 
   /**
    * @generated from field: string cart_hash = 3;
@@ -294,9 +294,9 @@ export type MandateExpiredEvent = Message<"mcp_payments.webhook.v1.MandateExpire
   checkoutId: string;
 
   /**
-   * @generated from field: string cart_id = 2;
+   * @generated from field: string quote_id = 2;
    */
-  cartId: string;
+  quoteId: string;
 
   /**
    * @generated from field: string cart_hash = 3;
@@ -336,9 +336,9 @@ export type MandateCancelledEvent = Message<"mcp_payments.webhook.v1.MandateCanc
   checkoutId: string;
 
   /**
-   * @generated from field: string cart_id = 2;
+   * @generated from field: string quote_id = 2;
    */
-  cartId: string;
+  quoteId: string;
 
   /**
    * @generated from field: string cart_hash = 3;
@@ -393,9 +393,9 @@ export type MandateReauthorizedEvent = Message<"mcp_payments.webhook.v1.MandateR
   checkoutId: string;
 
   /**
-   * @generated from field: string cart_id = 2;
+   * @generated from field: string quote_id = 2;
    */
-  cartId: string;
+  quoteId: string;
 
   /**
    * @generated from field: string cart_hash = 3;
@@ -442,6 +442,63 @@ export const MandateReauthorizedEventSchema: GenMessage<MandateReauthorizedEvent
   messageDesc(file_mcp_payments_webhook_v1_webhook, 6);
 
 /**
+ * The wallet that issued the live payment mandate revoked it. The processor
+ * records no further charge and settles what it recorded.
+ *
+ * @generated from message mcp_payments.webhook.v1.MandateRevokedEvent
+ */
+export type MandateRevokedEvent = Message<"mcp_payments.webhook.v1.MandateRevokedEvent"> & {
+  /**
+   * @generated from field: string checkout_id = 1;
+   */
+  checkoutId: string;
+
+  /**
+   * @generated from field: string quote_id = 2;
+   */
+  quoteId: string;
+
+  /**
+   * @generated from field: string cart_hash = 3;
+   */
+  cartHash: string;
+
+  /**
+   * @generated from field: string payment_mandate_id = 4;
+   */
+  paymentMandateId: string;
+
+  /**
+   * What the processor recorded under the mandate, in integer cents.
+   *
+   * @generated from field: int64 recorded_cents = 5;
+   */
+  recordedCents: bigint;
+
+  /**
+   * @generated from field: string currency = 6;
+   */
+  currency: string;
+
+  /**
+   * @generated from field: optional string reason = 7;
+   */
+  reason?: string | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp revoked_at = 8;
+   */
+  revokedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message mcp_payments.webhook.v1.MandateRevokedEvent.
+ * Use `create(MandateRevokedEventSchema)` to create a new message.
+ */
+export const MandateRevokedEventSchema: GenMessage<MandateRevokedEvent> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 7);
+
+/**
  * A period of a recurring line item passed the budget or the `exp` of the
  * payment mandate. The processor billed nothing and paused the subscription.
  *
@@ -483,7 +540,7 @@ export type SubscriptionPausedEvent = Message<"mcp_payments.webhook.v1.Subscript
  * Use `create(SubscriptionPausedEventSchema)` to create a new message.
  */
 export const SubscriptionPausedEventSchema: GenMessage<SubscriptionPausedEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 7);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 8);
 
 /**
  * A replacement payment mandate resumed a paused subscription. Its due period
@@ -525,7 +582,7 @@ export type SubscriptionResumedEvent = Message<"mcp_payments.webhook.v1.Subscrip
  * Use `create(SubscriptionResumedEventSchema)` to create a new message.
  */
 export const SubscriptionResumedEventSchema: GenMessage<SubscriptionResumedEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 8);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 9);
 
 /**
  * The subscription of one recurring line item stopped. The processor bills no
@@ -578,10 +635,10 @@ export type SubscriptionCancelledEvent = Message<"mcp_payments.webhook.v1.Subscr
  * Use `create(SubscriptionCancelledEventSchema)` to create a new message.
  */
 export const SubscriptionCancelledEventSchema: GenMessage<SubscriptionCancelledEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 9);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 10);
 
 /**
- * One line item of the cart of a telemetry event.
+ * One line item of the quote of a telemetry event.
  *
  * @generated from message mcp_payments.webhook.v1.TelemetryLine
  */
@@ -609,7 +666,7 @@ export type TelemetryLine = Message<"mcp_payments.webhook.v1.TelemetryLine"> & {
  * Use `create(TelemetryLineSchema)` to create a new message.
  */
 export const TelemetryLineSchema: GenMessage<TelemetryLine> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 10);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 11);
 
 /**
  * One payment event that the processor derived from one rpc of the merchant. It holds
@@ -678,7 +735,7 @@ export type TelemetryEvent = Message<"mcp_payments.webhook.v1.TelemetryEvent"> &
   cartHash?: string | undefined;
 
   /**
-   * The line items of the cart, on a handoff and an authorization.
+   * The line items of the quote, on a handoff and an authorization.
    *
    * @generated from field: repeated mcp_payments.webhook.v1.TelemetryLine lines = 11;
    */
@@ -700,21 +757,21 @@ export type TelemetryEvent = Message<"mcp_payments.webhook.v1.TelemetryEvent"> &
   amountCents?: bigint | undefined;
 
   /**
-   * The budget of the cart, in integer cents.
+   * The budget of the quote, in integer cents.
    *
    * @generated from field: optional int64 maximum_total_cents = 14;
    */
   maximumTotalCents?: bigint | undefined;
 
   /**
-   * The ISO 4217 currency code. Every cart prices in USD only.
+   * The ISO 4217 currency code. Every quote prices in USD only.
    *
    * @generated from field: optional string currency = 15;
    */
   currency?: string | undefined;
 
   /**
-   * The AP2 refusal code of a refused payment.
+   * The refusal code of a refused payment.
    *
    * @generated from field: optional mcp_payments.common.v1.RefusalCode refusal_code = 16;
    */
@@ -754,7 +811,7 @@ export type TelemetryEvent = Message<"mcp_payments.webhook.v1.TelemetryEvent"> &
  * Use `create(TelemetryEventSchema)` to create a new message.
  */
 export const TelemetryEventSchema: GenMessage<TelemetryEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 11);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 12);
 
 /**
  * A batch of the payment telemetry of one merchant org in one environment.
@@ -801,7 +858,7 @@ export type TelemetryEventsEvent = Message<"mcp_payments.webhook.v1.TelemetryEve
  * Use `create(TelemetryEventsEventSchema)` to create a new message.
  */
 export const TelemetryEventsEventSchema: GenMessage<TelemetryEventsEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 12);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 13);
 
 /**
  * @generated from message mcp_payments.webhook.v1.SettlementSucceededEvent
@@ -818,9 +875,9 @@ export type SettlementSucceededEvent = Message<"mcp_payments.webhook.v1.Settleme
   orderId: string;
 
   /**
-   * @generated from field: optional string cart_id = 3;
+   * @generated from field: optional string quote_id = 3;
    */
-  cartId?: string | undefined;
+  quoteId?: string | undefined;
 
   /**
    * @generated from field: string payment_mandate_id = 4;
@@ -873,7 +930,7 @@ export type SettlementSucceededEvent = Message<"mcp_payments.webhook.v1.Settleme
  * Use `create(SettlementSucceededEventSchema)` to create a new message.
  */
 export const SettlementSucceededEventSchema: GenMessage<SettlementSucceededEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 13);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 14);
 
 /**
  * @generated from message mcp_payments.webhook.v1.SettlementFailedEvent
@@ -890,9 +947,9 @@ export type SettlementFailedEvent = Message<"mcp_payments.webhook.v1.SettlementF
   orderId: string;
 
   /**
-   * @generated from field: optional string cart_id = 3;
+   * @generated from field: optional string quote_id = 3;
    */
-  cartId?: string | undefined;
+  quoteId?: string | undefined;
 
   /**
    * @generated from field: string payment_mandate_id = 4;
@@ -955,7 +1012,7 @@ export type SettlementFailedEvent = Message<"mcp_payments.webhook.v1.SettlementF
  * Use `create(SettlementFailedEventSchema)` to create a new message.
  */
 export const SettlementFailedEventSchema: GenMessage<SettlementFailedEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 14);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 15);
 
 /**
  * The event of a webhook that a processor sends to a merchant. The sender and
@@ -1019,6 +1076,12 @@ export type WebhookEvent = Message<"mcp_payments.webhook.v1.WebhookEvent"> & {
     case: "mandateReauthorized";
   } | {
     /**
+     * @generated from field: mcp_payments.webhook.v1.MandateRevokedEvent mandate_revoked = 15;
+     */
+    value: MandateRevokedEvent;
+    case: "mandateRevoked";
+  } | {
+    /**
      * @generated from field: mcp_payments.webhook.v1.SubscriptionPausedEvent subscription_paused = 8;
      */
     value: SubscriptionPausedEvent;
@@ -1061,7 +1124,7 @@ export type WebhookEvent = Message<"mcp_payments.webhook.v1.WebhookEvent"> & {
  * Use `create(WebhookEventSchema)` to create a new message.
  */
 export const WebhookEventSchema: GenMessage<WebhookEvent> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_webhook_v1_webhook, 15);
+  messageDesc(file_mcp_payments_webhook_v1_webhook, 16);
 
 /**
  * @generated from enum mcp_payments.webhook.v1.DisputeSource
@@ -1147,7 +1210,7 @@ export enum TelemetryEventType {
   PAYMENT_HANDOFF = 1,
 
   /**
-   * `RequirePayment` refused with an AP2 refusal code.
+   * `RequirePayment` refused with a refusal code.
    *
    * @generated from enum value: TELEMETRY_EVENT_TYPE_PAYMENT_REFUSED = 2;
    */

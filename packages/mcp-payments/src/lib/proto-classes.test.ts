@@ -1,9 +1,9 @@
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
 import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../line-items/prices.js';
-import {BillingSessionSnapshot} from '../line-items/cart.js';
+import {QuoteSnapshot} from '../line-items/quote.js';
 import {Checkout} from '../checkout/checkout.js';
-import {CartSchema, ChargeReceiptSchema, CheckoutSchema} from '@getonlane/mcp-payments-proto/processor/v1';
+import {QuoteSchema, ChargeReceiptSchema, CheckoutSchema} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {generateLaneKeyPair} from './crypto.js';
 import {CheckoutState} from './proto.js';
@@ -17,22 +17,22 @@ const line = (id: string, price: LineItemPrice): LineItem => ({id, version: 1, t
 describe('the classes own their conversion', () => {
   it.each<[string, LineItemPrice]>([
     ['fixed', new FixedPrice({amount_cents: 0})],
-    ['variable', new VariablePrice({billing_terms: '$1 per call', quote_cents: 500})],
-    ['variable without a quote', new VariablePrice({billing_terms: '$1 per call'})],
-    ['recurring', new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', quote_cents: 10_800})],
+    ['variable', new VariablePrice({billing_terms: '$1 per call', expected_cents: 500, open: {max_cents_per_charge: 1_000_000}})],
+    ['variable without an expected amount', new VariablePrice({billing_terms: '$1 per call', open: {max_cents_per_charge: 1_000_000}})],
+    ['recurring', new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', expected_cents: 10_800})],
   ])('a %s price round trips through BasePrice.fromProto, with its own properties unchanged', (_name, price) => {
     const back = BasePrice.fromProto(wire(LineItemPriceSchema, price.toProto()));
     expect(back).toBeInstanceOf(price.constructor);
     expect(JSON.stringify(back)).toBe(JSON.stringify(price));
   });
 
-  it('a billing session snapshot round trips through BillingSessionSnapshot.fromProto with its lines, buyer fields and the checkout that froze it', () => {
-    const session = new BillingSessionSnapshot([{lineItem: line('a', new FixedPrice({amount_cents: 300})), requiredBuyerFields: ['email']}, {lineItem: line('b', new VariablePrice({billing_terms: 't'}))}], 'chk_1');
-    const back = BillingSessionSnapshot.fromProto(wire(CartSchema, session.toProto('sess_1')));
+  it('a quote snapshot round trips through QuoteSnapshot.fromProto with its lines, buyer fields and the checkout that froze it', () => {
+    const session = new QuoteSnapshot([{lineItem: line('a', new FixedPrice({amount_cents: 300})), requiredBuyerFields: ['email']}, {lineItem: line('b', new VariablePrice({billing_terms: 't', open: {max_cents_per_charge: 1_000_000}}))}], 'chk_1');
+    const back = QuoteSnapshot.fromProto(wire(QuoteSchema, session.toProto('sess_1')));
     expect(back.entries()).toEqual(session.entries().map((e) => ({...e, requiredBuyerFields: e.requiredBuyerFields ?? []})));
-    expect([back.frozenFor, back.predictedBudgetCents, back.dueNowCents]).toEqual(['chk_1', 300, 300]);
-    expect(wire(CartSchema, session.toProto('sess_1')).cartId).toBe('sess_1');
-    expect(BillingSessionSnapshot.fromProto(wire(CartSchema, new BillingSessionSnapshot().toProto('c'))).frozenFor).toBeUndefined();
+    expect([back.frozenFor, back.expectedTotalCents, back.dueNowCents]).toEqual(['chk_1', 300, 300]);
+    expect(wire(QuoteSchema, session.toProto('sess_1')).quoteId).toBe('sess_1');
+    expect(QuoteSnapshot.fromProto(wire(QuoteSchema, new QuoteSnapshot().toProto('c'))).frozenFor).toBeUndefined();
   });
 
   it('a checkout round trips through Checkout.fromProto', () => {
@@ -42,7 +42,7 @@ describe('the classes own their conversion', () => {
       state: CheckoutState.Authorized,
       updatedAt: '2026-12-08T12:00:00.250Z',
       cartMandateJws: 'a.b.c',
-      sessionId: 'sess_1',
+      quoteId: 'sess_1',
       authorization: {paymentMandateId: 'pm_1', processorClientId: 'proc', at: '2026-12-08T12:00:00.000Z'},
     });
     expect({...Checkout.fromProto(wire(CheckoutSchema, checkout.toProto()))}).toEqual({...checkout});
@@ -69,7 +69,7 @@ describe('the classes own their conversion', () => {
       constructor() {
         super('fixed', {});
       }
-      get quotedCents() {
+      get expectedCents() {
         return 0;
       }
       get dueNowCents() {

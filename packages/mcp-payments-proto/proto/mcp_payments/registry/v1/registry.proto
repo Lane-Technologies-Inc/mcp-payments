@@ -66,8 +66,11 @@ message ProcessorDetails {
   // The hosted card page where a buyer approves without a wallet.
   optional string hosted_checkout_url = 1;
   // The fully qualified names of the services that the processor serves, for
-  // example `mcp_payments.processor.v1.ProcessorSessionService`.
+  // example `mcp_payments.processor.v1.CheckoutService`.
   repeated string services = 2;
+  // The issuer and keys of the processor's hosted wallet: the wallet behind
+  // `hosted_checkout_url`, which signs its own payment mandates.
+  KeyDiscovery hosted_wallet = 3;
 }
 
 message WalletDetails {

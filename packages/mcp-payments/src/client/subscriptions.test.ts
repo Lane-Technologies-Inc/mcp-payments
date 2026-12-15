@@ -2,29 +2,25 @@ import {create} from '@bufbuild/protobuf';
 import {RefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
 import {
   BillingService,
-  CartSchema,
-  CartService,
+  QuoteSchema,
+  QuoteService,
   CheckoutService,
-  CheckoutSessionStatus,
   CheckoutState,
-  SubscriptionStatus,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {CheckoutSessionStatus, SubscriptionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {
-  FixedPrice,
-  RecurringPrice,
-  createLanePayments,
-  generateLaneKeyPair,
-  type CallerIdentity,
-  type OpenPaymentMandate,
-} from '../index.js';
+import {createLanePayments, type CallerIdentity} from '../index.js';
+import {FixedPrice, RecurringPrice} from '../line-items/prices.js';
+import {generateLaneKeyPair} from '../signing.js';
+import {type OpenPaymentMandate} from '../ap2.js';
 import {RecordStatus} from '../definitions.js';
 import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
 import {ChargeReceipt, PaymentReceiptMandate} from '../mandates/receipts.js';
 import {signJws} from '../mandates/mandate.js';
 import {instantFromUnixSeconds} from '../lib/instant.js';
 import {instantToProto} from '../lib/proto.js';
-import {laneMock} from '../../fixtures/lane-mock.fixture.js';
+import {frozenAnswer, laneMock} from '../../fixtures/lane-mock.fixture.js';
+import {failureOf} from '../../fixtures/not-admitted.fixture.js';
 
 const RESOURCE = new URL('https://shop.sub.example/mcp');
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
@@ -38,7 +34,7 @@ async function makeAuthorizedCheckout(lineItems: CartMandate['line_items'], chec
     generateLaneKeyPair({kid: 'w1'}),
     generateLaneKeyPair({kid: 'p1'}),
   ]);
-  const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.quotedCents, 0);
+  const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0);
   const toolCall = {tool_name: 'start_plan', args_hash: '0'.repeat(64)};
   const cartHash = computeCartHash({
     resource: RESOURCE.href,
@@ -104,7 +100,7 @@ async function makeAuthorizedCheckout(lineItems: CartMandate['line_items'], chec
       state: CheckoutState.AUTHORIZED,
       updatedAt: instantToProto(instantFromUnixSeconds(NOW), 'updated_at'),
       cartMandateJws,
-      cartId: `cart_${checkoutId}`,
+      quoteId: `cart_${checkoutId}`,
     },
     session: {
       checkoutId,
@@ -146,7 +142,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
               outcome: {
                 case: 'refusal',
                 value: {
-                  code: RefusalCode.AP2_CHARGE_INVALID,
+                  code: RefusalCode.CHARGE_INVALID,
                   message: 'line item "plan" is recurring; its periods bill through its subscription',
                 },
               },
@@ -155,7 +151,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
           return {
             outcome: {
               case: 'refusal',
-              value: {code: RefusalCode.AP2_CHARGE_INVALID, message: 'variable line requires amountCents'},
+              value: {code: RefusalCode.CHARGE_INVALID, message: 'variable line requires amountCents'},
             },
           };
         },
@@ -214,12 +210,12 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
       paid_through: PAID_THROUGH,
     });
 
-    const explicitAmountRefused = await lane.as(CALLER).emitCharge({
+    const explicitAmountRefused = await failureOf(lane.as(CALLER).emitCharge({
       checkoutId: 'chk_1',
       lineItemId: 'plan',
       amountCents: 500,
-    });
-    expect(explicitAmountRefused).toMatchObject({status: 'refused', errorCode: 'ap2_charge_invalid'});
+    }));
+    expect(explicitAmountRefused).toMatchObject({status: 'refused', errorCode: 'charge_invalid'});
     expect(seen.sub).toHaveLength(1);
 
     const cancelled = await lane.asMerchant().cancelSubscription({checkoutId: 'chk_1', lineItemId: 'plan'});
@@ -260,12 +256,12 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
 
     const calls: string[] = [];
     const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        freezeQuote: async (req) => frozenAnswer(req.quoteId, req.quoteId === 'mixed' ? 'chk_mixed' : 'chk_single'),
+      });
       on.service(CheckoutService, {
-        requirePayment: async (req) => ({
-          outcome: {case: 'authorized', value: req.cartId === 'mixed' ? mixedAuth : singleAuth},
-        }),
-        openCheckout: async () => ({
-          outcome: {case: 'authorized', value: singleAuth},
+        openCheckout: async (req) => ({
+          outcome: {case: 'authorized', value: req.checkoutId === 'chk_mixed' ? mixedAuth : singleAuth},
         }),
         getCheckout: async (req) => {
           calls.push(`getCheckout:${req.checkoutId}`);
@@ -301,7 +297,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
             };
           }
           return {
-            outcome: {case: 'refusal', value: {code: RefusalCode.AP2_CHARGE_INVALID, message: 'invalid charge'}},
+            outcome: {case: 'refusal', value: {code: RefusalCode.CHARGE_INVALID, message: 'invalid charge'}},
           };
         },
         emitSubscription: async (req) => {
@@ -326,25 +322,27 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
       resolveCaller: (x) => x.caller,
     });
 
-    const paid = await lane.as(CALLER).startBillingSession({
+    const single = lane.as(CALLER).quote('single');
+    await single.freeze({
       tool: 'start_plan',
-      sessionId: 'single',
       args: {},
       lineItems: [{id: 'pro', title: 'Pro monthly', price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'})}],
     });
+    const paid = await single.checkout();
     if (!paid.paid) throw new Error('expected paid');
     const started = await paid.emitCharge({idempotencyKey: 'sub-1'});
     expect(started).toMatchObject({status: RecordStatus.Recorded, kind: 'subscription'});
 
-    const mixedPaid = await lane.as(CALLER).startBillingSession({
+    const mixed = lane.as(CALLER).quote('mixed');
+    await mixed.freeze({
       tool: 'start_plan',
-      sessionId: 'mixed',
       args: {},
       lineItems: [
         {id: 'setup', title: 'Setup', price: new FixedPrice({amount_cents: 500})},
         {id: 'pro', title: 'Pro monthly', price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'})},
       ],
     });
+    const mixedPaid = await mixed.checkout();
     if (!mixedPaid.paid) throw new Error('expected paid');
     const fixedRes = await mixedPaid.emitCharge({lineItemId: 'setup', idempotencyKey: 'setup-1'});
     expect(fixedRes).toMatchObject({status: RecordStatus.Recorded, kind: 'charge'});
@@ -354,9 +352,11 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     const startPlanTool = lane.tool(
       {name: 'start_plan'},
       async (_args, ctx) => {
-        await ctx.startBillingSession({
+        const q = ctx.quote('plan_q');
+        await q.freeze({
           lineItems: [{id: 'pro', title: 'Pro monthly', price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'})}],
         });
+        await q.checkout();
         const res = await ctx.emitCharge({idempotencyKey: 'tool-sub-1'});
         expect(res).toMatchObject({status: RecordStatus.Recorded, kind: 'subscription'});
         return 'subscribed';
@@ -365,7 +365,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     const out = await startPlanTool({}, {caller: CALLER});
     expect(out.content[0]!.text).toBe('subscribed');
 
-    const coldHandle = lane.as(CALLER).checkout('chk_single');
+    const coldHandle = lane.as(CALLER).quote({checkoutId: 'chk_single'});
     expect(coldHandle.snapshot).toBeNull();
     const firstCold = await coldHandle.emitCharge({idempotencyKey: 'cold-1'});
     expect(firstCold).toMatchObject({status: RecordStatus.Recorded, kind: 'subscription'});
@@ -385,14 +385,14 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     ]);
   });
 
-  it('derives EmitSubscription on cartId charges, emitCharges batches, reauthorization, and unauthenticated callers', async () => {
+  it('derives EmitSubscription on quoteId charges, emitCharges batches, reauthorization, and unauthenticated callers', async () => {
     const mock = laneMock((on) => {
-      on.service(CartService, {
-        getCart: async (req) => ({
+      on.service(QuoteService, {
+        getQuote: async (req) => ({
           outcome: {
-            case: 'cart',
-            value: create(CartSchema, {
-              cartId: req.cartId,
+            case: 'quote',
+            value: create(QuoteSchema, {
+              quoteId: req.quoteId,
               currency: 'USD',
               checkoutId: 'chk_cart_sub',
               lineItems: [
@@ -416,7 +416,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
           outcome: {
             case: 'refusal',
             value: {
-              code: RefusalCode.AP2_CHARGE_INVALID,
+              code: RefusalCode.CHARGE_INVALID,
               message: `line item "${req.lineItemId}" is recurring`,
             },
           },
@@ -429,7 +429,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
                 outcome: {
                   case: 'refusal' as const,
                   value: {
-                    code: RefusalCode.AP2_CHARGE_INVALID,
+                    code: RefusalCode.CHARGE_INVALID,
                     message: `line item "${c.lineItemId}" is recurring`,
                   },
                 },
@@ -463,7 +463,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
           };
         },
         cancelSubscription: async () => ({
-          outcome: {case: 'refusal', value: {code: RefusalCode.AP2_CHECKOUT_CLOSED, message: 'already cancelled'}},
+          outcome: {case: 'refusal', value: {code: RefusalCode.CHECKOUT_CLOSED, message: 'already cancelled'}},
         }),
       });
     });
@@ -471,13 +471,13 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     const lane = createLanePayments({clientId: 'mcpc_sub', clientSecret: 'mcps_test_sub', resource: RESOURCE, fetchImpl: mock.fetch});
     const buyer = lane.as(CALLER);
 
-    const fromSession = await buyer.emitCharge({sessionId: 'sess_sub_1', lineItemId: 'plan', idempotencyKey: 'sub-cart'});
+    const [fromSession] = await buyer.emitCharges([{quoteId: 'sess_sub_1', lineItemId: 'plan', idempotencyKey: 'sub-cart'}]);
     expect(fromSession).toMatchObject({status: RecordStatus.Recorded, kind: 'subscription'});
 
     const fromBatch = await buyer.emitCharges([{checkoutId: 'chk_1', lineItemId: 'plan', idempotencyKey: 'sub-batch'}]);
     expect(fromBatch[0]).toMatchObject({status: RecordStatus.Recorded, kind: 'subscription'});
 
-    const reauth = await buyer.emitCharge({checkoutId: 'chk_1', lineItemId: 'over_budget', idempotencyKey: 'k_over'});
+    const reauth = await failureOf(buyer.emitCharge({checkoutId: 'chk_1', lineItemId: 'over_budget', idempotencyKey: 'k_over'}));
     expect(reauth).toMatchObject({
       status: RecordStatus.ReauthorizationRequired,
       checkoutId: 'chk_1',
@@ -485,13 +485,13 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     });
 
     const unauth = lane.as(null);
-    expect(await unauth.emitCharge({checkoutId: 'chk_1', lineItemId: 'plan'})).toMatchObject({
+    expect(await failureOf(unauth.emitCharge({checkoutId: 'chk_1', lineItemId: 'plan'}))).toMatchObject({
       status: 'refused',
-      errorCode: 'ap2_caller_unauthenticated',
+      errorCode: 'caller_unauthenticated',
     });
     expect(await unauth.cancelSubscription({checkoutId: 'chk_1', lineItemId: 'plan'})).toMatchObject({
       ok: false,
-      errorCode: 'ap2_caller_unauthenticated',
+      errorCode: 'caller_unauthenticated',
     });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * @file Merchant configuration (`MerchantConfig`, `MerchantConfigInput`, `MerchantConfigSource`, `merchantConfigFrom`).
+ * @file Merchant configuration (`MerchantConfig`, `MerchantConfigInput`, `merchantConfigFrom`).
  */
 
 import {assertLaneUrl} from '../lib/common.js';
@@ -14,7 +14,7 @@ export type MerchantConfigInput = {
    * Used as `iss` on signed CartMandates/OrderConfirmations, `aud` on payment receipts, the payee an open
    * payment mandate must allow, and origin for JWKS URLs.
    *
-   * Required unless a non-empty `resources` list is provided.
+   * Required unless a non-empty `resources` list is provided; when both are set it comes first.
    */
   resource?: URL;
   /**
@@ -35,11 +35,10 @@ export type MerchantConfigInput = {
 };
 
 /**
- * Immutable, validated merchant identity & resource configuration.
- *
- * Merchants declare their own canonical MCP resource URL(s) explicitly via `MerchantConfig.create(...)`
- * so `CartMandate.iss`, `OpenPaymentMandate.constraints.payment.allowed_payees`
- * and JWKS URLs are never derived from forgeable HTTP request headers (`Host` / `X-Forwarded-Host`).
+ * Immutable, validated merchant identity & resource configuration, built from the flat `resource`, `resources`,
+ * `merchantId` and `signingJwksUri` of `createLanePayments`, so `CartMandate.iss`,
+ * `OpenPaymentMandate.constraints.payment.allowed_payees` and JWKS URLs are never derived from forgeable HTTP request
+ * headers (`Host` / `X-Forwarded-Host`).
  */
 export class MerchantConfig {
   readonly resource: URL;
@@ -50,22 +49,22 @@ export class MerchantConfig {
   constructor(input: MerchantConfigInput) {
     if (!input || typeof input !== 'object') {
       throw new TypeError(
-        "MerchantConfig requires an explicit resource URL (e.g. MerchantConfig.create({ resource: new URL('https://shop.example/mcp') }))",
+        "createLanePayments requires an explicit resource URL (e.g. resource: new URL('https://shop.example/mcp'))",
       );
     }
     if (input.resources !== undefined && !Array.isArray(input.resources)) {
-      throw new TypeError('merchant.resources must be an array of URLs');
+      throw new TypeError('resources must be an array of URLs');
     }
     const resources: URL[] = [];
     const add = (label: string, url: URL) => {
       const {href} = assertLaneUrl(label, url);
       if (!resources.some((r) => r.href === href)) resources.push(url);
     };
-    if (input.resource !== undefined) add('merchant.resource', input.resource);
-    input.resources?.forEach((r, i) => add(`merchant.resources[${i}]`, r));
+    if (input.resource !== undefined) add('resource', input.resource);
+    input.resources?.forEach((r, i) => add(`resources[${i}]`, r));
     if (resources.length === 0) {
       throw new TypeError(
-        'MerchantConfig requires at least one explicit resource URL (`resource` or non-empty `resources[]`)',
+        'createLanePayments requires at least one explicit resource URL (`resource` or non-empty `resources`); resources are never derived from incoming HTTP request headers',
       );
     }
 
@@ -76,14 +75,10 @@ export class MerchantConfig {
     if (trimmedMerchantId) this.merchantId = trimmedMerchantId;
 
     if (input.signingJwksUri !== undefined) {
-      this.signingJwksUri = assertLaneUrl('merchant.signingJwksUri', input.signingJwksUri);
+      this.signingJwksUri = assertLaneUrl('signingJwksUri', input.signingJwksUri);
     }
 
     Object.freeze(this);
-  }
-
-  static create(input: MerchantConfigInput): MerchantConfig {
-    return new MerchantConfig(input);
   }
 
   /** Answers true when `candidate` has the text of one of the configured resource URLs. */
@@ -107,66 +102,22 @@ export class MerchantConfig {
   }
 }
 
-/** Input fields read by `merchantConfigFrom` to build a validated `MerchantConfig`. */
-export type MerchantConfigSource = {
-  merchant?: MerchantConfig | MerchantConfigInput;
-  resource?: URL;
-  merchantId?: string;
-  signingJwksUri?: URL;
-};
-
-/** True when `config` explicitly specifies at least one merchant resource URL via `resource` or `merchant`. */
-export function hasExplicitResource(config: MerchantConfigSource): boolean {
-  const {merchant, resource} = config;
-  if (resource !== undefined) return true;
-  if (merchant instanceof MerchantConfig) return true;
-  if (!merchant) return false;
-  return merchant.resource !== undefined || (Array.isArray(merchant.resources) && merchant.resources.length > 0);
+/** True when `config` names a resource URL through `resource` or a non-empty `resources`. */
+export function hasExplicitResource(config: Pick<MerchantConfigInput, 'resource' | 'resources'>): boolean {
+  return config.resource !== undefined || (Array.isArray(config.resources) && config.resources.length > 0);
 }
 
 /**
- * Builds the `MerchantConfig` of `createLanePayments` from `merchant` and the top-level `resource`, `merchantId` and
- * `signingJwksUri`. With a plain `merchant`, a `merchant` field wins over its top-level twin. With a `MerchantConfig`
- * instance, a top-level `resource` must be one of its resources, and a top-level `merchantId` or `signingJwksUri` must
- * equal its own; anything else throws `RangeError`. A top-level `resource` that names a different URL than a plain
- * `merchant` is refused. When no resource is specified, falls back to `defaultResource` if provided.
+ * Builds the `MerchantConfig` of `createLanePayments` from its flat `resource`, `resources`, `merchantId` and
+ * `signingJwksUri`. A config that names no resource takes `defaultResource`.
  */
-export function merchantConfigFrom(config: MerchantConfigSource, defaultResource?: URL): MerchantConfig {
-  const {merchant, resource, merchantId, signingJwksUri} = config;
-  if (merchant instanceof MerchantConfig) {
-    if (resource !== undefined && !merchant.hasResource(resource)) {
-      throw new RangeError(
-        `config.resource ("${resource.href}") is not listed in merchant.resources (${merchant.resources.map((r) => r.href).join(', ')})`,
-      );
-    }
-    const id = merchantId?.trim() || undefined;
-    if (id !== undefined && id !== merchant.merchantId) {
-      throw new RangeError(`config.merchantId ("${id}") does not equal merchant.merchantId; set it on the MerchantConfig only`);
-    }
-    if (signingJwksUri !== undefined && assertLaneUrl('signingJwksUri', signingJwksUri).href !== merchant.signingJwksUri?.href) {
-      throw new RangeError(`config.signingJwksUri ("${signingJwksUri.href}") does not equal merchant.signingJwksUri; set it on the MerchantConfig only`);
-    }
-    return merchant;
-  }
-  if (
-    resource !== undefined &&
-    merchant?.resource !== undefined &&
-    assertLaneUrl('resource', resource).href !== assertLaneUrl('merchant.resource', merchant.resource).href
-  ) {
-    throw new RangeError(
-      `conflicting resource URLs between config.resource ("${resource.href}") and merchant.resource ("${merchant.resource.href}")`,
-    );
-  }
-  const resolvedResource = resource ?? (!hasExplicitResource(config) ? defaultResource : undefined);
-  if (resolvedResource === undefined && merchant === undefined) {
-    throw new TypeError(
-      'createLanePayments requires an explicit merchant resource URL via `merchant: MerchantConfig.create({ resource })` or `resource` (resources are never derived from incoming HTTP request headers)',
-    );
-  }
+export function merchantConfigFrom(config: MerchantConfigInput, defaultResource?: URL): MerchantConfig {
+  const {resource, resources, merchantId, signingJwksUri} = config;
+  const fallback = hasExplicitResource(config) ? undefined : defaultResource;
   return new MerchantConfig({
-    ...(resolvedResource !== undefined ? {resource: resolvedResource} : {}),
+    ...(resource !== undefined ? {resource} : fallback !== undefined ? {resource: fallback} : {}),
+    ...(resources !== undefined ? {resources} : {}),
     ...(merchantId !== undefined ? {merchantId} : {}),
     ...(signingJwksUri !== undefined ? {signingJwksUri} : {}),
-    ...Object.fromEntries(Object.entries(merchant ?? {}).filter(([, v]) => v !== undefined)),
   });
 }

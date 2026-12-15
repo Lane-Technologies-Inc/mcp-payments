@@ -1,5 +1,6 @@
 import {createServer, type IncomingMessage, type ServerResponse} from 'node:http';
-import {generateLaneKeyPair, type CallerIdentity} from '@getonlane/mcp-payments';
+import {type CallerIdentity} from '@getonlane/mcp-payments';
+import {generateLaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {createPaidToolServer} from './server.js';
 
 export const DEMO_AGENT_TOKEN = 'demo-agent-token';

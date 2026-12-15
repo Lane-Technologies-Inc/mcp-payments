@@ -6,30 +6,24 @@ import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegen
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Empty, Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_empty, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { Refusal } from "../../common/v1/common_pb.js";
+import type { Actor, Refusal } from "../../common/v1/common_pb.js";
 import { file_mcp_payments_common_v1_common } from "../../common/v1/common_pb.js";
-import type { AuthorizationSummary, VariablePriceAdjustment } from "./billing_pb.js";
-import { file_mcp_payments_processor_v1_billing } from "./billing_pb.js";
-import type { CheckoutSession, PaymentMethodRail, ReversalStatus, SavePaymentMethodMode, SessionSubscription, VaultedCardChargeMode } from "./checkout_pb.js";
+import type { AuthorizationSummary, CheckoutSession, PaymentMethodRail, ReversalStatus, SessionSubscription, VariablePriceAdjustment } from "./checkout_pb.js";
 import { file_mcp_payments_processor_v1_checkout } from "./checkout_pb.js";
 import type { DisputeEvidenceReceipt, DisputeFile, ProofEvidence } from "./dispute_pb.js";
 import { file_mcp_payments_processor_v1_dispute } from "./dispute_pb.js";
-import type { VaultedPaymentMethod, VaultFromCheckout, VaultFromToken } from "./identity_pb.js";
-import { file_mcp_payments_processor_v1_identity } from "./identity_pb.js";
-import type { PaymentMethodList } from "./payment_method_pb.js";
-import { file_mcp_payments_processor_v1_payment_method } from "./payment_method_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file mcp_payments/processor/v1/payment_processor.proto.
  */
 export const file_mcp_payments_processor_v1_payment_processor: GenFile = /*@__PURE__*/
-  fileDesc("CjFtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL3BheW1lbnRfcHJvY2Vzc29yLnByb3RvEhltY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxIpoDChRDcmVhdGVTZXNzaW9uUmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCRIYChBjYXJ0X21hbmRhdGVfandzGAIgASgJEkUKD3BheW1lbnRfbWV0aG9kcxgDIAMoDjIsLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUGF5bWVudE1ldGhvZFJhaWwSUgoTc2F2ZV9wYXltZW50X21ldGhvZBgEIAEoDjIwLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuU2F2ZVBheW1lbnRNZXRob2RNb2RlSACIAQESFQoIYnV5ZXJfaWQYBSABKAlIAYgBARIUCgdjYXJkX2lkGAYgASgJSAKIAQESSgoLY2hhcmdlX21vZGUYByABKA4yMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlZhdWx0ZWRDYXJkQ2hhcmdlTW9kZUgDiAEBQhYKFF9zYXZlX3BheW1lbnRfbWV0aG9kQgsKCV9idXllcl9pZEIKCghfY2FyZF9pZEIOCgxfY2hhcmdlX21vZGUilQEKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRI9CgdzZXNzaW9uGAEgASgLMioubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGVja291dFNlc3Npb25IABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSIoChFHZXRTZXNzaW9uUmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCSJKCgtTZXNzaW9uUmVhZBI7CgdzZXNzaW9uGAEgASgLMioubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGVja291dFNlc3Npb24iiwEKEkdldFNlc3Npb25SZXNwb25zZRI2CgRyZWFkGAEgASgLMiYubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TZXNzaW9uUmVhZEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIjcKIExpc3RTZXNzaW9uUGF5bWVudE1ldGhvZHNSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJIqABCiFMaXN0U2Vzc2lvblBheW1lbnRNZXRob2RzUmVzcG9uc2USPAoEbGlzdBgBIAEoCzIsLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUGF5bWVudE1ldGhvZExpc3RIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSKNAQoTUmVjb3JkQ2hhcmdlUmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCRIXCg9pZGVtcG90ZW5jeV9rZXkYAiABKAkSGgoSY2hhcmdlX3JlY2VpcHRfandzGAMgASgJEhoKDXNlc3Npb25fb3duZXIYBCABKAlIAIgBAUIQCg5fc2Vzc2lvbl9vd25lciKsAQoXUHJvY2Vzc29yQ2hhcmdlUmVjb3JkZWQSEQoJZHVwbGljYXRlGAEgASgIEh8KEmNoYXJnZV9yZWNlaXB0X2p3cxgCIAEoCUgAiAEBEkYKDWF1dGhvcml6YXRpb24YAyABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5QhUKE19jaGFyZ2VfcmVjZWlwdF9qd3Mi2AIKIFByb2Nlc3NvclJlYXV0aG9yaXphdGlvblJlcXVpcmVkEhQKDGFwcHJvdmFsX3VybBgBIAEoCRJGCg1hdXRob3JpemF0aW9uGAIgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdXRob3JpemF0aW9uU3VtbWFyeRIfChJyZWF1dGhvcml6YXRpb25faWQYAyABKAlIAIgBARIjChZyZXF1ZXN0ZWRfYnVkZ2V0X2NlbnRzGAQgASgDSAGIAQESIwoWcHJlZGljdGVkX2J1ZGdldF9jZW50cxgFIAEoA0gCiAEBEhMKBnJlYXNvbhgGIAEoCUgDiAEBQhUKE19yZWF1dGhvcml6YXRpb25faWRCGQoXX3JlcXVlc3RlZF9idWRnZXRfY2VudHNCGQoXX3ByZWRpY3RlZF9idWRnZXRfY2VudHNCCQoHX3JlYXNvbiL+AQoUUmVjb3JkQ2hhcmdlUmVzcG9uc2USRgoIcmVjb3JkZWQYASABKAsyMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlByb2Nlc3NvckNoYXJnZVJlY29yZGVkSAASXwoYcmVhdXRob3JpemF0aW9uX3JlcXVpcmVkGAIgASgLMjsubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5Qcm9jZXNzb3JSZWF1dGhvcml6YXRpb25SZXF1aXJlZEgAEjIKB3JlZnVzYWwYAyABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIo0BChlSZWNvcmRTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIXCg9pZGVtcG90ZW5jeV9rZXkYAyABKAkSGgoNc2Vzc2lvbl9vd25lchgEIAEoCUgAiAEBQhAKDl9zZXNzaW9uX293bmVyIsABCh1Qcm9jZXNzb3JTdWJzY3JpcHRpb25SZWNvcmRlZBIRCglkdXBsaWNhdGUYASABKAgSRAoMc3Vic2NyaXB0aW9uGAIgASgLMi4ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TZXNzaW9uU3Vic2NyaXB0aW9uEkYKDWF1dGhvcml6YXRpb24YAyABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5IooCChpSZWNvcmRTdWJzY3JpcHRpb25SZXNwb25zZRJMCghyZWNvcmRlZBgBIAEoCzI4Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUHJvY2Vzc29yU3Vic2NyaXB0aW9uUmVjb3JkZWRIABJfChhyZWF1dGhvcml6YXRpb25fcmVxdWlyZWQYAiABKAsyOy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlByb2Nlc3NvclJlYXV0aG9yaXphdGlvblJlcXVpcmVkSAASMgoHcmVmdXNhbBgDIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiewogQ2FuY2VsU2Vzc2lvblN1YnNjcmlwdGlvblJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSFAoMbGluZV9pdGVtX2lkGAIgASgJEhoKDXNlc3Npb25fb3duZXIYAyABKAlIAIgBAUIQCg5fc2Vzc2lvbl9vd25lciKPAQohQ2FuY2VsU2Vzc2lvblN1YnNjcmlwdGlvblJlc3BvbnNlEisKCWNhbmNlbGxlZBgBIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIvABChNDbG9zZVNlc3Npb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhAKCG9yZGVyX2lkGAIgASgJEh4KFm9yZGVyX2NvbmZpcm1hdGlvbl9qd3MYAyABKAkSJQoYZGVsaXZlcnlfYXR0ZXN0YXRpb25fandzGAQgASgJSACIAQESFAoHZm9sbG93cxgFIAEoCUgBiAEBEhoKDXNlc3Npb25fb3duZXIYBiABKAlIAogBAUIbChlfZGVsaXZlcnlfYXR0ZXN0YXRpb25fandzQgoKCF9mb2xsb3dzQhAKDl9zZXNzaW9uX293bmVyIoUBCg1TZXNzaW9uQ2xvc2VkEiEKFHNldHRsZWRfYW1vdW50X2NlbnRzGAEgASgDSACIAQESIAoTcGF5bWVudF9yZWNlaXB0X2p3cxgCIAEoCUgBiAEBQhcKFV9zZXR0bGVkX2Ftb3VudF9jZW50c0IWChRfcGF5bWVudF9yZWNlaXB0X2p3cyKRAQoUQ2xvc2VTZXNzaW9uUmVzcG9uc2USOgoGY2xvc2VkGAEgASgLMigubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TZXNzaW9uQ2xvc2VkSAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUieQoUQ2FuY2VsU2Vzc2lvblJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSEwoGcmVhc29uGAIgASgJSACIAQESGgoNc2Vzc2lvbl9vd25lchgDIAEoCUgBiAEBQgkKB19yZWFzb25CEAoOX3Nlc3Npb25fb3duZXIigwEKFUNhbmNlbFNlc3Npb25SZXNwb25zZRIrCgljYW5jZWxsZWQYASABKAsyFi5nb29nbGUucHJvdG9idWYuRW1wdHlIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSKCAQobVXBkYXRlU2Vzc2lvblJlY2VpcHRSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEiAKGGRlbGl2ZXJ5X2F0dGVzdGF0aW9uX2p3cxgCIAEoCRIaCg1zZXNzaW9uX293bmVyGAMgASgJSACIAQFCEAoOX3Nlc3Npb25fb3duZXIiiAEKHFVwZGF0ZVNlc3Npb25SZWNlaXB0UmVzcG9uc2USKQoHdXBkYXRlZBgBIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIvcDChtVcGRhdGVTZXNzaW9uUHJpY2luZ1JlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESTAoQbGluZV9pdGVtX3ByaWNlcxgDIAMoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuVmFyaWFibGVQcmljZUFkanVzdG1lbnQSIwoWcHJlZGljdGVkX2J1ZGdldF9jZW50cxgEIAEoA0gBiAEBEiMKFnJlcXVlc3RlZF9idWRnZXRfY2VudHMYBSABKANIAogBARITCgZyZWFzb24YBiABKAlIA4gBARIbCg5mb3JjZV9hcHByb3ZhbBgHIAEoCEgEiAEBEkUKD3BheW1lbnRfbWV0aG9kcxgIIAMoDjIsLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUGF5bWVudE1ldGhvZFJhaWwSGgoNc2Vzc2lvbl9vd25lchgJIAEoCUgFiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCGQoXX3ByZWRpY3RlZF9idWRnZXRfY2VudHNCGQoXX3JlcXVlc3RlZF9idWRnZXRfY2VudHNCCQoHX3JlYXNvbkIRCg9fZm9yY2VfYXBwcm92YWxCEAoOX3Nlc3Npb25fb3duZXIizQIKFVNlc3Npb25QcmljaW5nVXBkYXRlZBIUCgxyZWF1dGhvcml6ZWQYASABKAgSGgoScGF5bWVudF9tYW5kYXRlX2lkGAIgASgJEhcKCnBheW1lbnRfaWQYAyABKAlIAIgBARIeChZwcmVkaWN0ZWRfYnVkZ2V0X2NlbnRzGAQgASgDEiAKE3BheW1lbnRfbWFuZGF0ZV9qd3MYBSABKAlIAYgBARIgChNwYXltZW50X3JlY2VpcHRfandzGAYgASgJSAKIAQESRgoNYXV0aG9yaXphdGlvbhgHIAEoCzIvLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQXV0aG9yaXphdGlvblN1bW1hcnlCDQoLX3BheW1lbnRfaWRCFgoUX3BheW1lbnRfbWFuZGF0ZV9qd3NCFgoUX3BheW1lbnRfcmVjZWlwdF9qd3MigwIKHFVwZGF0ZVNlc3Npb25QcmljaW5nUmVzcG9uc2USQwoHdXBkYXRlZBgBIAEoCzIwLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuU2Vzc2lvblByaWNpbmdVcGRhdGVkSAASXwoYcmVhdXRob3JpemF0aW9uX3JlcXVpcmVkGAIgASgLMjsubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5Qcm9jZXNzb3JSZWF1dGhvcml6YXRpb25SZXF1aXJlZEgAEjIKB3JlZnVzYWwYAyABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lItgBChVSZXZlcnNlU2Vzc2lvblJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESGQoMYW1vdW50X2NlbnRzGAMgASgDSAGIAQESEwoGcmVhc29uGAQgASgJSAKIAQESGgoNc2Vzc2lvbl9vd25lchgFIAEoCUgDiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCDwoNX2Ftb3VudF9jZW50c0IJCgdfcmVhc29uQhAKDl9zZXNzaW9uX293bmVyIowCCg9TZXNzaW9uUmV2ZXJzZWQSEwoLcmV2ZXJzYWxfaWQYASABKAkSOQoGc3RhdHVzGAIgASgOMikubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZXZlcnNhbFN0YXR1cxIdChVyZXZlcnNlZF9hbW91bnRfY2VudHMYAyABKAMSFwoKcGF5bWVudF9pZBgEIAEoCUgAiAEBEhMKBnJlYXNvbhgFIAEoCUgBiAEBEi8KC3JldmVyc2VkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglkdXBsaWNhdGUYByABKAhCDQoLX3BheW1lbnRfaWRCCQoHX3JlYXNvbiKXAQoWUmV2ZXJzZVNlc3Npb25SZXNwb25zZRI+CghyZXZlcnNlZBgBIAEoCzIqLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuU2Vzc2lvblJldmVyc2VkSAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiMgoeTGlzdEJ1eWVyUGF5bWVudE1ldGhvZHNSZXF1ZXN0EhAKCGJ1eWVyX2lkGAEgASgJIp4BCh9MaXN0QnV5ZXJQYXltZW50TWV0aG9kc1Jlc3BvbnNlEjwKBGxpc3QYASABKAsyLC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRNZXRob2RMaXN0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUixAEKHlZhdWx0QnV5ZXJQYXltZW50TWV0aG9kUmVxdWVzdBIQCghidXllcl9pZBgBIAEoCRJFCg1mcm9tX2NoZWNrb3V0GAIgASgLMiwubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5WYXVsdEZyb21DaGVja291dEgAEj8KCmZyb21fdG9rZW4YAyABKAsyKS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlZhdWx0RnJvbVRva2VuSABCCAoGc291cmNlIqQBCh9WYXVsdEJ1eWVyUGF5bWVudE1ldGhvZFJlc3BvbnNlEkIKB3ZhdWx0ZWQYASABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlZhdWx0ZWRQYXltZW50TWV0aG9kSAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiMgofRGV0YWNoQnV5ZXJQYXltZW50TWV0aG9kUmVxdWVzdBIPCgdjYXJkX2lkGAEgASgJIo0BCiBEZXRhY2hCdXllclBheW1lbnRNZXRob2RSZXNwb25zZRIqCghkZXRhY2hlZBgBIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIuEBChVDb250ZXN0RGlzcHV0ZVJlcXVlc3QSEgoKZGlzcHV0ZV9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAIgBARIPCgdzdW1tYXJ5GAMgASgJEjoKCGV2aWRlbmNlGAQgASgLMigubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5Qcm9vZkV2aWRlbmNlEjUKBWZpbGVzGAUgAygLMiYubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5EaXNwdXRlRmlsZUISChBfaWRlbXBvdGVuY3lfa2V5Ip0BChZDb250ZXN0RGlzcHV0ZVJlc3BvbnNlEkQKB3JlY2VpcHQYASABKAsyMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRpc3B1dGVFdmlkZW5jZVJlY2VpcHRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJ9ChVDb25jZWRlRGlzcHV0ZVJlcXVlc3QSEgoKZGlzcHV0ZV9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAIgBARITCgZyZWFzb24YAyABKAlIAYgBAUISChBfaWRlbXBvdGVuY3lfa2V5QgkKB19yZWFzb24inQEKFkNvbmNlZGVEaXNwdXRlUmVzcG9uc2USRAoHcmVjZWlwdBgBIAEoCzIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGlzcHV0ZUV2aWRlbmNlUmVjZWlwdEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lMosIChdQcm9jZXNzb3JTZXNzaW9uU2VydmljZRJyCg1DcmVhdGVTZXNzaW9uEi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBowLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEm4KCkdldFNlc3Npb24SLC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkdldFNlc3Npb25SZXF1ZXN0Gi0ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5HZXRTZXNzaW9uUmVzcG9uc2UiA5ACARKbAQoZTGlzdFNlc3Npb25QYXltZW50TWV0aG9kcxI7Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuTGlzdFNlc3Npb25QYXltZW50TWV0aG9kc1JlcXVlc3QaPC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkxpc3RTZXNzaW9uUGF5bWVudE1ldGhvZHNSZXNwb25zZSIDkAIBEm8KDENsb3NlU2Vzc2lvbhIuLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2xvc2VTZXNzaW9uUmVxdWVzdBovLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2xvc2VTZXNzaW9uUmVzcG9uc2UScgoNQ2FuY2VsU2Vzc2lvbhIvLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FuY2VsU2Vzc2lvblJlcXVlc3QaMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhbmNlbFNlc3Npb25SZXNwb25zZRKHAQoUVXBkYXRlU2Vzc2lvblJlY2VpcHQSNi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlVwZGF0ZVNlc3Npb25SZWNlaXB0UmVxdWVzdBo3Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuVXBkYXRlU2Vzc2lvblJlY2VpcHRSZXNwb25zZRKHAQoUVXBkYXRlU2Vzc2lvblByaWNpbmcSNi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlVwZGF0ZVNlc3Npb25QcmljaW5nUmVxdWVzdBo3Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuVXBkYXRlU2Vzc2lvblByaWNpbmdSZXNwb25zZRJ1Cg5SZXZlcnNlU2Vzc2lvbhIwLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmV2ZXJzZVNlc3Npb25SZXF1ZXN0GjEubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZXZlcnNlU2Vzc2lvblJlc3BvbnNlMqcDChdQcm9jZXNzb3JCaWxsaW5nU2VydmljZRJvCgxSZWNvcmRDaGFyZ2USLi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZENoYXJnZVJlcXVlc3QaLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZENoYXJnZVJlc3BvbnNlEoEBChJSZWNvcmRTdWJzY3JpcHRpb24SNC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZFN1YnNjcmlwdGlvblJlcXVlc3QaNS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZFN1YnNjcmlwdGlvblJlc3BvbnNlEpYBChlDYW5jZWxTZXNzaW9uU3Vic2NyaXB0aW9uEjsubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYW5jZWxTZXNzaW9uU3Vic2NyaXB0aW9uUmVxdWVzdBo8Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FuY2VsU2Vzc2lvblN1YnNjcmlwdGlvblJlc3BvbnNlMtkDChFCdXllclZhdWx0U2VydmljZRKVAQoXTGlzdEJ1eWVyUGF5bWVudE1ldGhvZHMSOS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkxpc3RCdXllclBheW1lbnRNZXRob2RzUmVxdWVzdBo6Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuTGlzdEJ1eWVyUGF5bWVudE1ldGhvZHNSZXNwb25zZSIDkAIBEpABChdWYXVsdEJ1eWVyUGF5bWVudE1ldGhvZBI5Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuVmF1bHRCdXllclBheW1lbnRNZXRob2RSZXF1ZXN0GjoubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5WYXVsdEJ1eWVyUGF5bWVudE1ldGhvZFJlc3BvbnNlEpgBChhEZXRhY2hCdXllclBheW1lbnRNZXRob2QSOi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRldGFjaEJ1eWVyUGF5bWVudE1ldGhvZFJlcXVlc3QaOy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRldGFjaEJ1eWVyUGF5bWVudE1ldGhvZFJlc3BvbnNlIgOQAgIyhwIKF1Byb2Nlc3NvckRpc3B1dGVTZXJ2aWNlEnUKDkNvbnRlc3REaXNwdXRlEjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5Db250ZXN0RGlzcHV0ZVJlcXVlc3QaMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNvbnRlc3REaXNwdXRlUmVzcG9uc2USdQoOQ29uY2VkZURpc3B1dGUSMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNvbmNlZGVEaXNwdXRlUmVxdWVzdBoxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ29uY2VkZURpc3B1dGVSZXNwb25zZWIGcHJvdG8z", [file_google_protobuf_empty, file_google_protobuf_timestamp, file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_billing, file_mcp_payments_processor_v1_checkout, file_mcp_payments_processor_v1_dispute, file_mcp_payments_processor_v1_identity, file_mcp_payments_processor_v1_payment_method]);
+  fileDesc("CjFtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL3BheW1lbnRfcHJvY2Vzc29yLnByb3RvEhltY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxIvYBChVDcmVhdGVDaGVja291dFJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSGAoQY2FydF9tYW5kYXRlX2p3cxgCIAEoCRJFCg9wYXltZW50X21ldGhvZHMYAyADKA4yLC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlBheW1lbnRNZXRob2RSYWlsEiwKBWFjdG9yGAggASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvckoECAQQCFITc2F2ZV9wYXltZW50X21ldGhvZFIIYnV5ZXJfaWRSB2NhcmRfaWRSC2NoYXJnZV9tb2RlIpYBChZDcmVhdGVDaGVja291dFJlc3BvbnNlEj0KB3Nlc3Npb24YASABKAsyKi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0U2Vzc2lvbkgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIikKEkdldENoZWNrb3V0UmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCSJLCgxDaGVja291dFJlYWQSOwoHc2Vzc2lvbhgBIAEoCzIqLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hlY2tvdXRTZXNzaW9uIo0BChNHZXRDaGVja291dFJlc3BvbnNlEjcKBHJlYWQYASABKAsyJy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0UmVhZEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIqIBChNSZWNvcmRDaGFyZ2VSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCRIaChJjaGFyZ2VfcmVjZWlwdF9qd3MYAyABKAkSLAoFYWN0b3IYBSABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9ySgQIBBAFUg1zZXNzaW9uX293bmVyIqMBCg5DaGFyZ2VSZWNvcmRlZBIRCglkdXBsaWNhdGUYASABKAgSHwoSY2hhcmdlX3JlY2VpcHRfandzGAIgASgJSACIAQESRgoNYXV0aG9yaXphdGlvbhgDIAEoCzIvLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQXV0aG9yaXphdGlvblN1bW1hcnlCFQoTX2NoYXJnZV9yZWNlaXB0X2p3cyLhAgoXUmVhdXRob3JpemF0aW9uUmVxdWlyZWQSFAoMYXBwcm92YWxfdXJsGAEgASgJEkYKDWF1dGhvcml6YXRpb24YAiABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5Eh8KEnJlYXV0aG9yaXphdGlvbl9pZBgDIAEoCUgAiAEBEiMKFnJlcXVlc3RlZF9idWRnZXRfY2VudHMYBCABKANIAYgBARIhChRleHBlY3RlZF90b3RhbF9jZW50cxgFIAEoA0gCiAEBEhMKBnJlYXNvbhgGIAEoCUgDiAEBEhQKDGNoZWNrb3V0X3VybBgHIAEoCUIVChNfcmVhdXRob3JpemF0aW9uX2lkQhkKF19yZXF1ZXN0ZWRfYnVkZ2V0X2NlbnRzQhcKFV9leHBlY3RlZF90b3RhbF9jZW50c0IJCgdfcmVhc29uIuwBChRSZWNvcmRDaGFyZ2VSZXNwb25zZRI9CghyZWNvcmRlZBgBIAEoCzIpLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hhcmdlUmVjb3JkZWRIABJWChhyZWF1dGhvcml6YXRpb25fcmVxdWlyZWQYAiABKAsyMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlYXV0aG9yaXphdGlvblJlcXVpcmVkSAASMgoHcmVmdXNhbBgDIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUioAEKF0VtaXRTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIXCg9pZGVtcG90ZW5jeV9rZXkYAyABKAkSLAoFYWN0b3IYBSABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9ySgQIBBAFUg1zZXNzaW9uX293bmVyIrcBChRTdWJzY3JpcHRpb25SZWNvcmRlZBIRCglkdXBsaWNhdGUYASABKAgSRAoMc3Vic2NyaXB0aW9uGAIgASgLMi4ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5TZXNzaW9uU3Vic2NyaXB0aW9uEkYKDWF1dGhvcml6YXRpb24YAyABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkF1dGhvcml6YXRpb25TdW1tYXJ5IvYBChhFbWl0U3Vic2NyaXB0aW9uUmVzcG9uc2USQwoIcmVjb3JkZWQYASABKAsyLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlN1YnNjcmlwdGlvblJlY29yZGVkSAASVgoYcmVhdXRob3JpemF0aW9uX3JlcXVpcmVkGAIgASgLMjIubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZWF1dGhvcml6YXRpb25SZXF1aXJlZEgAEjIKB3JlZnVzYWwYAyABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIokBChlDYW5jZWxTdWJzY3JpcHRpb25SZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIsCgVhY3RvchgEIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3JKBAgDEARSDXNlc3Npb25fb3duZXIiiAEKGkNhbmNlbFN1YnNjcmlwdGlvblJlc3BvbnNlEisKCWNhbmNlbGxlZBgBIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIoYCChRDbG9zZUNoZWNrb3V0UmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCRIQCghvcmRlcl9pZBgCIAEoCRIeChZvcmRlcl9jb25maXJtYXRpb25fandzGAMgASgJEiUKGGRlbGl2ZXJ5X2F0dGVzdGF0aW9uX2p3cxgEIAEoCUgAiAEBEhQKB2ZvbGxvd3MYBSABKAlIAYgBARIsCgVhY3RvchgHIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3JCGwoZX2RlbGl2ZXJ5X2F0dGVzdGF0aW9uX2p3c0IKCghfZm9sbG93c0oECAYQB1INc2Vzc2lvbl9vd25lciKGAQoOQ2hlY2tvdXRDbG9zZWQSIQoUc2V0dGxlZF9hbW91bnRfY2VudHMYASABKANIAIgBARIgChNwYXltZW50X3JlY2VpcHRfandzGAIgASgJSAGIAQFCFwoVX3NldHRsZWRfYW1vdW50X2NlbnRzQhYKFF9wYXltZW50X3JlY2VpcHRfandzIpMBChVDbG9zZUNoZWNrb3V0UmVzcG9uc2USOwoGY2xvc2VkGAEgASgLMikubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DaGVja291dENsb3NlZEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIo8BChVDYW5jZWxDaGVja291dFJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSEwoGcmVhc29uGAIgASgJSACIAQESLAoFYWN0b3IYBCABKAsyHS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkFjdG9yQgkKB19yZWFzb25KBAgDEARSDXNlc3Npb25fb3duZXIihAEKFkNhbmNlbENoZWNrb3V0UmVzcG9uc2USKwoJY2FuY2VsbGVkGAEgASgLMhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUimAEKHFVwZGF0ZUNoZWNrb3V0UmVjZWlwdFJlcXVlc3QSEwoLY2hlY2tvdXRfaWQYASABKAkSIAoYZGVsaXZlcnlfYXR0ZXN0YXRpb25fandzGAIgASgJEiwKBWFjdG9yGAQgASgLMh0ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5BY3RvckoECAMQBFINc2Vzc2lvbl9vd25lciKJAQodVXBkYXRlQ2hlY2tvdXRSZWNlaXB0UmVzcG9uc2USKQoHdXBkYXRlZBgBIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eUgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIokEChxVcGRhdGVDaGVja291dFByaWNpbmdSZXF1ZXN0EhMKC2NoZWNrb3V0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEkwKEGxpbmVfaXRlbV9wcmljZXMYAyADKAsyMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlZhcmlhYmxlUHJpY2VBZGp1c3RtZW50EiEKFGV4cGVjdGVkX3RvdGFsX2NlbnRzGAQgASgDSAGIAQESIwoWcmVxdWVzdGVkX2J1ZGdldF9jZW50cxgFIAEoA0gCiAEBEhMKBnJlYXNvbhgGIAEoCUgDiAEBEhsKDmZvcmNlX2FwcHJvdmFsGAcgASgISASIAQESRQoPcGF5bWVudF9tZXRob2RzGAggAygOMiwubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5QYXltZW50TWV0aG9kUmFpbBIsCgVhY3RvchgKIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3JCEgoQX2lkZW1wb3RlbmN5X2tleUIXChVfZXhwZWN0ZWRfdG90YWxfY2VudHNCGQoXX3JlcXVlc3RlZF9idWRnZXRfY2VudHNCCQoHX3JlYXNvbkIRCg9fZm9yY2VfYXBwcm92YWxKBAgJEApSDXNlc3Npb25fb3duZXIizAIKFkNoZWNrb3V0UHJpY2luZ1VwZGF0ZWQSFAoMcmVhdXRob3JpemVkGAEgASgIEhoKEnBheW1lbnRfbWFuZGF0ZV9pZBgCIAEoCRIXCgpwYXltZW50X2lkGAMgASgJSACIAQESHAoUZXhwZWN0ZWRfdG90YWxfY2VudHMYBCABKAMSIAoTcGF5bWVudF9tYW5kYXRlX2p3cxgFIAEoCUgBiAEBEiAKE3BheW1lbnRfcmVjZWlwdF9qd3MYBiABKAlIAogBARJGCg1hdXRob3JpemF0aW9uGAcgASgLMi8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdXRob3JpemF0aW9uU3VtbWFyeUINCgtfcGF5bWVudF9pZEIWChRfcGF5bWVudF9tYW5kYXRlX2p3c0IWChRfcGF5bWVudF9yZWNlaXB0X2p3cyL8AQodVXBkYXRlQ2hlY2tvdXRQcmljaW5nUmVzcG9uc2USRAoHdXBkYXRlZBgBIAEoCzIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2hlY2tvdXRQcmljaW5nVXBkYXRlZEgAElYKGHJlYXV0aG9yaXphdGlvbl9yZXF1aXJlZBgCIAEoCzIyLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUmVhdXRob3JpemF0aW9uUmVxdWlyZWRIABIyCgdyZWZ1c2FsGAMgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSLuAQoWUmV2ZXJzZUNoZWNrb3V0UmVxdWVzdBITCgtjaGVja291dF9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAIgBARIZCgxhbW91bnRfY2VudHMYAyABKANIAYgBARITCgZyZWFzb24YBCABKAlIAogBARIsCgVhY3RvchgGIAEoCzIdLm1jcF9wYXltZW50cy5jb21tb24udjEuQWN0b3JCEgoQX2lkZW1wb3RlbmN5X2tleUIPCg1fYW1vdW50X2NlbnRzQgkKB19yZWFzb25KBAgFEAZSDXNlc3Npb25fb3duZXIijQIKEENoZWNrb3V0UmV2ZXJzZWQSEwoLcmV2ZXJzYWxfaWQYASABKAkSOQoGc3RhdHVzGAIgASgOMikubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5SZXZlcnNhbFN0YXR1cxIdChVyZXZlcnNlZF9hbW91bnRfY2VudHMYAyABKAMSFwoKcGF5bWVudF9pZBgEIAEoCUgAiAEBEhMKBnJlYXNvbhgFIAEoCUgBiAEBEi8KC3JldmVyc2VkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglkdXBsaWNhdGUYByABKAhCDQoLX3BheW1lbnRfaWRCCQoHX3JlYXNvbiKZAQoXUmV2ZXJzZUNoZWNrb3V0UmVzcG9uc2USPwoIcmV2ZXJzZWQYASABKAsyKy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNoZWNrb3V0UmV2ZXJzZWRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSLoAQocU3VibWl0RGlzcHV0ZUV2aWRlbmNlUmVxdWVzdBISCgpkaXNwdXRlX2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEg8KB3N1bW1hcnkYAyABKAkSOgoIZXZpZGVuY2UYBCABKAsyKC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlByb29mRXZpZGVuY2USNQoFZmlsZXMYBSADKAsyJi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRpc3B1dGVGaWxlQhIKEF9pZGVtcG90ZW5jeV9rZXkipAEKHVN1Ym1pdERpc3B1dGVFdmlkZW5jZVJlc3BvbnNlEkQKB3JlY2VpcHQYASABKAsyMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRpc3B1dGVFdmlkZW5jZVJlY2VpcHRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSJ8ChRBY2NlcHREaXNwdXRlUmVxdWVzdBISCgpkaXNwdXRlX2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEhMKBnJlYXNvbhgDIAEoCUgBiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCCQoHX3JlYXNvbiKcAQoVQWNjZXB0RGlzcHV0ZVJlc3BvbnNlEkQKB3JlY2VpcHQYASABKAsyMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkRpc3B1dGVFdmlkZW5jZVJlY2VpcHRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZTL6BgoPQ2hlY2tvdXRTZXJ2aWNlEnUKDkNyZWF0ZUNoZWNrb3V0EjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DcmVhdGVDaGVja291dFJlcXVlc3QaMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNyZWF0ZUNoZWNrb3V0UmVzcG9uc2UScQoLR2V0Q2hlY2tvdXQSLS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkdldENoZWNrb3V0UmVxdWVzdBouLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuR2V0Q2hlY2tvdXRSZXNwb25zZSIDkAIBEnIKDUNsb3NlQ2hlY2tvdXQSLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNsb3NlQ2hlY2tvdXRSZXF1ZXN0GjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DbG9zZUNoZWNrb3V0UmVzcG9uc2USdQoOQ2FuY2VsQ2hlY2tvdXQSMC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhbmNlbENoZWNrb3V0UmVxdWVzdBoxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FuY2VsQ2hlY2tvdXRSZXNwb25zZRKKAQoVVXBkYXRlQ2hlY2tvdXRSZWNlaXB0EjcubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5VcGRhdGVDaGVja291dFJlY2VpcHRSZXF1ZXN0GjgubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5VcGRhdGVDaGVja291dFJlY2VpcHRSZXNwb25zZRKKAQoVVXBkYXRlQ2hlY2tvdXRQcmljaW5nEjcubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5VcGRhdGVDaGVja291dFByaWNpbmdSZXF1ZXN0GjgubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5VcGRhdGVDaGVja291dFByaWNpbmdSZXNwb25zZRJ4Cg9SZXZlcnNlQ2hlY2tvdXQSMS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJldmVyc2VDaGVja291dFJlcXVlc3QaMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJldmVyc2VDaGVja291dFJlc3BvbnNlMoIDCg5CaWxsaW5nU2VydmljZRJvCgxSZWNvcmRDaGFyZ2USLi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZENoYXJnZVJlcXVlc3QaLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlJlY29yZENoYXJnZVJlc3BvbnNlEnsKEEVtaXRTdWJzY3JpcHRpb24SMi5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkVtaXRTdWJzY3JpcHRpb25SZXF1ZXN0GjMubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5FbWl0U3Vic2NyaXB0aW9uUmVzcG9uc2USgQEKEkNhbmNlbFN1YnNjcmlwdGlvbhI0Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FuY2VsU3Vic2NyaXB0aW9uUmVxdWVzdBo1Lm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FuY2VsU3Vic2NyaXB0aW9uUmVzcG9uc2UykQIKDkRpc3B1dGVTZXJ2aWNlEooBChVTdWJtaXREaXNwdXRlRXZpZGVuY2USNy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlN1Ym1pdERpc3B1dGVFdmlkZW5jZVJlcXVlc3QaOC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLlN1Ym1pdERpc3B1dGVFdmlkZW5jZVJlc3BvbnNlEnIKDUFjY2VwdERpc3B1dGUSLy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkFjY2VwdERpc3B1dGVSZXF1ZXN0GjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BY2NlcHREaXNwdXRlUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_empty, file_google_protobuf_timestamp, file_mcp_payments_common_v1_common, file_mcp_payments_processor_v1_checkout, file_mcp_payments_processor_v1_dispute]);
 
 /**
- * @generated from message mcp_payments.processor.v1.CreateSessionRequest
+ * @generated from message mcp_payments.processor.v1.CreateCheckoutRequest
  */
-export type CreateSessionRequest = Message<"mcp_payments.processor.v1.CreateSessionRequest"> & {
+export type CreateCheckoutRequest = Message<"mcp_payments.processor.v1.CreateCheckoutRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -50,41 +44,24 @@ export type CreateSessionRequest = Message<"mcp_payments.processor.v1.CreateSess
   paymentMethods: PaymentMethodRail[];
 
   /**
-   * @generated from field: optional mcp_payments.processor.v1.SavePaymentMethodMode save_payment_method = 4;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 8;
    */
-  savePaymentMethod?: SavePaymentMethodMode | undefined;
-
-  /**
-   * Pairwise mandate-derived buyer id (`sha256:<64 hex>`), when known.
-   *
-   * @generated from field: optional string buyer_id = 5;
-   */
-  buyerId?: string | undefined;
-
-  /**
-   * @generated from field: optional string card_id = 6;
-   */
-  cardId?: string | undefined;
-
-  /**
-   * @generated from field: optional mcp_payments.processor.v1.VaultedCardChargeMode charge_mode = 7;
-   */
-  chargeMode?: VaultedCardChargeMode | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CreateSessionRequest.
- * Use `create(CreateSessionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CreateCheckoutRequest.
+ * Use `create(CreateCheckoutRequestSchema)` to create a new message.
  */
-export const CreateSessionRequestSchema: GenMessage<CreateSessionRequest> = /*@__PURE__*/
+export const CreateCheckoutRequestSchema: GenMessage<CreateCheckoutRequest> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_payment_processor, 0);
 
 /**
- * @generated from message mcp_payments.processor.v1.CreateSessionResponse
+ * @generated from message mcp_payments.processor.v1.CreateCheckoutResponse
  */
-export type CreateSessionResponse = Message<"mcp_payments.processor.v1.CreateSessionResponse"> & {
+export type CreateCheckoutResponse = Message<"mcp_payments.processor.v1.CreateCheckoutResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.CreateSessionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.CreateCheckoutResponse.outcome
    */
   outcome: {
     /**
@@ -102,16 +79,16 @@ export type CreateSessionResponse = Message<"mcp_payments.processor.v1.CreateSes
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CreateSessionResponse.
- * Use `create(CreateSessionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CreateCheckoutResponse.
+ * Use `create(CreateCheckoutResponseSchema)` to create a new message.
  */
-export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*@__PURE__*/
+export const CreateCheckoutResponseSchema: GenMessage<CreateCheckoutResponse> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_payment_processor, 1);
 
 /**
- * @generated from message mcp_payments.processor.v1.GetSessionRequest
+ * @generated from message mcp_payments.processor.v1.GetCheckoutRequest
  */
-export type GetSessionRequest = Message<"mcp_payments.processor.v1.GetSessionRequest"> & {
+export type GetCheckoutRequest = Message<"mcp_payments.processor.v1.GetCheckoutRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -119,18 +96,18 @@ export type GetSessionRequest = Message<"mcp_payments.processor.v1.GetSessionReq
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.GetSessionRequest.
- * Use `create(GetSessionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.GetCheckoutRequest.
+ * Use `create(GetCheckoutRequestSchema)` to create a new message.
  */
-export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE__*/
+export const GetCheckoutRequestSchema: GenMessage<GetCheckoutRequest> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_payment_processor, 2);
 
 /**
- * @generated from message mcp_payments.processor.v1.SessionRead
+ * @generated from message mcp_payments.processor.v1.CheckoutRead
  */
-export type SessionRead = Message<"mcp_payments.processor.v1.SessionRead"> & {
+export type CheckoutRead = Message<"mcp_payments.processor.v1.CheckoutRead"> & {
   /**
-   * Absent when the session does not exist or belongs to another environment.
+   * Absent when the checkout does not exist or belongs to another environment.
    *
    * @generated from field: mcp_payments.processor.v1.CheckoutSession session = 1;
    */
@@ -138,24 +115,24 @@ export type SessionRead = Message<"mcp_payments.processor.v1.SessionRead"> & {
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.SessionRead.
- * Use `create(SessionReadSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CheckoutRead.
+ * Use `create(CheckoutReadSchema)` to create a new message.
  */
-export const SessionReadSchema: GenMessage<SessionRead> = /*@__PURE__*/
+export const CheckoutReadSchema: GenMessage<CheckoutRead> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_payment_processor, 3);
 
 /**
- * @generated from message mcp_payments.processor.v1.GetSessionResponse
+ * @generated from message mcp_payments.processor.v1.GetCheckoutResponse
  */
-export type GetSessionResponse = Message<"mcp_payments.processor.v1.GetSessionResponse"> & {
+export type GetCheckoutResponse = Message<"mcp_payments.processor.v1.GetCheckoutResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.GetSessionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.GetCheckoutResponse.outcome
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.SessionRead read = 1;
+     * @generated from field: mcp_payments.processor.v1.CheckoutRead read = 1;
      */
-    value: SessionRead;
+    value: CheckoutRead;
     case: "read";
   } | {
     /**
@@ -167,57 +144,11 @@ export type GetSessionResponse = Message<"mcp_payments.processor.v1.GetSessionRe
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.GetSessionResponse.
- * Use `create(GetSessionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.GetCheckoutResponse.
+ * Use `create(GetCheckoutResponseSchema)` to create a new message.
  */
-export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
+export const GetCheckoutResponseSchema: GenMessage<GetCheckoutResponse> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_payment_processor, 4);
-
-/**
- * @generated from message mcp_payments.processor.v1.ListSessionPaymentMethodsRequest
- */
-export type ListSessionPaymentMethodsRequest = Message<"mcp_payments.processor.v1.ListSessionPaymentMethodsRequest"> & {
-  /**
-   * @generated from field: string checkout_id = 1;
-   */
-  checkoutId: string;
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.ListSessionPaymentMethodsRequest.
- * Use `create(ListSessionPaymentMethodsRequestSchema)` to create a new message.
- */
-export const ListSessionPaymentMethodsRequestSchema: GenMessage<ListSessionPaymentMethodsRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 5);
-
-/**
- * @generated from message mcp_payments.processor.v1.ListSessionPaymentMethodsResponse
- */
-export type ListSessionPaymentMethodsResponse = Message<"mcp_payments.processor.v1.ListSessionPaymentMethodsResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.ListSessionPaymentMethodsResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.PaymentMethodList list = 1;
-     */
-    value: PaymentMethodList;
-    case: "list";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.ListSessionPaymentMethodsResponse.
- * Use `create(ListSessionPaymentMethodsResponseSchema)` to create a new message.
- */
-export const ListSessionPaymentMethodsResponseSchema: GenMessage<ListSessionPaymentMethodsResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 6);
 
 /**
  * @generated from message mcp_payments.processor.v1.RecordChargeRequest
@@ -241,9 +172,9 @@ export type RecordChargeRequest = Message<"mcp_payments.processor.v1.RecordCharg
   chargeReceiptJws: string;
 
   /**
-   * @generated from field: optional string session_owner = 4;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 5;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
@@ -251,12 +182,12 @@ export type RecordChargeRequest = Message<"mcp_payments.processor.v1.RecordCharg
  * Use `create(RecordChargeRequestSchema)` to create a new message.
  */
 export const RecordChargeRequestSchema: GenMessage<RecordChargeRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 7);
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 5);
 
 /**
- * @generated from message mcp_payments.processor.v1.ProcessorChargeRecorded
+ * @generated from message mcp_payments.processor.v1.ChargeRecorded
  */
-export type ProcessorChargeRecorded = Message<"mcp_payments.processor.v1.ProcessorChargeRecorded"> & {
+export type ChargeRecorded = Message<"mcp_payments.processor.v1.ChargeRecorded"> & {
   /**
    * @generated from field: bool duplicate = 1;
    */
@@ -274,17 +205,19 @@ export type ProcessorChargeRecorded = Message<"mcp_payments.processor.v1.Process
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ProcessorChargeRecorded.
- * Use `create(ProcessorChargeRecordedSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.ChargeRecorded.
+ * Use `create(ChargeRecordedSchema)` to create a new message.
  */
-export const ProcessorChargeRecordedSchema: GenMessage<ProcessorChargeRecorded> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 8);
+export const ChargeRecordedSchema: GenMessage<ChargeRecorded> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 6);
 
 /**
- * @generated from message mcp_payments.processor.v1.ProcessorReauthorizationRequired
+ * @generated from message mcp_payments.processor.v1.ReauthorizationRequired
  */
-export type ProcessorReauthorizationRequired = Message<"mcp_payments.processor.v1.ProcessorReauthorizationRequired"> & {
+export type ReauthorizationRequired = Message<"mcp_payments.processor.v1.ReauthorizationRequired"> & {
   /**
+   * The hosted wallet page where the buyer approves the top-up.
+   *
    * @generated from field: string approval_url = 1;
    */
   approvalUrl: string;
@@ -305,22 +238,29 @@ export type ProcessorReauthorizationRequired = Message<"mcp_payments.processor.v
   requestedBudgetCents?: bigint | undefined;
 
   /**
-   * @generated from field: optional int64 predicted_budget_cents = 5;
+   * @generated from field: optional int64 expected_total_cents = 5;
    */
-  predictedBudgetCents?: bigint | undefined;
+  expectedTotalCents?: bigint | undefined;
 
   /**
    * @generated from field: optional string reason = 6;
    */
   reason?: string | undefined;
+
+  /**
+   * The wallet URL of the checkout.
+   *
+   * @generated from field: string checkout_url = 7;
+   */
+  checkoutUrl: string;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ProcessorReauthorizationRequired.
- * Use `create(ProcessorReauthorizationRequiredSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.ReauthorizationRequired.
+ * Use `create(ReauthorizationRequiredSchema)` to create a new message.
  */
-export const ProcessorReauthorizationRequiredSchema: GenMessage<ProcessorReauthorizationRequired> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 9);
+export const ReauthorizationRequiredSchema: GenMessage<ReauthorizationRequired> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 7);
 
 /**
  * @generated from message mcp_payments.processor.v1.RecordChargeResponse
@@ -331,15 +271,15 @@ export type RecordChargeResponse = Message<"mcp_payments.processor.v1.RecordChar
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProcessorChargeRecorded recorded = 1;
+     * @generated from field: mcp_payments.processor.v1.ChargeRecorded recorded = 1;
      */
-    value: ProcessorChargeRecorded;
+    value: ChargeRecorded;
     case: "recorded";
   } | {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProcessorReauthorizationRequired reauthorization_required = 2;
+     * @generated from field: mcp_payments.processor.v1.ReauthorizationRequired reauthorization_required = 2;
      */
-    value: ProcessorReauthorizationRequired;
+    value: ReauthorizationRequired;
     case: "reauthorizationRequired";
   } | {
     /**
@@ -355,12 +295,12 @@ export type RecordChargeResponse = Message<"mcp_payments.processor.v1.RecordChar
  * Use `create(RecordChargeResponseSchema)` to create a new message.
  */
 export const RecordChargeResponseSchema: GenMessage<RecordChargeResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 10);
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 8);
 
 /**
- * @generated from message mcp_payments.processor.v1.RecordSubscriptionRequest
+ * @generated from message mcp_payments.processor.v1.EmitSubscriptionRequest
  */
-export type RecordSubscriptionRequest = Message<"mcp_payments.processor.v1.RecordSubscriptionRequest"> & {
+export type EmitSubscriptionRequest = Message<"mcp_payments.processor.v1.EmitSubscriptionRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -377,22 +317,22 @@ export type RecordSubscriptionRequest = Message<"mcp_payments.processor.v1.Recor
   idempotencyKey: string;
 
   /**
-   * @generated from field: optional string session_owner = 4;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 5;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.RecordSubscriptionRequest.
- * Use `create(RecordSubscriptionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.EmitSubscriptionRequest.
+ * Use `create(EmitSubscriptionRequestSchema)` to create a new message.
  */
-export const RecordSubscriptionRequestSchema: GenMessage<RecordSubscriptionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 11);
+export const EmitSubscriptionRequestSchema: GenMessage<EmitSubscriptionRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 9);
 
 /**
- * @generated from message mcp_payments.processor.v1.ProcessorSubscriptionRecorded
+ * @generated from message mcp_payments.processor.v1.SubscriptionRecorded
  */
-export type ProcessorSubscriptionRecorded = Message<"mcp_payments.processor.v1.ProcessorSubscriptionRecorded"> & {
+export type SubscriptionRecorded = Message<"mcp_payments.processor.v1.SubscriptionRecorded"> & {
   /**
    * @generated from field: bool duplicate = 1;
    */
@@ -410,30 +350,30 @@ export type ProcessorSubscriptionRecorded = Message<"mcp_payments.processor.v1.P
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ProcessorSubscriptionRecorded.
- * Use `create(ProcessorSubscriptionRecordedSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.SubscriptionRecorded.
+ * Use `create(SubscriptionRecordedSchema)` to create a new message.
  */
-export const ProcessorSubscriptionRecordedSchema: GenMessage<ProcessorSubscriptionRecorded> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 12);
+export const SubscriptionRecordedSchema: GenMessage<SubscriptionRecorded> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 10);
 
 /**
- * @generated from message mcp_payments.processor.v1.RecordSubscriptionResponse
+ * @generated from message mcp_payments.processor.v1.EmitSubscriptionResponse
  */
-export type RecordSubscriptionResponse = Message<"mcp_payments.processor.v1.RecordSubscriptionResponse"> & {
+export type EmitSubscriptionResponse = Message<"mcp_payments.processor.v1.EmitSubscriptionResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.RecordSubscriptionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.EmitSubscriptionResponse.outcome
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProcessorSubscriptionRecorded recorded = 1;
+     * @generated from field: mcp_payments.processor.v1.SubscriptionRecorded recorded = 1;
      */
-    value: ProcessorSubscriptionRecorded;
+    value: SubscriptionRecorded;
     case: "recorded";
   } | {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProcessorReauthorizationRequired reauthorization_required = 2;
+     * @generated from field: mcp_payments.processor.v1.ReauthorizationRequired reauthorization_required = 2;
      */
-    value: ProcessorReauthorizationRequired;
+    value: ReauthorizationRequired;
     case: "reauthorizationRequired";
   } | {
     /**
@@ -445,16 +385,16 @@ export type RecordSubscriptionResponse = Message<"mcp_payments.processor.v1.Reco
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.RecordSubscriptionResponse.
- * Use `create(RecordSubscriptionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.EmitSubscriptionResponse.
+ * Use `create(EmitSubscriptionResponseSchema)` to create a new message.
  */
-export const RecordSubscriptionResponseSchema: GenMessage<RecordSubscriptionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 13);
+export const EmitSubscriptionResponseSchema: GenMessage<EmitSubscriptionResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 11);
 
 /**
- * @generated from message mcp_payments.processor.v1.CancelSessionSubscriptionRequest
+ * @generated from message mcp_payments.processor.v1.CancelSubscriptionRequest
  */
-export type CancelSessionSubscriptionRequest = Message<"mcp_payments.processor.v1.CancelSessionSubscriptionRequest"> & {
+export type CancelSubscriptionRequest = Message<"mcp_payments.processor.v1.CancelSubscriptionRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -466,24 +406,24 @@ export type CancelSessionSubscriptionRequest = Message<"mcp_payments.processor.v
   lineItemId: string;
 
   /**
-   * @generated from field: optional string session_owner = 3;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 4;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CancelSessionSubscriptionRequest.
- * Use `create(CancelSessionSubscriptionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CancelSubscriptionRequest.
+ * Use `create(CancelSubscriptionRequestSchema)` to create a new message.
  */
-export const CancelSessionSubscriptionRequestSchema: GenMessage<CancelSessionSubscriptionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 14);
+export const CancelSubscriptionRequestSchema: GenMessage<CancelSubscriptionRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 12);
 
 /**
- * @generated from message mcp_payments.processor.v1.CancelSessionSubscriptionResponse
+ * @generated from message mcp_payments.processor.v1.CancelSubscriptionResponse
  */
-export type CancelSessionSubscriptionResponse = Message<"mcp_payments.processor.v1.CancelSessionSubscriptionResponse"> & {
+export type CancelSubscriptionResponse = Message<"mcp_payments.processor.v1.CancelSubscriptionResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.CancelSessionSubscriptionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.CancelSubscriptionResponse.outcome
    */
   outcome: {
     /**
@@ -501,16 +441,16 @@ export type CancelSessionSubscriptionResponse = Message<"mcp_payments.processor.
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CancelSessionSubscriptionResponse.
- * Use `create(CancelSessionSubscriptionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CancelSubscriptionResponse.
+ * Use `create(CancelSubscriptionResponseSchema)` to create a new message.
  */
-export const CancelSessionSubscriptionResponseSchema: GenMessage<CancelSessionSubscriptionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 15);
+export const CancelSubscriptionResponseSchema: GenMessage<CancelSubscriptionResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 13);
 
 /**
- * @generated from message mcp_payments.processor.v1.CloseSessionRequest
+ * @generated from message mcp_payments.processor.v1.CloseCheckoutRequest
  */
-export type CloseSessionRequest = Message<"mcp_payments.processor.v1.CloseSessionRequest"> & {
+export type CloseCheckoutRequest = Message<"mcp_payments.processor.v1.CloseCheckoutRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -541,22 +481,22 @@ export type CloseSessionRequest = Message<"mcp_payments.processor.v1.CloseSessio
   follows?: string | undefined;
 
   /**
-   * @generated from field: optional string session_owner = 6;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 7;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CloseSessionRequest.
- * Use `create(CloseSessionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CloseCheckoutRequest.
+ * Use `create(CloseCheckoutRequestSchema)` to create a new message.
  */
-export const CloseSessionRequestSchema: GenMessage<CloseSessionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 16);
+export const CloseCheckoutRequestSchema: GenMessage<CloseCheckoutRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 14);
 
 /**
- * @generated from message mcp_payments.processor.v1.SessionClosed
+ * @generated from message mcp_payments.processor.v1.CheckoutClosed
  */
-export type SessionClosed = Message<"mcp_payments.processor.v1.SessionClosed"> & {
+export type CheckoutClosed = Message<"mcp_payments.processor.v1.CheckoutClosed"> & {
   /**
    * Final settled amount captured by the processor, in integer cents.
    *
@@ -575,24 +515,24 @@ export type SessionClosed = Message<"mcp_payments.processor.v1.SessionClosed"> &
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.SessionClosed.
- * Use `create(SessionClosedSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CheckoutClosed.
+ * Use `create(CheckoutClosedSchema)` to create a new message.
  */
-export const SessionClosedSchema: GenMessage<SessionClosed> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 17);
+export const CheckoutClosedSchema: GenMessage<CheckoutClosed> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 15);
 
 /**
- * @generated from message mcp_payments.processor.v1.CloseSessionResponse
+ * @generated from message mcp_payments.processor.v1.CloseCheckoutResponse
  */
-export type CloseSessionResponse = Message<"mcp_payments.processor.v1.CloseSessionResponse"> & {
+export type CloseCheckoutResponse = Message<"mcp_payments.processor.v1.CloseCheckoutResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.CloseSessionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.CloseCheckoutResponse.outcome
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.SessionClosed closed = 1;
+     * @generated from field: mcp_payments.processor.v1.CheckoutClosed closed = 1;
      */
-    value: SessionClosed;
+    value: CheckoutClosed;
     case: "closed";
   } | {
     /**
@@ -604,16 +544,16 @@ export type CloseSessionResponse = Message<"mcp_payments.processor.v1.CloseSessi
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CloseSessionResponse.
- * Use `create(CloseSessionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CloseCheckoutResponse.
+ * Use `create(CloseCheckoutResponseSchema)` to create a new message.
  */
-export const CloseSessionResponseSchema: GenMessage<CloseSessionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 18);
+export const CloseCheckoutResponseSchema: GenMessage<CloseCheckoutResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 16);
 
 /**
- * @generated from message mcp_payments.processor.v1.CancelSessionRequest
+ * @generated from message mcp_payments.processor.v1.CancelCheckoutRequest
  */
-export type CancelSessionRequest = Message<"mcp_payments.processor.v1.CancelSessionRequest"> & {
+export type CancelCheckoutRequest = Message<"mcp_payments.processor.v1.CancelCheckoutRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -625,24 +565,24 @@ export type CancelSessionRequest = Message<"mcp_payments.processor.v1.CancelSess
   reason?: string | undefined;
 
   /**
-   * @generated from field: optional string session_owner = 3;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 4;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CancelSessionRequest.
- * Use `create(CancelSessionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CancelCheckoutRequest.
+ * Use `create(CancelCheckoutRequestSchema)` to create a new message.
  */
-export const CancelSessionRequestSchema: GenMessage<CancelSessionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 19);
+export const CancelCheckoutRequestSchema: GenMessage<CancelCheckoutRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 17);
 
 /**
- * @generated from message mcp_payments.processor.v1.CancelSessionResponse
+ * @generated from message mcp_payments.processor.v1.CancelCheckoutResponse
  */
-export type CancelSessionResponse = Message<"mcp_payments.processor.v1.CancelSessionResponse"> & {
+export type CancelCheckoutResponse = Message<"mcp_payments.processor.v1.CancelCheckoutResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.CancelSessionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.CancelCheckoutResponse.outcome
    */
   outcome: {
     /**
@@ -660,16 +600,16 @@ export type CancelSessionResponse = Message<"mcp_payments.processor.v1.CancelSes
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.CancelSessionResponse.
- * Use `create(CancelSessionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CancelCheckoutResponse.
+ * Use `create(CancelCheckoutResponseSchema)` to create a new message.
  */
-export const CancelSessionResponseSchema: GenMessage<CancelSessionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 20);
+export const CancelCheckoutResponseSchema: GenMessage<CancelCheckoutResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 18);
 
 /**
- * @generated from message mcp_payments.processor.v1.UpdateSessionReceiptRequest
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutReceiptRequest
  */
-export type UpdateSessionReceiptRequest = Message<"mcp_payments.processor.v1.UpdateSessionReceiptRequest"> & {
+export type UpdateCheckoutReceiptRequest = Message<"mcp_payments.processor.v1.UpdateCheckoutReceiptRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -683,24 +623,24 @@ export type UpdateSessionReceiptRequest = Message<"mcp_payments.processor.v1.Upd
   deliveryAttestationJws: string;
 
   /**
-   * @generated from field: optional string session_owner = 3;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 4;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.UpdateSessionReceiptRequest.
- * Use `create(UpdateSessionReceiptRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutReceiptRequest.
+ * Use `create(UpdateCheckoutReceiptRequestSchema)` to create a new message.
  */
-export const UpdateSessionReceiptRequestSchema: GenMessage<UpdateSessionReceiptRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 21);
+export const UpdateCheckoutReceiptRequestSchema: GenMessage<UpdateCheckoutReceiptRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 19);
 
 /**
- * @generated from message mcp_payments.processor.v1.UpdateSessionReceiptResponse
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutReceiptResponse
  */
-export type UpdateSessionReceiptResponse = Message<"mcp_payments.processor.v1.UpdateSessionReceiptResponse"> & {
+export type UpdateCheckoutReceiptResponse = Message<"mcp_payments.processor.v1.UpdateCheckoutReceiptResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.UpdateSessionReceiptResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.UpdateCheckoutReceiptResponse.outcome
    */
   outcome: {
     /**
@@ -718,16 +658,16 @@ export type UpdateSessionReceiptResponse = Message<"mcp_payments.processor.v1.Up
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.UpdateSessionReceiptResponse.
- * Use `create(UpdateSessionReceiptResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutReceiptResponse.
+ * Use `create(UpdateCheckoutReceiptResponseSchema)` to create a new message.
  */
-export const UpdateSessionReceiptResponseSchema: GenMessage<UpdateSessionReceiptResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 22);
+export const UpdateCheckoutReceiptResponseSchema: GenMessage<UpdateCheckoutReceiptResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 20);
 
 /**
- * @generated from message mcp_payments.processor.v1.UpdateSessionPricingRequest
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutPricingRequest
  */
-export type UpdateSessionPricingRequest = Message<"mcp_payments.processor.v1.UpdateSessionPricingRequest"> & {
+export type UpdateCheckoutPricingRequest = Message<"mcp_payments.processor.v1.UpdateCheckoutPricingRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -744,9 +684,9 @@ export type UpdateSessionPricingRequest = Message<"mcp_payments.processor.v1.Upd
   lineItemPrices: VariablePriceAdjustment[];
 
   /**
-   * @generated from field: optional int64 predicted_budget_cents = 4;
+   * @generated from field: optional int64 expected_total_cents = 4;
    */
-  predictedBudgetCents?: bigint | undefined;
+  expectedTotalCents?: bigint | undefined;
 
   /**
    * @generated from field: optional int64 requested_budget_cents = 5;
@@ -769,22 +709,22 @@ export type UpdateSessionPricingRequest = Message<"mcp_payments.processor.v1.Upd
   paymentMethods: PaymentMethodRail[];
 
   /**
-   * @generated from field: optional string session_owner = 9;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 10;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.UpdateSessionPricingRequest.
- * Use `create(UpdateSessionPricingRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutPricingRequest.
+ * Use `create(UpdateCheckoutPricingRequestSchema)` to create a new message.
  */
-export const UpdateSessionPricingRequestSchema: GenMessage<UpdateSessionPricingRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 23);
+export const UpdateCheckoutPricingRequestSchema: GenMessage<UpdateCheckoutPricingRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 21);
 
 /**
- * @generated from message mcp_payments.processor.v1.SessionPricingUpdated
+ * @generated from message mcp_payments.processor.v1.CheckoutPricingUpdated
  */
-export type SessionPricingUpdated = Message<"mcp_payments.processor.v1.SessionPricingUpdated"> & {
+export type CheckoutPricingUpdated = Message<"mcp_payments.processor.v1.CheckoutPricingUpdated"> & {
   /**
    * @generated from field: bool reauthorized = 1;
    */
@@ -801,9 +741,9 @@ export type SessionPricingUpdated = Message<"mcp_payments.processor.v1.SessionPr
   paymentId?: string | undefined;
 
   /**
-   * @generated from field: int64 predicted_budget_cents = 4;
+   * @generated from field: int64 expected_total_cents = 4;
    */
-  predictedBudgetCents: bigint;
+  expectedTotalCents: bigint;
 
   /**
    * @generated from field: optional string payment_mandate_jws = 5;
@@ -822,30 +762,30 @@ export type SessionPricingUpdated = Message<"mcp_payments.processor.v1.SessionPr
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.SessionPricingUpdated.
- * Use `create(SessionPricingUpdatedSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CheckoutPricingUpdated.
+ * Use `create(CheckoutPricingUpdatedSchema)` to create a new message.
  */
-export const SessionPricingUpdatedSchema: GenMessage<SessionPricingUpdated> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 24);
+export const CheckoutPricingUpdatedSchema: GenMessage<CheckoutPricingUpdated> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 22);
 
 /**
- * @generated from message mcp_payments.processor.v1.UpdateSessionPricingResponse
+ * @generated from message mcp_payments.processor.v1.UpdateCheckoutPricingResponse
  */
-export type UpdateSessionPricingResponse = Message<"mcp_payments.processor.v1.UpdateSessionPricingResponse"> & {
+export type UpdateCheckoutPricingResponse = Message<"mcp_payments.processor.v1.UpdateCheckoutPricingResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.UpdateSessionPricingResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.UpdateCheckoutPricingResponse.outcome
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.SessionPricingUpdated updated = 1;
+     * @generated from field: mcp_payments.processor.v1.CheckoutPricingUpdated updated = 1;
      */
-    value: SessionPricingUpdated;
+    value: CheckoutPricingUpdated;
     case: "updated";
   } | {
     /**
-     * @generated from field: mcp_payments.processor.v1.ProcessorReauthorizationRequired reauthorization_required = 2;
+     * @generated from field: mcp_payments.processor.v1.ReauthorizationRequired reauthorization_required = 2;
      */
-    value: ProcessorReauthorizationRequired;
+    value: ReauthorizationRequired;
     case: "reauthorizationRequired";
   } | {
     /**
@@ -857,16 +797,16 @@ export type UpdateSessionPricingResponse = Message<"mcp_payments.processor.v1.Up
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.UpdateSessionPricingResponse.
- * Use `create(UpdateSessionPricingResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.UpdateCheckoutPricingResponse.
+ * Use `create(UpdateCheckoutPricingResponseSchema)` to create a new message.
  */
-export const UpdateSessionPricingResponseSchema: GenMessage<UpdateSessionPricingResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 25);
+export const UpdateCheckoutPricingResponseSchema: GenMessage<UpdateCheckoutPricingResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 23);
 
 /**
- * @generated from message mcp_payments.processor.v1.ReverseSessionRequest
+ * @generated from message mcp_payments.processor.v1.ReverseCheckoutRequest
  */
-export type ReverseSessionRequest = Message<"mcp_payments.processor.v1.ReverseSessionRequest"> & {
+export type ReverseCheckoutRequest = Message<"mcp_payments.processor.v1.ReverseCheckoutRequest"> & {
   /**
    * @generated from field: string checkout_id = 1;
    */
@@ -888,22 +828,22 @@ export type ReverseSessionRequest = Message<"mcp_payments.processor.v1.ReverseSe
   reason?: string | undefined;
 
   /**
-   * @generated from field: optional string session_owner = 5;
+   * @generated from field: mcp_payments.common.v1.Actor actor = 6;
    */
-  sessionOwner?: string | undefined;
+  actor?: Actor | undefined;
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ReverseSessionRequest.
- * Use `create(ReverseSessionRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.ReverseCheckoutRequest.
+ * Use `create(ReverseCheckoutRequestSchema)` to create a new message.
  */
-export const ReverseSessionRequestSchema: GenMessage<ReverseSessionRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 26);
+export const ReverseCheckoutRequestSchema: GenMessage<ReverseCheckoutRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 24);
 
 /**
- * @generated from message mcp_payments.processor.v1.SessionReversed
+ * @generated from message mcp_payments.processor.v1.CheckoutReversed
  */
-export type SessionReversed = Message<"mcp_payments.processor.v1.SessionReversed"> & {
+export type CheckoutReversed = Message<"mcp_payments.processor.v1.CheckoutReversed"> & {
   /**
    * @generated from field: string reversal_id = 1;
    */
@@ -941,24 +881,24 @@ export type SessionReversed = Message<"mcp_payments.processor.v1.SessionReversed
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.SessionReversed.
- * Use `create(SessionReversedSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.CheckoutReversed.
+ * Use `create(CheckoutReversedSchema)` to create a new message.
  */
-export const SessionReversedSchema: GenMessage<SessionReversed> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 27);
+export const CheckoutReversedSchema: GenMessage<CheckoutReversed> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 25);
 
 /**
- * @generated from message mcp_payments.processor.v1.ReverseSessionResponse
+ * @generated from message mcp_payments.processor.v1.ReverseCheckoutResponse
  */
-export type ReverseSessionResponse = Message<"mcp_payments.processor.v1.ReverseSessionResponse"> & {
+export type ReverseCheckoutResponse = Message<"mcp_payments.processor.v1.ReverseCheckoutResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.ReverseSessionResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.ReverseCheckoutResponse.outcome
    */
   outcome: {
     /**
-     * @generated from field: mcp_payments.processor.v1.SessionReversed reversed = 1;
+     * @generated from field: mcp_payments.processor.v1.CheckoutReversed reversed = 1;
      */
-    value: SessionReversed;
+    value: CheckoutReversed;
     case: "reversed";
   } | {
     /**
@@ -970,173 +910,16 @@ export type ReverseSessionResponse = Message<"mcp_payments.processor.v1.ReverseS
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ReverseSessionResponse.
- * Use `create(ReverseSessionResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.ReverseCheckoutResponse.
+ * Use `create(ReverseCheckoutResponseSchema)` to create a new message.
  */
-export const ReverseSessionResponseSchema: GenMessage<ReverseSessionResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 28);
+export const ReverseCheckoutResponseSchema: GenMessage<ReverseCheckoutResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 26);
 
 /**
- * @generated from message mcp_payments.processor.v1.ListBuyerPaymentMethodsRequest
+ * @generated from message mcp_payments.processor.v1.SubmitDisputeEvidenceRequest
  */
-export type ListBuyerPaymentMethodsRequest = Message<"mcp_payments.processor.v1.ListBuyerPaymentMethodsRequest"> & {
-  /**
-   * Pairwise mandate-derived buyer id (`sha256:<64 hex>`).
-   *
-   * @generated from field: string buyer_id = 1;
-   */
-  buyerId: string;
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.ListBuyerPaymentMethodsRequest.
- * Use `create(ListBuyerPaymentMethodsRequestSchema)` to create a new message.
- */
-export const ListBuyerPaymentMethodsRequestSchema: GenMessage<ListBuyerPaymentMethodsRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 29);
-
-/**
- * @generated from message mcp_payments.processor.v1.ListBuyerPaymentMethodsResponse
- */
-export type ListBuyerPaymentMethodsResponse = Message<"mcp_payments.processor.v1.ListBuyerPaymentMethodsResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.ListBuyerPaymentMethodsResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.PaymentMethodList list = 1;
-     */
-    value: PaymentMethodList;
-    case: "list";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.ListBuyerPaymentMethodsResponse.
- * Use `create(ListBuyerPaymentMethodsResponseSchema)` to create a new message.
- */
-export const ListBuyerPaymentMethodsResponseSchema: GenMessage<ListBuyerPaymentMethodsResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 30);
-
-/**
- * @generated from message mcp_payments.processor.v1.VaultBuyerPaymentMethodRequest
- */
-export type VaultBuyerPaymentMethodRequest = Message<"mcp_payments.processor.v1.VaultBuyerPaymentMethodRequest"> & {
-  /**
-   * @generated from field: string buyer_id = 1;
-   */
-  buyerId: string;
-
-  /**
-   * @generated from oneof mcp_payments.processor.v1.VaultBuyerPaymentMethodRequest.source
-   */
-  source: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.VaultFromCheckout from_checkout = 2;
-     */
-    value: VaultFromCheckout;
-    case: "fromCheckout";
-  } | {
-    /**
-     * @generated from field: mcp_payments.processor.v1.VaultFromToken from_token = 3;
-     */
-    value: VaultFromToken;
-    case: "fromToken";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.VaultBuyerPaymentMethodRequest.
- * Use `create(VaultBuyerPaymentMethodRequestSchema)` to create a new message.
- */
-export const VaultBuyerPaymentMethodRequestSchema: GenMessage<VaultBuyerPaymentMethodRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 31);
-
-/**
- * @generated from message mcp_payments.processor.v1.VaultBuyerPaymentMethodResponse
- */
-export type VaultBuyerPaymentMethodResponse = Message<"mcp_payments.processor.v1.VaultBuyerPaymentMethodResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.VaultBuyerPaymentMethodResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.VaultedPaymentMethod vaulted = 1;
-     */
-    value: VaultedPaymentMethod;
-    case: "vaulted";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.VaultBuyerPaymentMethodResponse.
- * Use `create(VaultBuyerPaymentMethodResponseSchema)` to create a new message.
- */
-export const VaultBuyerPaymentMethodResponseSchema: GenMessage<VaultBuyerPaymentMethodResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 32);
-
-/**
- * @generated from message mcp_payments.processor.v1.DetachBuyerPaymentMethodRequest
- */
-export type DetachBuyerPaymentMethodRequest = Message<"mcp_payments.processor.v1.DetachBuyerPaymentMethodRequest"> & {
-  /**
-   * @generated from field: string card_id = 1;
-   */
-  cardId: string;
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.DetachBuyerPaymentMethodRequest.
- * Use `create(DetachBuyerPaymentMethodRequestSchema)` to create a new message.
- */
-export const DetachBuyerPaymentMethodRequestSchema: GenMessage<DetachBuyerPaymentMethodRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 33);
-
-/**
- * @generated from message mcp_payments.processor.v1.DetachBuyerPaymentMethodResponse
- */
-export type DetachBuyerPaymentMethodResponse = Message<"mcp_payments.processor.v1.DetachBuyerPaymentMethodResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.DetachBuyerPaymentMethodResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: google.protobuf.Empty detached = 1;
-     */
-    value: Empty;
-    case: "detached";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.DetachBuyerPaymentMethodResponse.
- * Use `create(DetachBuyerPaymentMethodResponseSchema)` to create a new message.
- */
-export const DetachBuyerPaymentMethodResponseSchema: GenMessage<DetachBuyerPaymentMethodResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 34);
-
-/**
- * @generated from message mcp_payments.processor.v1.ContestDisputeRequest
- */
-export type ContestDisputeRequest = Message<"mcp_payments.processor.v1.ContestDisputeRequest"> & {
+export type SubmitDisputeEvidenceRequest = Message<"mcp_payments.processor.v1.SubmitDisputeEvidenceRequest"> & {
   /**
    * @generated from field: string dispute_id = 1;
    */
@@ -1164,18 +947,18 @@ export type ContestDisputeRequest = Message<"mcp_payments.processor.v1.ContestDi
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ContestDisputeRequest.
- * Use `create(ContestDisputeRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.SubmitDisputeEvidenceRequest.
+ * Use `create(SubmitDisputeEvidenceRequestSchema)` to create a new message.
  */
-export const ContestDisputeRequestSchema: GenMessage<ContestDisputeRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 35);
+export const SubmitDisputeEvidenceRequestSchema: GenMessage<SubmitDisputeEvidenceRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 27);
 
 /**
- * @generated from message mcp_payments.processor.v1.ContestDisputeResponse
+ * @generated from message mcp_payments.processor.v1.SubmitDisputeEvidenceResponse
  */
-export type ContestDisputeResponse = Message<"mcp_payments.processor.v1.ContestDisputeResponse"> & {
+export type SubmitDisputeEvidenceResponse = Message<"mcp_payments.processor.v1.SubmitDisputeEvidenceResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.ContestDisputeResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.SubmitDisputeEvidenceResponse.outcome
    */
   outcome: {
     /**
@@ -1193,16 +976,16 @@ export type ContestDisputeResponse = Message<"mcp_payments.processor.v1.ContestD
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ContestDisputeResponse.
- * Use `create(ContestDisputeResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.SubmitDisputeEvidenceResponse.
+ * Use `create(SubmitDisputeEvidenceResponseSchema)` to create a new message.
  */
-export const ContestDisputeResponseSchema: GenMessage<ContestDisputeResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 36);
+export const SubmitDisputeEvidenceResponseSchema: GenMessage<SubmitDisputeEvidenceResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 28);
 
 /**
- * @generated from message mcp_payments.processor.v1.ConcedeDisputeRequest
+ * @generated from message mcp_payments.processor.v1.AcceptDisputeRequest
  */
-export type ConcedeDisputeRequest = Message<"mcp_payments.processor.v1.ConcedeDisputeRequest"> & {
+export type AcceptDisputeRequest = Message<"mcp_payments.processor.v1.AcceptDisputeRequest"> & {
   /**
    * @generated from field: string dispute_id = 1;
    */
@@ -1220,18 +1003,18 @@ export type ConcedeDisputeRequest = Message<"mcp_payments.processor.v1.ConcedeDi
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ConcedeDisputeRequest.
- * Use `create(ConcedeDisputeRequestSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.AcceptDisputeRequest.
+ * Use `create(AcceptDisputeRequestSchema)` to create a new message.
  */
-export const ConcedeDisputeRequestSchema: GenMessage<ConcedeDisputeRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 37);
+export const AcceptDisputeRequestSchema: GenMessage<AcceptDisputeRequest> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 29);
 
 /**
- * @generated from message mcp_payments.processor.v1.ConcedeDisputeResponse
+ * @generated from message mcp_payments.processor.v1.AcceptDisputeResponse
  */
-export type ConcedeDisputeResponse = Message<"mcp_payments.processor.v1.ConcedeDisputeResponse"> & {
+export type AcceptDisputeResponse = Message<"mcp_payments.processor.v1.AcceptDisputeResponse"> & {
   /**
-   * @generated from oneof mcp_payments.processor.v1.ConcedeDisputeResponse.outcome
+   * @generated from oneof mcp_payments.processor.v1.AcceptDisputeResponse.outcome
    */
   outcome: {
     /**
@@ -1249,113 +1032,105 @@ export type ConcedeDisputeResponse = Message<"mcp_payments.processor.v1.ConcedeD
 };
 
 /**
- * Describes the message mcp_payments.processor.v1.ConcedeDisputeResponse.
- * Use `create(ConcedeDisputeResponseSchema)` to create a new message.
+ * Describes the message mcp_payments.processor.v1.AcceptDisputeResponse.
+ * Use `create(AcceptDisputeResponseSchema)` to create a new message.
  */
-export const ConcedeDisputeResponseSchema: GenMessage<ConcedeDisputeResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_payment_processor, 38);
+export const AcceptDisputeResponseSchema: GenMessage<AcceptDisputeResponse> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_processor_v1_payment_processor, 30);
 
 /**
- * Checkout session lifecycle and mandate settlement.
+ * Checkout lifecycle and mandate settlement.
  *
- * @generated from service mcp_payments.processor.v1.ProcessorSessionService
+ * @generated from service mcp_payments.processor.v1.CheckoutService
  */
-export const ProcessorSessionService: GenService<{
+export const CheckoutService: GenService<{
   /**
-   * Open a checkout session from a merchant-signed `CartMandate` JWS.
+   * Create a checkout from a merchant-signed `CartMandate` JWS.
    *
    * Security invariants:
    * - Verify the merchant JWS signature against the merchant's JWKS.
    * - Recompute canonical `cart_hash` from the mandate claims and refuse with
-   *   `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` if it differs from `cart_hash`.
-   * - Verify `maximum_total_cents` equals the quoted sum of `line_items`.
+   *   `REFUSAL_CODE_QUOTE_CHANGED` if it differs from `cart_hash`.
+   * - Verify `maximum_total_cents` equals the expected sum of `line_items`.
    * - Enforce write-once immutability per `checkout_id`: a repeat call with
-   *   the same verified `cart_hash` returns the existing session idempotently;
-   *   a call with a different cart refuses with `REFUSAL_CODE_AP2_CART_FROZEN`.
+   *   the same verified `cart_hash` returns the existing checkout idempotently;
+   *   a call with a different quote refuses with `REFUSAL_CODE_QUOTE_FROZEN`.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.CreateSession
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.CreateCheckout
    */
-  createSession: {
+  createCheckout: {
     methodKind: "unary";
-    input: typeof CreateSessionRequestSchema;
-    output: typeof CreateSessionResponseSchema;
+    input: typeof CreateCheckoutRequestSchema;
+    output: typeof CreateCheckoutResponseSchema;
   },
   /**
    * Read the current state, signed `OpenPaymentMandate`, and signed
-   * `PaymentReceiptMandate` of a checkout session.
+   * `PaymentReceiptMandate` of a checkout.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.GetSession
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.GetCheckout
    */
-  getSession: {
+  getCheckout: {
     methodKind: "unary";
-    input: typeof GetSessionRequestSchema;
-    output: typeof GetSessionResponseSchema;
+    input: typeof GetCheckoutRequestSchema;
+    output: typeof GetCheckoutResponseSchema;
   },
   /**
-   * List saved cards available for a hosted-card checkout session.
-   *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.ListSessionPaymentMethods
-   */
-  listSessionPaymentMethods: {
-    methodKind: "unary";
-    input: typeof ListSessionPaymentMethodsRequestSchema;
-    output: typeof ListSessionPaymentMethodsResponseSchema;
-  },
-  /**
-   * Close a session with a merchant-signed `OrderConfirmationMandate` JWS and
+   * Close a checkout with a merchant-signed `OrderConfirmationMandate` JWS and
    * optional `DeliveryAttestationMandate` JWS, settling fixed lines and
    * capturing accrued charges. Both mandates must verify against the merchant's
-   * JWKS and commit to the session's `checkout_id` and `cart_hash` (refuse with
-   * `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` on mismatch).
+   * JWKS and commit to the checkout's `checkout_id` and `cart_hash` (refuse
+   * with `REFUSAL_CODE_QUOTE_CHANGED` on mismatch).
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.CloseSession
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.CloseCheckout
    */
-  closeSession: {
+  closeCheckout: {
     methodKind: "unary";
-    input: typeof CloseSessionRequestSchema;
-    output: typeof CloseSessionResponseSchema;
+    input: typeof CloseCheckoutRequestSchema;
+    output: typeof CloseCheckoutResponseSchema;
   },
   /**
-   * Cancel a session that has no order and release the hold.
+   * Cancel a checkout that has no order and release the hold.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.CancelSession
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.CancelCheckout
    */
-  cancelSession: {
+  cancelCheckout: {
     methodKind: "unary";
-    input: typeof CancelSessionRequestSchema;
-    output: typeof CancelSessionResponseSchema;
+    input: typeof CancelCheckoutRequestSchema;
+    output: typeof CancelCheckoutResponseSchema;
   },
   /**
    * Attach a later merchant-signed `DeliveryAttestationMandate` JWS to a
-   * closed session. Must match the session's `checkout_id` and `cart_hash`.
+   * closed checkout. Must match the checkout's `checkout_id` and `cart_hash`.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.UpdateSessionReceipt
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.UpdateCheckoutReceipt
    */
-  updateSessionReceipt: {
+  updateCheckoutReceipt: {
     methodKind: "unary";
-    input: typeof UpdateSessionReceiptRequestSchema;
-    output: typeof UpdateSessionReceiptResponseSchema;
+    input: typeof UpdateCheckoutReceiptRequestSchema;
+    output: typeof UpdateCheckoutReceiptResponseSchema;
   },
   /**
-   * Submit or adjust variable line item prices (or a budget-only session's
-   * predicted total or budget ceiling) without recording a billing event. The
+   * Submit or adjust variable line item prices (or a budget-only checkout's
+   * expected total or budget ceiling) without recording a billing event. The
    * processor updates its internal authorization hold silently when covered by
-   * the live payment mandate, or returns `reauthorization_required`.
+   * the live payment mandate, or returns `reauthorization_required`. A repeat of
+   * the idempotency key of a top-up that the wallet declined is refused with
+   * `REFUSAL_CODE_TOP_UP_DECLINED`.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.UpdateSessionPricing
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.UpdateCheckoutPricing
    */
-  updateSessionPricing: {
+  updateCheckoutPricing: {
     methodKind: "unary";
-    input: typeof UpdateSessionPricingRequestSchema;
-    output: typeof UpdateSessionPricingResponseSchema;
+    input: typeof UpdateCheckoutPricingRequestSchema;
+    output: typeof UpdateCheckoutPricingResponseSchema;
   },
   /**
-   * @generated from rpc mcp_payments.processor.v1.ProcessorSessionService.ReverseSession
+   * @generated from rpc mcp_payments.processor.v1.CheckoutService.ReverseCheckout
    */
-  reverseSession: {
+  reverseCheckout: {
     methodKind: "unary";
-    input: typeof ReverseSessionRequestSchema;
-    output: typeof ReverseSessionResponseSchema;
+    input: typeof ReverseCheckoutRequestSchema;
+    output: typeof ReverseCheckoutResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mcp_payments_processor_v1_payment_processor, 0);
@@ -1364,16 +1139,18 @@ export const ProcessorSessionService: GenService<{
  * Metered charge recording and recurring subscription billing against the live
  * payment mandate budget.
  *
- * @generated from service mcp_payments.processor.v1.ProcessorBillingService
+ * @generated from service mcp_payments.processor.v1.BillingService
  */
-export const ProcessorBillingService: GenService<{
+export const BillingService: GenService<{
   /**
    * Record one charge from a merchant-signed `ChargeReceipt` JWS against the
    * live payment mandate budget. Verify `line_item_id` belongs to the frozen
    * `CartMandate.line_items` and enforce fixed/variable line pricing rules
-   * (refuse with `REFUSAL_CODE_AP2_CHARGE_INVALID` otherwise).
+   * (refuse with `REFUSAL_CODE_CHARGE_INVALID` otherwise). It records a receipt
+   * that the merchant signed, so it is not the merchant `EmitCharge`, which
+   * signs the receipt.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorBillingService.RecordCharge
+   * @generated from rpc mcp_payments.processor.v1.BillingService.RecordCharge
    */
   recordCharge: {
     methodKind: "unary";
@@ -1384,95 +1161,53 @@ export const ProcessorBillingService: GenService<{
    * Start a recurring subscription on a recurring line of the signed cart and
    * bill its first period.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorBillingService.RecordSubscription
+   * @generated from rpc mcp_payments.processor.v1.BillingService.EmitSubscription
    */
-  recordSubscription: {
+  emitSubscription: {
     methodKind: "unary";
-    input: typeof RecordSubscriptionRequestSchema;
-    output: typeof RecordSubscriptionResponseSchema;
+    input: typeof EmitSubscriptionRequestSchema;
+    output: typeof EmitSubscriptionResponseSchema;
   },
   /**
-   * Cancel a recurring subscription on a checkout session.
+   * Cancel a recurring subscription on a checkout.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorBillingService.CancelSessionSubscription
+   * @generated from rpc mcp_payments.processor.v1.BillingService.CancelSubscription
    */
-  cancelSessionSubscription: {
+  cancelSubscription: {
     methodKind: "unary";
-    input: typeof CancelSessionSubscriptionRequestSchema;
-    output: typeof CancelSessionSubscriptionResponseSchema;
+    input: typeof CancelSubscriptionRequestSchema;
+    output: typeof CancelSubscriptionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_mcp_payments_processor_v1_payment_processor, 1);
 
 /**
- * Tokenized buyer card vault keyed by pairwise mandate-derived `buyer_id`.
- * Isolated as its own service so processors can run it in a dedicated vault or
- * PCI enclave. Never handles raw PAN or CVC.
- *
- * @generated from service mcp_payments.processor.v1.BuyerVaultService
- */
-export const BuyerVaultService: GenService<{
-  /**
-   * List vaulted cards keyed by the pairwise mandate-derived `buyer_id`.
-   *
-   * @generated from rpc mcp_payments.processor.v1.BuyerVaultService.ListBuyerPaymentMethods
-   */
-  listBuyerPaymentMethods: {
-    methodKind: "unary";
-    input: typeof ListBuyerPaymentMethodsRequestSchema;
-    output: typeof ListBuyerPaymentMethodsResponseSchema;
-  },
-  /**
-   * Vault a tokenized card for a pairwise `buyer_id`. Never handles raw PAN/CVC.
-   *
-   * @generated from rpc mcp_payments.processor.v1.BuyerVaultService.VaultBuyerPaymentMethod
-   */
-  vaultBuyerPaymentMethod: {
-    methodKind: "unary";
-    input: typeof VaultBuyerPaymentMethodRequestSchema;
-    output: typeof VaultBuyerPaymentMethodResponseSchema;
-  },
-  /**
-   * Remove a vaulted card permanently.
-   *
-   * @generated from rpc mcp_payments.processor.v1.BuyerVaultService.DetachBuyerPaymentMethod
-   */
-  detachBuyerPaymentMethod: {
-    methodKind: "unary";
-    input: typeof DetachBuyerPaymentMethodRequestSchema;
-    output: typeof DetachBuyerPaymentMethodResponseSchema;
-  },
-}> = /*@__PURE__*/
-  serviceDesc(file_mcp_payments_processor_v1_payment_processor, 2);
-
-/**
  * Mandate-native dispute evidence attribution and concession.
  *
- * @generated from service mcp_payments.processor.v1.ProcessorDisputeService
+ * @generated from service mcp_payments.processor.v1.DisputeService
  */
-export const ProcessorDisputeService: GenService<{
+export const DisputeService: GenService<{
   /**
-   * Contest a dispute by submitting raw evidence that the processor hashes and
-   * compares against the `proof_hash` committed by the signed close or delivery
-   * mandate.
+   * Submit raw evidence that the processor hashes and compares against the
+   * `proof_hash` committed by the signed close or delivery mandate.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorDisputeService.ContestDispute
+   * @generated from rpc mcp_payments.processor.v1.DisputeService.SubmitDisputeEvidence
    */
-  contestDispute: {
+  submitDisputeEvidence: {
     methodKind: "unary";
-    input: typeof ContestDisputeRequestSchema;
-    output: typeof ContestDisputeResponseSchema;
+    input: typeof SubmitDisputeEvidenceRequestSchema;
+    output: typeof SubmitDisputeEvidenceResponseSchema;
   },
   /**
    * Concede a dispute and return funds.
    *
-   * @generated from rpc mcp_payments.processor.v1.ProcessorDisputeService.ConcedeDispute
+   * @generated from rpc mcp_payments.processor.v1.DisputeService.AcceptDispute
    */
-  concedeDispute: {
+  acceptDispute: {
     methodKind: "unary";
-    input: typeof ConcedeDisputeRequestSchema;
-    output: typeof ConcedeDisputeResponseSchema;
+    input: typeof AcceptDisputeRequestSchema;
+    output: typeof AcceptDisputeResponseSchema;
   },
 }> = /*@__PURE__*/
-  serviceDesc(file_mcp_payments_processor_v1_payment_processor, 3);
+  serviceDesc(file_mcp_payments_processor_v1_payment_processor, 2);
 

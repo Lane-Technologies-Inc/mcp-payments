@@ -16,8 +16,8 @@ import type {
   MandateRecordSchema,
   OrderLineTotal as ProtoOrderLineTotal,
   OrderLineTotalSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {discountCentsFor} from '../line-items/cart.js';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {discountCentsFor} from '../line-items/quote.js';
 import {addDecimalQuantities, parsePositiveDecimal, type LineItem} from '../line-items/prices.js';
 import {
   ALLOWED_SIG_ALGS,
@@ -729,7 +729,8 @@ export const CHARGE_USAGE = {
  * The signed claims of a charge receipt: the merchant (`iss`), the receipt id (`jti`), the time in Unix seconds
  * (`iat`), the checkout, the payment mandate the charge attaches to, the optional line item id (omitted for
  * budget-only checkouts), the amount in integer cents, the idempotency key, optional structured `usage` and negative
- * `discount_cents`, and an optional reason and the key of the charge it `follows`.
+ * `discount_cents`, an optional reason and the key of the charge it `follows`, and the optional evidence of the charge
+ * (`proof_hash`) with the proof hashes it replaced (`prior_proof_hashes`).
  */
 export type ChargeReceiptClaims = {
   iss: string;
@@ -744,9 +745,12 @@ export type ChargeReceiptClaims = {
   follows?: string;
   usage?: ChargeUsage;
   discount_cents?: number;
+  proof_hash?: string;
+  prior_proof_hashes?: readonly string[];
 };
 
 const TEXT = ['iss', 'jti', 'checkout_id', 'payment_mandate_id', 'idempotency_key'] as const;
+const PROOF_HASH = /^sha256:[0-9a-f]{64}$/;
 
 function chargeReceiptClaims(raw: Record<string, unknown>): ChargeReceiptClaims {
   const refuse = (what: string): never => {
@@ -763,6 +767,12 @@ function chargeReceiptClaims(raw: Record<string, unknown>): ChargeReceiptClaims 
   if (raw.discount_cents !== undefined && (!Number.isSafeInteger(raw.discount_cents) || (raw.discount_cents as number) >= 0)) {
     refuse('discount_cents must be a negative integer');
   }
+  if (raw.proof_hash !== undefined && (typeof raw.proof_hash !== 'string' || !PROOF_HASH.test(raw.proof_hash))) refuse('proof_hash must be sha256:<64 lowercase hex>');
+  const prior = raw.prior_proof_hashes;
+  if (prior !== undefined && (!Array.isArray(prior) || prior.length === 0 || prior.some((h) => typeof h !== 'string' || !PROOF_HASH.test(h)))) {
+    refuse('prior_proof_hashes must be a non-empty list of sha256:<64 lowercase hex>');
+  }
+  if (prior !== undefined && raw.proof_hash === undefined) refuse('prior_proof_hashes needs a proof_hash');
   return pick({...(raw as ChargeReceiptClaims), ...(usage !== undefined ? {usage} : {})});
 }
 
@@ -780,6 +790,8 @@ function pick(c: ChargeReceiptClaims): ChargeReceiptClaims {
     ...(c.follows !== undefined ? {follows: c.follows} : {}),
     ...(c.usage !== undefined ? {usage: c.usage} : {}),
     ...(c.discount_cents !== undefined ? {discount_cents: c.discount_cents} : {}),
+    ...(c.proof_hash !== undefined ? {proof_hash: c.proof_hash} : {}),
+    ...(c.prior_proof_hashes !== undefined ? {prior_proof_hashes: [...c.prior_proof_hashes]} : {}),
   };
 }
 
@@ -810,6 +822,10 @@ export class ChargeReceipt {
   declare readonly usage?: ChargeUsage;
   /** Negative discount adjustment applied to this charge (`<= -1`), when a `DiscountProduct` reduced it. */
   declare readonly discount_cents?: number;
+  /** The evidence of the charge, `sha256:<64 lowercase hex>`, when the merchant sent one. */
+  declare readonly proof_hash?: string;
+  /** The proof hashes that `updateChargeReceipt` replaced, oldest first. */
+  declare readonly prior_proof_hashes?: readonly string[];
   /** The compact JWS, on a signed receipt. */
   readonly jws?: string;
 
@@ -827,6 +843,8 @@ export class ChargeReceipt {
     if (c.follows !== undefined) (this as {follows?: string}).follows = c.follows;
     if (c.usage !== undefined) (this as {usage?: ChargeUsage}).usage = c.usage;
     if (c.discount_cents !== undefined) (this as {discount_cents?: number}).discount_cents = c.discount_cents;
+    if (c.proof_hash !== undefined) (this as {proof_hash?: string}).proof_hash = c.proof_hash;
+    if (c.prior_proof_hashes !== undefined) (this as {prior_proof_hashes?: readonly string[]}).prior_proof_hashes = Object.freeze(c.prior_proof_hashes);
     if (jws !== undefined) this.jws = jws;
   }
 
@@ -859,6 +877,8 @@ export class ChargeReceipt {
       jws: this.jws ?? '',
       ...(this.usage !== undefined ? {usage: CHARGE_USAGE.toProto(this.usage)} : {}),
       ...(this.discount_cents !== undefined ? {discountCents: BigInt(this.discount_cents)} : {}),
+      ...(this.proof_hash !== undefined ? {proofHash: this.proof_hash} : {}),
+      ...(this.prior_proof_hashes !== undefined ? {priorProofHashes: [...this.prior_proof_hashes]} : {}),
     };
   }
 

@@ -6,6 +6,7 @@
 
 import {createHash} from 'node:crypto';
 import type {MessageInitShape} from '@bufbuild/protobuf';
+import type {SubmitDisputeEvidenceRequestSchema} from '@getonlane/mcp-payments-proto/merchant/v1';
 import type {
   DisputeEvidenceReceipt as ProtoDisputeEvidenceReceipt,
   DisputeEvidenceReceiptSchema,
@@ -13,7 +14,6 @@ import type {
   DisputeFileSchema,
   ProofEvidence as ProtoProofEvidence,
   ProofEvidenceSchema,
-  SubmitDisputeEvidenceRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import type {Instant} from '../lib/instant.js';
 import {canonicalJson, type JsonValue} from '../lib/json.js';
@@ -58,6 +58,18 @@ export function computeProofHash(evidence: ProofEvidence): string {
   if (evidence instanceof Uint8Array) hash.update(evidence);
   else hash.update(proofEvidenceText(evidence), 'utf8');
   return `sha256:${hash.digest('hex')}`;
+}
+
+/** One entry of the charge proof list of a checkout: a charge receipt id and the proof hash that the receipt carries. */
+export type ChargeProof = {readonly charge_receipt_id: string; readonly proof_hash: string};
+
+/**
+ * Answers the charge proof list of `receipts`, in their order: one entry per receipt that carries a `proof_hash`. A
+ * close without a proof hash on a checkout whose list is not empty delivers with `computeProofHash(list)`, and the
+ * list is the evidence of that close in a dispute.
+ */
+export function chargeProofList(receipts: readonly {readonly id: string; readonly proof_hash?: string}[]): ChargeProof[] {
+  return receipts.flatMap((r) => (r.proof_hash === undefined ? [] : [{charge_receipt_id: r.id, proof_hash: r.proof_hash}]));
 }
 
 /**

@@ -2,10 +2,10 @@ import {Code, ConnectError} from '@connectrpc/connect';
 import {AuthScheme} from '@getonlane/mcp-payments-proto/registry/v1';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {API_VERSION, API_VERSION_HEADER, LANE_USER_AGENT} from '../definitions.js';
-import {CartService, CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {QuoteService, CheckoutService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {PAYMENT_PROCESSOR_SERVICES} from './services.js';
 import {BACKOFF, RPC_ATTEMPT_TIMEOUT_MS} from '../lib/common.js';
-import {channelFor, LaneManagedApiError, processorClients} from './connect.js';
+import {channelFor, LanePaymentsError, processorClients} from './connect.js';
 import {LANE_PROCESSOR, LANE_WALLET, type Provider} from './providers.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
@@ -20,8 +20,8 @@ const served = () =>
       .service(CheckoutService, {
         getCheckout: async () => ({outcome: {case: 'read', value: {}}}),
       })
-      .service(CartService, {
-        addCartLine: async (req) => ({outcome: {case: 'cart', value: {cartId: req.cartId}}}),
+      .service(QuoteService, {
+        addQuoteLine: async (req) => ({outcome: {case: 'quote', value: {quoteId: req.quoteId}}}),
       });
   });
 
@@ -57,7 +57,7 @@ describe('the HTTP transport', () => {
     const res = await rpcOver(fetch).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
     expect(res.outcome.case).toBe('read');
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.url).toBe('https://pay.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout');
+    expect(sent[0]!.url).toBe('https://pay.getonlane.com/mcp_payments.merchant.v1.CheckoutService/GetCheckout');
     expect(sent[0]!.method).toBe('POST');
     expect(sent[0]!.headers.get('content-type')).toBe('application/proto');
     expect(sent[0]!.headers.get('authorization')).toBe(EXPECTED_BASIC);
@@ -71,7 +71,7 @@ describe('the HTTP transport', () => {
       channelFor(LANE_PROCESSOR, {clientId: `  ${CLIENT_ID} `, clientSecret: ` ${CLIENT_SECRET}  `, fetchImpl: fetch}),
     );
     await rpc.checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
-    await rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}});
+    await rpc.quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}});
     expect(sent.map((s) => [s.headers.get('authorization'), s.headers.get(API_VERSION_HEADER)])).toEqual([
       [EXPECTED_BASIC, API_VERSION],
       [EXPECTED_BASIC, API_VERSION],
@@ -95,7 +95,7 @@ describe('the HTTP transport', () => {
     await processorClients(channelFor(other, {fetchImpl}))
       .lineItem.getLineItem({lineItemId: 'p'})
       .catch(() => null);
-    expect(urls).toEqual(['https://pay.acme.example/mcp_payments.processor.v1.LineItemService/GetLineItem']);
+    expect(urls).toEqual(['https://pay.acme.example/mcp_payments.merchant.v1.LineItemService/GetLineItem']);
     expect([headers[0]!.get('authorization'), headers[0]!.get('acme-version')]).toEqual([null, API_VERSION]);
   });
 
@@ -127,7 +127,7 @@ describe('the retry rule', () => {
   it('retries a read on Unavailable, at most BACKOFF.maxRetries times, then throws', async () => {
     const {fetch, urls} = failing(503, unavailable);
     const err = await settle(rpcOver(fetch).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR})).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(LaneManagedApiError);
+    expect(err).toBeInstanceOf(LanePaymentsError);
     expect(err).toMatchObject({code: 'unavailable', status: 503});
     expect(urls).toHaveLength(BACKOFF.maxRetries + 1);
   });
@@ -153,17 +153,17 @@ describe('the retry rule', () => {
 
   it('never retries a write without an idempotency key', async () => {
     const {fetch, urls} = failing(503, unavailable);
-    const err = await settle(rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch((e: unknown) => e);
+    const err = await settle(rpcOver(fetch).quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch((e: unknown) => e);
     expect(err).toMatchObject({code: 'unavailable'});
     expect(urls).toHaveLength(1);
   });
 
   it('retries a write that carries an idempotency key, and an IDEMPOTENT rpc', async () => {
     const keyed = failing(503, unavailable);
-    await settle(rpcOver(keyed.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: 'k1', caller: {sub: 's'}})).catch(() => null);
+    await settle(rpcOver(keyed.fetch).quote.addQuoteLine({quoteId: 'c', idempotencyKey: 'k1', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch(() => null);
     expect(keyed.urls).toHaveLength(BACKOFF.maxRetries + 1);
     const blank = failing(503, unavailable);
-    await settle(rpcOver(blank.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: ' ', caller: {sub: 's'}})).catch(() => null);
+    await settle(rpcOver(blank.fetch).quote.addQuoteLine({quoteId: 'c', idempotencyKey: ' ', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch(() => null);
     expect(blank.urls).toHaveLength(1);
     const batch = failing(503, unavailable);
     await settle(
@@ -184,7 +184,7 @@ describe('the retry rule', () => {
       return new Response('{}', {status: 200, headers: {'content-type': 'application/json'}});
     }) as typeof fetch;
     const err = await settle(rpcOver(fetchImpl).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR})).catch((e: unknown) => e);
-    expect(err).toMatchObject({name: 'LaneManagedApiError', code: 'internal'});
+    expect(err).toMatchObject({name: 'LanePaymentsError', code: 'internal'});
     expect(attempts).toBe(1);
   });
 
@@ -192,7 +192,7 @@ describe('the retry rule', () => {
     const {fetch, urls} = failing(401, {code: 'unauthenticated', message: 'unknown API key'});
     const err = await settle(rpcOver(fetch).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR})).catch((e: unknown) => e);
     expect(urls).toHaveLength(1);
-    expect(err).toBeInstanceOf(LaneManagedApiError);
+    expect(err).toBeInstanceOf(LanePaymentsError);
     expect(err).not.toBeInstanceOf(ConnectError);
     expect(err).toMatchObject({code: 'unauthorized', status: 401, message: 'unauthorized: unknown API key'});
   });
@@ -207,7 +207,7 @@ describe('the retry rule', () => {
     expect(err).toMatchObject({code: 'deadline_exceeded'});
     expect(attempts).toBe(BACKOFF.maxRetries + 1);
     attempts = 0;
-    const once = await settle(rpcOver(hanging).cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch((e: unknown) => e);
+    const once = await settle(rpcOver(hanging).quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch((e: unknown) => e);
     expect(once).toMatchObject({code: 'deadline_exceeded'});
     expect(attempts).toBe(1);
   });
@@ -225,7 +225,7 @@ describe('the retry rule', () => {
     const rpc = processorClients(
       channelFor(LANE_PROCESSOR, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl: hanging, attemptTimeoutMs: 1000}),
     );
-    await settle(rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch(() => null);
+    await settle(rpc.quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch(() => null);
     expect(at).toBe(1000);
   });
 });
@@ -235,10 +235,10 @@ describe('the error of a service client', () => {
     [500, {code: 'internal', message: 'boom'}, 'internal', 500],
     [404, 'no route', 'unimplemented', 501],
     [403, {code: 'permission_denied', message: 'no'}, 'permission_denied', 403],
-  ])('maps HTTP %s to one LaneManagedApiError with a stable code', async (status, body, code, httpStatus) => {
+  ])('maps HTTP %s to one LanePaymentsError with a stable code', async (status, body, code, httpStatus) => {
     const {fetch} = failing(status, body);
-    const err = await rpcOver(fetch).cart.addCartLine({cartId: 'c', caller: {sub: 's'}}).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(LaneManagedApiError);
+    const err = await rpcOver(fetch).quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LanePaymentsError);
     expect(err).not.toBeInstanceOf(ConnectError);
     expect(err).toMatchObject({code, status: httpStatus});
     expect((err as Error).message.startsWith(`${code}: `)).toBe(true);
@@ -249,7 +249,7 @@ describe('the error of a service client', () => {
     const fetchImpl = (async () => {
       throw down;
     }) as typeof fetch;
-    const err = await rpcOver(fetchImpl).cart.addCartLine({cartId: 'c', caller: {sub: 's'}}).catch((e: unknown) => e);
+    const err = await rpcOver(fetchImpl).quote.addQuoteLine({quoteId: 'c', actor: {type: {case: 'caller', value: {sub: 's'}}}}).catch((e: unknown) => e);
     expect(err).toMatchObject({code: 'unavailable', cause: down});
   });
 
@@ -258,25 +258,22 @@ describe('the error of a service client', () => {
       unary: () => Promise.reject(new ConnectError('slow', Code.DeadlineExceeded)),
       stream: () => Promise.reject(new Error('no stream')),
     });
-    for (const call of [() => rpc.billing.emitCharge({checkoutId: 'chk', lineItemId: 'p'}), () => rpc.processorSession.getSession({checkoutId: 'chk'})]) {
-      await expect(call()).rejects.toMatchObject({name: 'LaneManagedApiError', code: 'deadline_exceeded', status: 504});
+    for (const call of [() => rpc.billing.emitCharge({checkoutId: 'chk', lineItemId: 'p'}), () => rpc.processorCheckout.getCheckout({checkoutId: 'chk'})]) {
+      await expect(call()).rejects.toMatchObject({name: 'LanePaymentsError', code: 'deadline_exceeded', status: 504});
     }
     expect(Object.keys(rpc).sort()).toEqual([
       'billing',
-      'buyerVault',
-      'cart',
       'checkout',
       'dispute',
       'identity',
       'lineItem',
       'mandateSigning',
-      'paymentMethod',
       'processorBilling',
+      'processorCheckout',
       'processorDispute',
-      'processorSession',
-      'wallet',
+      'quote',
     ]);
     expect(CheckoutService.methods.map((m) => m.localName).every((n) => typeof (rpc.checkout as Record<string, unknown>)[n] === 'function')).toBe(true);
-    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(16);
+    expect(Object.values(PAYMENT_PROCESSOR_SERVICES).flatMap((s) => s.methods)).toHaveLength(12);
   });
 });

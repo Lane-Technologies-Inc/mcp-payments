@@ -2,24 +2,24 @@ import {create, fromBinary, fromJson, toBinary, toJson} from '@bufbuild/protobuf
 import {StructSchema, TimestampSchema, timestampFromMs} from '@bufbuild/protobuf/wkt';
 import {BuyerField, MandateKind, RecurrenceFrequency, RefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
 import {
-  AttributionStatus as ProtoAttributionStatus,
   BuyerCheckoutStatus as ProtoBuyerCheckoutStatus,
   BuyerIdentitiesSort as ProtoBuyerIdentitiesSort,
-  CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   CheckoutState as ProtoCheckoutState,
   CloseStatus as ProtoCloseStatus,
+  LineItemSyncMode as ProtoLineItemSyncMode,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {
+  AttributionStatus as ProtoAttributionStatus,
+  CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
-  LineItemSyncMode as ProtoLineItemSyncMode,
   PaymentMethodRail as ProtoPaymentMethodRail,
-  SavePaymentMethodMode as ProtoSavePaymentMethodMode,
   SubscriptionStatus as ProtoSubscriptionStatus,
-  VaultedCardChargeMode as ProtoVaultedCardChargeMode,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {CancellationSource, DisputeSource} from '@getonlane/mcp-payments-proto/webhook/v1';
 import {describe, expect, it} from 'vitest';
 import {
-  AP2_ERROR_CODES,
+  REFUSAL_CODES,
   WireError,
   attributionStatusCodec,
   buyerCheckoutStatusCodec,
@@ -43,9 +43,7 @@ import {
   present,
   recurrenceFrequencyCodec,
   refusalCodeCodec,
-  savePaymentMethodCodec,
   subscriptionStatusCodec,
-  vaultedCardChargeModeCodec,
 } from './proto.js';
 
 describe('cents on the wire', () => {
@@ -66,13 +64,13 @@ describe('cents on the wire', () => {
   it('answers a WireError as the invalid_request code', () => {
     const err = (() => {
       try {
-        centsToProto(0.5, 'quote_cents');
+        centsToProto(0.5, 'expected_cents');
       } catch (e) {
         return e as WireError;
       }
       return null;
     })();
-    expect([err instanceof RangeError, err?.code, err?.message]).toEqual([true, 'invalid_request', expect.stringContaining('quote_cents')]);
+    expect([err instanceof RangeError, err?.code, err?.message]).toEqual([true, 'invalid_request', expect.stringContaining('expected_cents')]);
   });
 });
 
@@ -134,8 +132,6 @@ describe('proto enum codecs', () => {
     ['CheckoutSessionStatus', ProtoCheckoutSessionStatus, checkoutSessionStatusCodec],
     ['SubscriptionStatus', ProtoSubscriptionStatus, subscriptionStatusCodec],
     ['PaymentMethodRail', ProtoPaymentMethodRail, paymentMethodRailCodec],
-    ['SavePaymentMethodMode', ProtoSavePaymentMethodMode, savePaymentMethodCodec],
-    ['VaultedCardChargeMode', ProtoVaultedCardChargeMode, vaultedCardChargeModeCodec],
     ['CloseStatus', ProtoCloseStatus, closeStatusCodec],
     ['BuyerIdentitiesSort', ProtoBuyerIdentitiesSort, buyerIdentitiesSortCodec],
     ['BuyerCheckoutStatus', ProtoBuyerCheckoutStatus, buyerCheckoutStatusCodec],
@@ -158,9 +154,10 @@ describe('proto enum codecs', () => {
     expect(() => (codec.toProto as (value: string, field?: string) => number)('not_a_value', 'field')).toThrow(WireError);
   });
 
-  it('derives AP2_ERROR_CODES by excluding request error codes from RefusalCode', () => {
-    expect(AP2_ERROR_CODES).not.toContain('invalid_request');
-    expect(AP2_ERROR_CODES).not.toContain('not_found');
-    expect(AP2_ERROR_CODES).toContain('ap2_cart_frozen');
+  it('derives REFUSAL_CODES by excluding request error codes from RefusalCode', () => {
+    expect(REFUSAL_CODES).not.toContain('invalid_request');
+    expect(REFUSAL_CODES).not.toContain('not_found');
+    expect(REFUSAL_CODES).toContain('quote_frozen');
+    expect(refusalCodeCodec.fromProto(3, 'code')).toBe('checkout_not_approved');
   });
 });

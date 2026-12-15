@@ -105,6 +105,7 @@ export const WEBHOOK_EVENT_TYPES = [
   'mandate.expired',
   'mandate.cancelled',
   'mandate.reauthorized',
+  'mandate.revoked',
   'subscription.paused',
   'subscription.resumed',
   'subscription.cancelled',

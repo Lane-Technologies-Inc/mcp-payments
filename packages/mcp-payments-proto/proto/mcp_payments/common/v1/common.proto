@@ -6,36 +6,52 @@ import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 // Why the processor refused the request. An authentication failure (a missing or
-// unknown API key) is the RPC error UNAUTHENTICATED, so this enum has no
-// value for it.
+// unknown API key) is the RPC error UNAUTHENTICATED, and a processor that does
+// not answer is the RPC error UNAVAILABLE, so this enum has no value for them.
 enum RefusalCode {
-  reserved 12;
-  reserved "REFUSAL_CODE_AP2_EVENT_ADMISSION_TIMEOUT";
+  reserved 11, 12;
+  reserved "REFUSAL_CODE_AP2_EVENT_ADMISSION_TIMEOUT", "REFUSAL_CODE_PROCESSOR_UNAVAILABLE";
   REFUSAL_CODE_UNSPECIFIED = 0;
-  REFUSAL_CODE_AP2_CALLER_UNAUTHENTICATED = 1;
-  REFUSAL_CODE_AP2_OWNER_MISMATCH = 2;
-  REFUSAL_CODE_AP2_MANDATE_MISSING = 3;
-  REFUSAL_CODE_AP2_PAYMENT_RECEIPT_MISSING = 4;
-  REFUSAL_CODE_AP2_PAYMENT_RECEIPT_INVALID = 5;
-  REFUSAL_CODE_AP2_PROCESSOR_NOT_ACCEPTED = 6;
-  REFUSAL_CODE_AP2_LINE_ITEM_UNAVAILABLE = 7;
-  REFUSAL_CODE_AP2_CART_EMPTY = 8;
-  REFUSAL_CODE_AP2_CART_FROZEN = 9;
-  REFUSAL_CODE_AP2_CART_LINES_CONFLICT = 10;
-  REFUSAL_CODE_AP2_EVENT_ADMISSION_FAILED = 11;
-  REFUSAL_CODE_AP2_CART_HASH_MISMATCH = 13;
-  REFUSAL_CODE_AP2_TOOL_REVISION_CHANGED = 14;
-  REFUSAL_CODE_AP2_ARGS_HASH_MISMATCH = 15;
-  REFUSAL_CODE_AP2_MANDATE_REPLAYED = 16;
-  REFUSAL_CODE_AP2_MANDATE_EXPIRED = 17;
-  REFUSAL_CODE_AP2_ENVIRONMENT_MISMATCH = 18;
-  REFUSAL_CODE_AP2_BUYER_FIELDS_MISSING = 19;
-  REFUSAL_CODE_AP2_BUYER_IDENTITY_MISMATCH = 20;
-  REFUSAL_CODE_AP2_CHECKOUT_CLOSED = 21;
-  REFUSAL_CODE_AP2_CHARGE_INVALID = 22;
+  REFUSAL_CODE_CALLER_UNAUTHENTICATED = 1;
+  REFUSAL_CODE_OWNER_MISMATCH = 2;
+  REFUSAL_CODE_CHECKOUT_NOT_APPROVED = 3;
+  REFUSAL_CODE_PAYMENT_RECEIPT_MISSING = 4;
+  REFUSAL_CODE_PAYMENT_RECEIPT_INVALID = 5;
+  REFUSAL_CODE_PROCESSOR_NOT_ACCEPTED = 6;
+  REFUSAL_CODE_LINE_ITEM_UNAVAILABLE = 7;
+  REFUSAL_CODE_QUOTE_EMPTY = 8;
+  REFUSAL_CODE_QUOTE_FROZEN = 9;
+  REFUSAL_CODE_QUOTE_LINE_ITEMS_CONFLICT = 10;
+  REFUSAL_CODE_QUOTE_CHANGED = 13;
+  REFUSAL_CODE_TOOL_CONTRACT_CHANGED = 14;
+  REFUSAL_CODE_TOOL_ARGUMENTS_CHANGED = 15;
+  REFUSAL_CODE_APPROVAL_REPLAYED = 16;
+  REFUSAL_CODE_APPROVAL_EXPIRED = 17;
+  REFUSAL_CODE_ENVIRONMENT_MISMATCH = 18;
+  REFUSAL_CODE_BUYER_FIELDS_MISSING = 19;
+  REFUSAL_CODE_BUYER_IDENTITY_MISMATCH = 20;
+  REFUSAL_CODE_CHECKOUT_CLOSED = 21;
+  REFUSAL_CODE_CHARGE_INVALID = 22;
   REFUSAL_CODE_STORE_CONFLICT = 23;
   REFUSAL_CODE_INVALID_REQUEST = 24;
   REFUSAL_CODE_NOT_FOUND = 25;
+  // The quote has no frozen checkout: freeze it before the checkout.
+  REFUSAL_CODE_QUOTE_NOT_FROZEN = 26;
+  // The cart does not accept the wallet that signed the payment mandate, or
+  // the processor has no key for its issuer.
+  REFUSAL_CODE_WALLET_NOT_ACCEPTED = 27;
+  // The card rail declined the payment instrument of the approval.
+  REFUSAL_CODE_INSTRUMENT_DECLINED = 28;
+  // The processor reports a declined checkout without the rejection receipt
+  // that it signed.
+  REFUSAL_CODE_REJECTION_RECEIPT_MISSING = 29;
+  // A dispute on the checkout is open, so its evidence cannot change.
+  REFUSAL_CODE_DISPUTE_OPEN = 30;
+  // The wallet declined the top-up that this idempotency key asked for. The
+  // checkout stays authorized under its live payment mandate, and a repeat of
+  // the key on a charge, a subscription or a pricing update opens no new
+  // top-up.
+  REFUSAL_CODE_TOP_UP_DECLINED = 31;
 }
 
 // The refusal of a request. A business refusal is an answer, not an error:
@@ -51,14 +67,14 @@ message Refusal {
 
 // The end user and optional calling AI agent that the merchant authenticated in
 // its own middleware. The processor trusts the merchant for it and scopes the
-// cart and the checkout to `sub`.
+// quote and the checkout to `sub`.
 message Caller {
+  reserved 2;
+  reserved "client_id";
   // The subject of the end user, as the merchant authenticated it
-  // (`token.sub`).
+  // (`token.sub`). It is the `sub` of the CartMandate that a frozen quote of
+  // this caller signs.
   string sub = 1;
-  // Deprecated: opaque per-merchant OAuth `client_id` / `azp` is no longer
-  // required. Use `client_resource` to identify the calling agent.
-  string client_id = 2 [deprecated = true];
   // Optional canonical HTTPS resource URL (or CIMD URL) of the calling AI agent
   // or MCP client, used to attribute calls and checkouts to a specific agent.
   optional string client_resource = 3;
@@ -79,7 +95,7 @@ message Actor {
   }
 }
 
-// A buyer field that a cart may request and a wallet may disclose.
+// A buyer field that a quote may request and a wallet may disclose.
 enum BuyerField {
   BUYER_FIELD_UNSPECIFIED = 0;
   BUYER_FIELD_EMAIL = 1;
@@ -88,22 +104,6 @@ enum BuyerField {
   BUYER_FIELD_SHIPPING_ADDRESS = 4;
   BUYER_FIELD_BILLING_ADDRESS = 5;
   BUYER_FIELD_DATE_OF_BIRTH = 6;
-}
-
-// A card on file for one merchant and one customer. It never carries a card
-// number or a security code.
-message SavedCard {
-  // The merchant-scoped id of the vaulted card.
-  string card_id = 1;
-  string brand = 2;
-  string last4 = 3;
-  int32 exp_month = 4;
-  int32 exp_year = 5;
-  optional string label = 6;
-  optional bool is_default = 7;
-  // True when the buyer let the merchant charge this card without a new
-  // approval.
-  optional bool auto_charge_allowed = 8;
 }
 
 // The kind of merchant-signed JWS that the processor prepares for client-side signing.
@@ -158,10 +158,14 @@ message FixedPrice {
   int64 amount_cents = 1;
 }
 
-// Structured unit rate for a linearly metered variable line (for example, 20
-// cents per 1 "gpu_minute", or 2 cents per 1000 "token" for sub-cent rates).
+// The signed rate of a metered line: `unit_price_cents` for every `per_units`
+// units of `unit`, for example 20 cents per 1 "gpu_minute", 2 cents per 1000
+// "token", or 5 cents per 1 "call" for a fee per call. A charge on a metered
+// line reports only `ChargeUsage`, and the processor computes its amount as
+// `round_half_up(quantity * unit_price_cents / per_units)`, at least 1 cent,
+// less any remaining discount on the line.
 message UnitRate {
-  // Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
+  // Machine-readable billing unit (e.g. "gpu_minute", "token", "call"), 1
   // to 64 non-blank characters.
   string unit = 1;
   // Price in integer cents per `per_units` units (positive integer >= 1).
@@ -169,17 +173,30 @@ message UnitRate {
   // Number of units that `unit_price_cents` buys; defaults to 1 when absent
   // (positive integer >= 1, e.g. 1000 for "$0.02 per 1,000 tokens").
   optional int64 per_units = 3;
+  // The estimate of the merchant of the units the line will bill (positive
+  // decimal string, e.g. "10" or "2.5"). When `VariablePrice.expected_cents`
+  // is absent, the line counts `round(estimated_units * unit_price_cents /
+  // per_units)` toward `expected_total_cents`.
+  optional string estimated_units = 4;
 }
 
-// Structured billed usage for a charge on a variable (or metered) cart line.
+// The cap of a variable line: the merchant bills an open amount on each
+// charge, up to `max_cents_per_charge`.
+message OpenAmount {
+  // The most one charge on the line bills before discounts, in integer cents
+  // (positive integer >= 1).
+  int64 max_cents_per_charge = 1;
+}
+
+// The billed usage of a charge on a metered line.
 message ChargeUsage {
   // Exact positive decimal quantity string (e.g. "42", "1.5", "2500"), up to 9
   // fractional digits. Represented as a decimal string to avoid binary
   // floating-point rounding drift across JSON and protobuf boundaries.
   string quantity = 1;
   // Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
-  // to 64 non-blank characters. Must match `VariablePrice.rate.unit` when the
-  // cart line declares a structured rate.
+  // to 64 non-blank characters. Must equal `VariablePrice.rate.unit` of the
+  // metered line it bills.
   string unit = 2;
   // Optional inclusive start of the metered usage window (UTC Instant).
   google.protobuf.Timestamp period_start = 3;
@@ -187,26 +204,29 @@ message ChargeUsage {
   google.protobuf.Timestamp period_end = 4;
 }
 
-// A line item whose amount the merchant learns only when it bills, for example
-// usage or a dynamic bid/fee.
+// A line item whose amount the merchant learns only when it bills. A metered
+// line (`rate`) bills a signed rate times the units of each charge; a variable
+// line (`open`) bills an open amount up to a cap per charge.
 message VariablePrice {
+  reserved 4;
+  reserved "estimated_units";
   // Plain text that the wallet shows the buyer, for example "$0.20 per GPU
-  // minute, billed as used"; 1 to 280 characters.
+  // minute, billed as used"; 1 to 280 characters. Required for both kinds.
   string billing_terms = 1;
   // The estimate of the merchant of what the line item will bill, in integer
-  // cents. It counts toward the predicted budget; absent derives from
-  // `rate * estimated_units` when both are set, else 0. It caps no charge.
-  optional int64 quote_cents = 2;
-  // Optional machine-checkable unit rate. When set, every charge on this line
-  // item must declare matching `ChargeUsage.unit`, and both engine and
-  // processor verify billed cents against `quantity * unit_price_cents / per_units`
-  // (after any remaining cart discount targeting this line item).
-  UnitRate rate = 3;
-  // Optional estimated unit quantity (positive decimal string, e.g. "10" or
-  // "2.5") paired with `rate`. When `quote_cents` is absent, contributes
-  // `round(estimated_units * unit_price_cents / per_units)` to
-  // `predicted_budget_cents`.
-  optional string estimated_units = 4;
+  // cents. It counts toward the expected total; absent derives from
+  // `rate.unit_price_cents * rate.estimated_units` on a metered line, else 0.
+  // It caps no charge.
+  optional int64 expected_cents = 2;
+  // Exactly one kind.
+  oneof kind {
+    // Metered: a charge reports `ChargeUsage` in `rate.unit`, and its amount
+    // is the rate times the units.
+    UnitRate rate = 3;
+    // Variable: a charge reports `amount_cents` of at most
+    // `open.max_cents_per_charge`.
+    OpenAmount open = 5;
+  }
 }
 
 // A line item that the processor bills each period through a subscription.
@@ -216,9 +236,9 @@ message RecurringPrice {
   int64 amount_cents = 1;
   RecurrenceFrequency frequency = 2;
   // The estimate of the merchant of what the line item will bill over its
-  // expected term, in integer cents. It counts toward the predicted budget;
+  // expected term, in integer cents. It counts toward the expected total;
   // absent counts as one period, `amount_cents`. It limits no period.
-  optional int64 quote_cents = 3;
+  optional int64 expected_cents = 3;
 }
 
 // A negative price adjustment for a discount or promotion. May only be
@@ -257,7 +277,7 @@ message LineItem {
   int32 quantity = 7;
   LineItemPrice price = 8;
   // Set exclusively on discount line items (`DiscountLineItem` +
-  // `DiscountPrice`): the `id` of the target line item in the cart that this
+  // `DiscountPrice`): the `id` of the target line item in the quote that this
   // discount applies to.
   optional string applies_to_id = 9;
 }

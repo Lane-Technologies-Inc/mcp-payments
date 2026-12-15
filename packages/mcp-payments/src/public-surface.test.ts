@@ -3,25 +3,11 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import ts from 'typescript';
 import {describe, expect, expectTypeOf, it} from 'vitest';
-import {
-  AP2Mandate,
-  createLanePayments,
-  defineMandateExtension,
-  DiscountLineItem,
-  DiscountPrice,
-  LANE_PROCESSOR,
-  LANE_WALLET,
-  FixedPrice,
-  generateLaneKeyPair,
-  price,
-  RecurringPrice,
-  VariablePrice,
-  type BillingSession,
-  type BillingSessionSnapshot,
-  type LaneIdentities,
-  type LaneLineItems,
-  type LanePayments,
-} from './index.js';
+import {AP2Mandate, defineMandateExtension} from './ap2.js';
+import {LANE_PROCESSOR, LANE_WALLET} from './providers.js';
+import {generateLaneKeyPair} from './signing.js';
+import {createLanePayments, DiscountLineItem, price, type Quote, type QuoteSnapshot, type LaneIdentities, type LaneLineItems, type LanePayments} from './index.js';
+import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice} from './line-items/prices.js';
 
 const root = join(__dirname, '..');
 
@@ -131,68 +117,83 @@ const FORBIDDEN_FIELDS: readonly string[] = [
 const SURFACE: Record<string, {values: readonly string[]; types: readonly string[]}> = {
   '.': {
     values: [
-      'AP2Mandate', 'Ap2CryptoError', 'DiscountLineItem', 'DiscountPrice', 'FixedPrice', 'LANE_PROCESSOR', 'LANE_WALLET',
-      'LaneManagedApiError', 'PaymentNotAdmitted', 'RecurringPrice', 'ReversalStatus', 'VariablePrice',
-      'WEBHOOK_EVENT_TYPES', 'computeProofHash', 'createLanePayments', 'createWebhookHandler',
-      'defineLineItem', 'defineMandateExtension', 'defineProvider', 'exportPublicJwks', 'extractBuyerId',
-      'generateLaneKeyPair', 'price', 'verifyChargeReceiptJws', 'verifyWebhook',
+      'DiscountLineItem', 'LanePaymentsError', 'PaymentNotAdmitted', 'WEBHOOK_EVENT_TYPES', 'computeProofHash', 'createLanePayments', 'createWebhookHandler',
+      'defineLineItem', 'extractBuyerId', 'price', 'verifyWebhook',
     ],
     types: [
-      'AP2MandateBaseInit', 'Ap2Capability', 'AuthorizationSummary', 'BillingRecordedResult', 'BillingSession',
-      'BillingSessionRef', 'BillingSessionSelector', 'BillingSessionSnapshot', 'BillingSessionStatus',
-      'BillingSessionStatusState', 'BillingSessionTarget', 'BuyerHistoryResult', 'BuyerIdentity', 'BuyerInfo',
-      'CallerClient', 'CallerIdentity', 'CancelCheckoutOptions', 'CancelCheckoutResult', 'CancelSubscriptionOptions',
-      'CancelSubscriptionResult', 'CartMandate', 'ChargeReceipt', 'ChargeRecordedResult', 'ChargeStepOptions',
-      'ChargeStepResult', 'ChargeStepSpec', 'ChargeUsage', 'ChargeUsageInput', 'Checkout', 'CloseCheckoutOptions',
-      'CloseCheckoutResult', 'DeliveryAttestationMandate', 'DiscountLineItemInput', 'DisputeEvidenceRequestedEvent',
-      'DisputeWebhookAnswer', 'EmitChargeOptions', 'EmitChargeResult', 'HoldReauthorizationRequestedEvent', 'Instant',
-      'JsonExtensions', 'JsonValue', 'LaneCryptoKey', 'LaneIdentities', 'LaneKeyPair', 'LaneLineItems', 'LanePayments',
-      'LanePaymentsConfig', 'LaneWebhooks', 'LineItem', 'LineItemDefinition', 'LineItemDefinitionInput',
-      'LineItemInput', 'LineItemPrice', 'LineItemSyncResult', 'MandateApprovedEvent', 'MandateCancelledEvent',
-      'MandateDeclinedEvent', 'MandateExpiredEvent', 'MandateExtensionDefinition', 'MandateGraph',
-      'MandateReauthorizedEvent', 'McpToolResult', 'MerchantClient', 'MerchantConfig', 'OpenPaymentMandate',
-      'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout',
-      'PaidToolCall', 'PaidToolDefinition', 'PaidToolHandler', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
-      'PersistedMandateRecord', 'PricingUpdatedResult', 'ProofEvidence', 'Provider', 'ReauthorizationRequiredResult',
-      'RecurringPriceOptions', 'RequestHeaderContext', 'RequestHeaders', 'ResolveBillingSession', 'ResolveCaller',
-      'ReverseCheckoutOptions', 'ReverseCheckoutResult', 'SavedCard', 'SettlementFailedEvent',
-      'SettlementSucceededEvent', 'SettlementWebhookAnswer', 'SignerConfig', 'StartBillingSessionOptions',
-      'StartBillingSessionResult', 'SubmitDisputeEvidenceResult', 'SubscriptionCancelledEvent',
-      'SubscriptionPausedEvent', 'SubscriptionRecordedResult', 'SubscriptionResumedEvent', 'ToolCall', 'ToolCancelOptions',
+      'Ap2Capability', 'AuthorizationSummary', 'BillingRecordedResult', 'BuyerHistoryResult',
+      'BuyerIdentity', 'BuyerInfo', 'CallerClient', 'CallerIdentity', 'CancelCheckoutOptions', 'CancelCheckoutResult',
+      'CancelSubscriptionOptions', 'CancelSubscriptionResult', 'ChargeRecordedResult',
+      'BudgetOnly', 'ChargeStepOptions', 'ChargeStepResult', 'ChargeStepSpec', 'ChargeUsage', 'ChargeUsageInput', 'Checkout', 'CheckoutOptions',
+      'CloseCheckoutOptions', 'CloseCheckoutResult', 'DiscountLineItemInput', 'DiscountPrice', 'FixedPrice',
+      'DisputeEvidenceRequestedEvent', 'DisputeWebhookAnswer', 'EmitChargeOptions', 'EmitChargeResult', 'FreezeOptions', 'FrozenQuote',
+      'HoldReauthorizationRequestedEvent', 'Instant', 'JsonExtensions', 'JsonValue', 'LaneIdentities',
+      'LaneLineItems', 'LanePayments', 'LanePaymentsConfig', 'LanePaymentsErrorCode', 'LaneWebhooks', 'LineItem',
+      'LineItemDefinition', 'LineItemDefinitionInput', 'LineItemInput', 'LineItemPrice', 'LineItemSyncResult',
+      'MandateApprovedEvent', 'MandateCancelledEvent', 'MandateDeclinedEvent', 'MandateExpiredEvent',
+      'MandateReauthorizedEvent', 'MandateRevokedEvent', 'McpToolResult', 'MerchantClient', 'MeteredPrice',
+      'MeteredPriceOptions', 'OpenAmount', 'OpenPrice', 'PaidCheckout', 'PaidToolCall', 'PaidToolDefinition',
+      'PaidToolHandler', 'PricingUpdatedResult', 'ProofEvidence', 'Quote', 'QuoteRef', 'QuoteSnapshot',
+      'QuoteStatus', 'QuoteStatusState', 'QuoteTarget', 'ReauthorizationRequiredResult', 'RecurringPriceOptions',
+      'ResolveCaller', 'ReverseCheckoutOptions', 'ReversalStatus',
+      'RecurringPrice', 'ReverseCheckoutResult', 'SettlementFailedEvent', 'SettlementSucceededEvent',
+      'SettlementWebhookAnswer', 'SubmitDisputeEvidenceResult',
+      'SubscriptionCancelledEvent', 'SubscriptionPausedEvent', 'SubscriptionRecordedResult', 'SubscriptionResumedEvent',
+      'ToolCall', 'ToolCancelOptions',
       'ToolCancelSubscriptionOptions', 'ToolChargeOptions', 'ToolCloseOptions', 'ToolDefinition', 'ToolHandler',
-      'ToolLineItemInput', 'ToolPricingOptions', 'ToolReceiptInput', 'ToolReturn', 'ToolReverseOptions',
-      'ToolStartBillingSessionOptions', 'UpdatePricingOptions', 'UpdatePricingResult', 'UpdateReceiptInput',
-      'UpdateReceiptResult', 'VariablePriceAdjustment', 'VariablePriceOptions', 'VariableRateOptions',
-      'VariableUnitRate', 'VerifiedMandateRecord', 'VerifiedWebhook', 'WebhookAnswer', 'WebhookCallback',
+      'ToolPricingOptions', 'ToolReceiptInput', 'ToolReturn', 'ToolReverseOptions',
+      'UpdateChargeReceiptInput', 'UpdateChargeReceiptResult', 'UpdatePricingOptions', 'UpdateReceiptInput',
+      'UpdateReceiptResult', 'VariableBudget', 'VariableCharge', 'VariablePaidToolCall', 'VariablePaidToolDefinition',
+      'VariablePaidToolHandler', 'VariablePrice', 'VariablePriceAdjustment', 'VariablePriceOptions',
+      'VariableUnitRate', 'VerifiedWebhook', 'WalletOption', 'WebhookAnswer', 'WebhookCallback',
       'WebhookDelivery', 'WebhookEvent', 'WebhookEventKey', 'WebhookEventMap', 'WebhookEventType', 'WebhookHandler',
       'WebhookHandlers', 'WebhookHeaders', 'WebhookRequest', 'WebhookReversalReceipt', 'WebhooksConfig',
     ],
   },
-  './conformance': {
+  './ap2': {
+    values: ['AP2Mandate', 'defineMandateExtension', 'verifyChargeReceiptJws'],
+    types: [
+      'AP2MandateBaseInit', 'CartMandate', 'ChargeReceipt', 'DeliveryAttestationMandate', 'MandateExtensionDefinition',
+      'MandateGraph', 'OpenPaymentMandate', 'OrderConfirmationMandate', 'OrderLineTotal', 'PaymentReceiptAmount',
+      'PaymentReceiptMandate', 'PersistedMandateRecord', 'VerifiedMandateRecord',
+    ],
+  },
+  './signing': {
+    values: ['Ap2CryptoError', 'exportPublicJwks', 'generateLaneKeyPair'],
+    types: ['LaneCryptoKey', 'LaneKeyPair', 'SignerConfig'],
+  },
+  './providers': {
+    values: ['LANE_PROCESSOR', 'LANE_WALLET', 'defineProvider'],
+    types: ['Provider', 'RequestHeaderContext', 'RequestHeaders'],
+  },
+  './providers/conformance': {
     values: [
       'CONFORMANCE_DOMAINS',
-      'CONFORMANCE_FIXTURES',
       'CONFORMANCE_SERVICES',
-      'generateConformanceFixtures',
+      'conformanceWebhookReceiver',
       'listConformanceChecks',
+      'listWalletConformanceChecks',
       'runConformance',
       'runServiceConformance',
       'runSmokeChecks',
+      'runWalletConformance',
     ],
     types: [
-      'ConformanceArtifactSpec',
       'ConformanceCheck',
       'ConformanceCheckSpec',
       'ConformanceDomain',
-      'ConformanceExpectation',
-      'ConformanceFixtureSuite',
+      'ConformanceInstrument',
       'ConformanceOptions',
       'ConformanceReport',
-      'ConformanceScenarioFixture',
       'ConformanceServiceInfo',
       'ConformanceStatus',
-      'ConformanceStepFixture',
+      'ConformanceWebhookReceiver',
+      'LiveWalletProcessor',
+      'ReceivedWebhook',
       'ServiceConformanceOptions',
+      'WalletConformanceOptions',
+      'WalletEnvironment',
+      'WalletUnderTest',
     ],
   },
 };
@@ -204,60 +205,47 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   ChargeStepOptions: ['amountCents', 'discountCents', 'follows', 'lineItemId', 'reason', 'usage', 'when'],
   ChargeUsageInput: ['periodEnd', 'periodStart', 'quantity', 'unit'],
   CloseCheckoutOptions: ['checkoutId', 'content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
-  ConformanceOptions: ['attemptTimeoutMs', 'backoff', 'clientId', 'clientSecret', 'domain', 'fetchImpl', 'fixtures', 'headers', 'openDispute', 'refusedClientId', 'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey'],
+  ConformanceOptions: ['attemptTimeoutMs', 'backoff', 'clientId', 'clientSecret', 'domain', 'fetchImpl', 'headers', 'instrument', 'openDispute', 'refusedClientId', 'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'wallet', 'walletKey', 'walletWebhook'],
   DiscountLineItemInput: ['appliesToLineItemId', 'description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
-  EmitChargeOptions: [
-    'amountCents', 'args', 'budgetCents', 'checkoutId', 'description', 'discountCents', 'follows',
-    'idempotencyKey', 'lineItemId', 'lineItems', 'predictedBudgetCents', 'reason', 'reopenClosedSession',
-    'requiredBuyerFields', 'sessionId', 'tool', 'usage',
+  CheckoutOptions: ['args', 'customerId', 'paymentMethods', 'tool'],
+  EmitChargeOptions: ['amountCents', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'proofHash', 'quoteId', 'reason', 'toolName', 'usage'],
+  FreezeOptions: [
+    'args', 'budget', 'expiresInSeconds', 'extensions', 'item', 'lineItemId', 'lineItems', 'maximumTotalCents',
+    'newCheckout', 'price', 'quantity', 'quoteExtensions', 'requiredBuyerFields', 'resource', 'tool',
   ],
   LanePaymentsConfig: [
-    'clientId', 'clientSecret', 'fetchImpl', 'headers', 'merchant', 'merchantId', 'paymentMethods', 'provider',
-    'resolveBillingSession', 'resolveCaller', 'resource', 'savePaymentMethod', 'signer', 'signingJwksUri',
-    'signingKeys', 'wallets', 'webhooks',
+    'clientId', 'clientSecret', 'fetchImpl', 'headers', 'merchantId', 'paymentMethods', 'provider',
+    'resolveCallId', 'resolveCaller', 'resource', 'resources', 'signer', 'signingJwksUri', 'signingKeys',
+    'variableBudget', 'wallets', 'webhooks',
   ],
   LineItemDefinitionInput: ['description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
+  MeteredPriceOptions: ['estimatedUnits', 'expectedCents', 'perUnits', 'unit', 'unitPriceCents'],
   LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'lineItemId', 'price', 'priceId', 'quantity', 'title', 'version'],
-  MerchantConfig: ['hasResource', 'merchantId', 'resolveResource', 'resource', 'resources', 'signingJwksUri'],
-  RecurringPriceOptions: ['quoteCents'],
+  RecurringPriceOptions: ['expectedCents'],
   ReverseCheckoutOptions: ['amountCents', 'checkoutId', 'content', 'idempotencyKey', 'reason'],
   ServiceConformanceOptions: [
     'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'backoff', 'baseUrl', 'clientId', 'clientSecret', 'domain',
-    'fetchImpl', 'fixtures', 'headers', 'issuer', 'jwksUrl', 'openDispute', 'provider', 'refusedClientId',
-    'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey',
+    'fetchImpl', 'headers', 'instrument', 'issuer', 'jwksUrl', 'openDispute', 'provider', 'refusedClientId',
+    'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'wallet', 'walletKey', 'walletWebhook',
   ],
   SignerConfig: ['alg', 'kid', 'sign', 'signingJwksUri'],
-  StartBillingSessionOptions: [
-    'args', 'budgetCents', 'customerId', 'description', 'expiresInSeconds', 'extensions', 'item', 'lineItemId',
-    'lineItems', 'paymentMethod', 'paymentMethods', 'predictedBudgetCents', 'price', 'quantity', 'reopenClosedSession',
-    'requiredBuyerFields', 'resource', 'savePaymentMethod', 'savedCards', 'sessionExtensions', 'sessionId', 'tool',
-  ],
   ToolCancelOptions: ['checkoutId', 'content', 'reason'],
   ToolCancelSubscriptionOptions: ['checkoutId', 'content', 'lineItemId'],
-  ToolChargeOptions: ['amountCents', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'reason', 'sessionId', 'usage'],
+  ToolChargeOptions: ['amountCents', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'quoteId', 'reason', 'usage'],
   ToolCloseOptions: ['checkoutId', 'content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
-  ToolLineItemInput: [
-    'description', 'extensions', 'fulfillment', 'id', 'idempotencyKey', 'item', 'lineItemId', 'price', 'priceId',
-    'quantity', 'reason', 'sessionId', 'title', 'tool', 'version',
-  ],
   ToolPricingOptions: [
-    'budgetCents', 'checkoutId', 'estimatedUnits', 'forceApproval', 'idempotencyKey', 'lineItemId', 'lineItems',
-    'predictedBudgetCents', 'quoteCents', 'reason',
+    'budgetCents', 'checkoutId', 'estimatedUnits', 'expectedCents', 'expectedTotalCents', 'forceApproval',
+    'idempotencyKey', 'lineItemId', 'lineItems', 'reason',
   ],
   ToolReceiptInput: ['checkoutId', 'customerId', 'metadata', 'proofHash'],
   ToolReverseOptions: ['amountCents', 'checkoutId', 'content', 'idempotencyKey', 'reason'],
-  ToolStartBillingSessionOptions: [
-    'args', 'autoClose', 'budgetCents', 'customerId', 'description', 'expiresInSeconds', 'extensions', 'item',
-    'lineItemId', 'lineItems', 'paymentMethod', 'paymentMethods', 'predictedBudgetCents', 'price', 'quantity',
-    'reopenClosedSession', 'requiredBuyerFields', 'resource', 'savePaymentMethod', 'savedCards', 'sessionExtensions',
-    'sessionId', 'tool',
-  ],
   UpdatePricingOptions: [
-    'budgetCents', 'checkoutId', 'forceApproval', 'idempotencyKey', 'lineItems', 'predictedBudgetCents', 'reason',
+    'budgetCents', 'checkoutId', 'expectedTotalCents', 'forceApproval', 'idempotencyKey', 'lineItems', 'reason',
   ],
   UpdateReceiptInput: ['checkoutId', 'customerId', 'metadata', 'proofHash'],
-  VariablePriceOptions: ['estimatedUnits', 'quoteCents', 'rate'],
-  VariableRateOptions: ['perUnits', 'unit', 'unitPriceCents'],
+  UpdateChargeReceiptInput: ['chargeReceiptId', 'checkoutId', 'proofHash'],
+  VariablePriceOptions: ['expectedCents', 'maxCentsPerCharge'],
+  WalletConformanceOptions: ['live', 'wallet'],
   WebhooksConfig: ['on', 'secret'],
 };
 
@@ -332,8 +320,15 @@ function declaredFields(symbol: ts.Symbol): string[] {
 }
 
 describe('the public surface exports only what a merchant passes, receives, implements or verifies', () => {
-  it('exports only the root merchant entry point, ./conformance, ./conformance/fixtures.json, and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
-    expect(Object.keys(pkg.exports).sort()).toEqual(['.', './conformance', './conformance/fixtures.json', './package.json']);
+  it('exports only the root, ./ap2, ./signing, ./providers, ./providers/conformance and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
+    expect(Object.keys(pkg.exports).sort()).toEqual([
+      '.',
+      './ap2',
+      './package.json',
+      './providers',
+      './providers/conformance',
+      './signing',
+    ]);
     expect(publicBarrels.map((b) => b.subpath).sort()).toEqual(Object.keys(SURFACE).sort());
   });
 
@@ -354,7 +349,7 @@ describe('the public surface exports only what a merchant passes, receives, impl
     expect(fields).toEqual(Object.fromEntries(Object.entries(OPTION_FIELDS).map(([name, f]) => [name, [...f].sort()])));
   });
 
-  it('rejects ./protocol and ./interfaces imports even with --conditions=lane-internal', () => {
+  it('rejects ./protocol, ./interfaces and ./conformance imports even with --conditions=lane-internal', () => {
     const probe = (subpath: string) =>
       `try { import.meta.resolve('@getonlane/mcp-payments/${subpath}'); console.log('resolved'); } catch (e) { console.log(e.code); }`;
     const run = (subpath: string, ...flags: string[]) =>
@@ -362,6 +357,7 @@ describe('the public surface exports only what a merchant passes, receives, impl
     expect(run('protocol')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
     expect(run('protocol', '--conditions=lane-internal')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
     expect(run('interfaces')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
+    expect(run('conformance')).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
   });
 });
 
@@ -434,8 +430,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       'lineItems',
       'merchant',
       'paidTool',
-      'paymentMethods',
-      'registerTools',
+      'release',
       'signMandate',
       'tool',
       'webhooks',
@@ -447,8 +442,8 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
   it('exports no operation as a free function, and the root and the clients as types only', async () => {
     const values = await import('./index.js');
     const types = exportedSymbols(barrels.find((b) => b.subpath === '.')!.file).map((s) => s.name);
-    const clients = ['CallerClient', 'MerchantClient', 'BillingSession', 'PaidCheckout', 'LanePayments', 'WebhookHandler'];
-    const operations = ['startBillingSession', 'requirePayment', 'openCheckout', 'emitCharge', 'emitSubscription', 'cancelSubscription', 'closeCheckout', 'cancelCheckout', 'updateReceipt', 'updatePricing'];
+    const clients = ['CallerClient', 'MerchantClient', 'Quote', 'PaidCheckout', 'LanePayments', 'WebhookHandler'];
+    const operations = ['startQuote', 'freeze', 'freezeQuote', 'requirePayment', 'openCheckout', 'emitCharge', 'emitSubscription', 'cancelSubscription', 'closeCheckout', 'cancelCheckout', 'updateReceipt', 'updatePricing'];
     expect([...clients, 'ActorClient', 'CheckoutClient', ...operations, 'Checkouts', 'Discovery', 'Observability'].filter((name) => name in values)).toEqual([]);
     expect(clients.filter((name) => !types.includes(name))).toEqual([]);
   });
@@ -465,13 +460,13 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     expectTypeOf<LanePayments['identities']>().toEqualTypeOf<LaneIdentities>();
   });
 
-  it('answers each BillingSession call with the BillingSessionSnapshot and its totals, not a store event', () => {
-    expectTypeOf<Awaited<ReturnType<BillingSession['add']>>>().toEqualTypeOf<BillingSessionSnapshot>();
-    expectTypeOf<Awaited<ReturnType<BillingSession['remove']>>>().toEqualTypeOf<BillingSessionSnapshot>();
-    expectTypeOf<Awaited<ReturnType<BillingSession['clear']>>>().toEqualTypeOf<BillingSessionSnapshot>();
-    expectTypeOf<Awaited<ReturnType<BillingSession['items']>>>().toEqualTypeOf<BillingSessionSnapshot>();
-    expectTypeOf<BillingSessionSnapshot['predictedBudgetCents']>().toEqualTypeOf<number>();
-    expectTypeOf<BillingSessionSnapshot['dueNowCents']>().toEqualTypeOf<number>();
+  it('answers each Quote call with the QuoteSnapshot and its totals, not a store event', () => {
+    expectTypeOf<Awaited<ReturnType<Quote['add']>>>().toEqualTypeOf<QuoteSnapshot>();
+    expectTypeOf<Awaited<ReturnType<Quote['remove']>>>().toEqualTypeOf<QuoteSnapshot>();
+    expectTypeOf<Awaited<ReturnType<Quote['clear']>>>().toEqualTypeOf<QuoteSnapshot>();
+    expectTypeOf<Awaited<ReturnType<Quote['items']>>>().toEqualTypeOf<QuoteSnapshot>();
+    expectTypeOf<QuoteSnapshot['expectedTotalCents']>().toEqualTypeOf<number>();
+    expectTypeOf<QuoteSnapshot['dueNowCents']>().toEqualTypeOf<number>();
   });
 
   it('builds the thin HTTP client for a config that still carries a store, and reads no store', async () => {
@@ -489,7 +484,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       ...({store} as object),
     });
     await expect(lane.as({sub: 'buyer_1', clientResource: 'https://agent.example/client'}).getCheckout('chk_1')).rejects.toThrow(/not_found/);
-    expect(urls.map((u) => new URL(u).href)).toEqual(['https://pay.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout']);
+    expect(urls.map((u) => new URL(u).href)).toEqual(['https://pay.getonlane.com/mcp_payments.merchant.v1.CheckoutService/GetCheckout']);
   });
 
   it('exports defineMandateExtension, which trims the namespace and refuses a blank one', () => {
@@ -498,14 +493,11 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     expect(() => defineMandateExtension({namespace: ' ', parse})).toThrow(TypeError);
   });
 
-  it('exports FixedPrice, VariablePrice, RecurringPrice, DiscountPrice, DiscountLineItem, and price builders from the root', () => {
-    expect(new FixedPrice({amount_cents: 500})).toMatchObject({type: 'fixed', amount_cents: 500});
+  it('exports the price builders and DiscountLineItem from the root, and each price class as a type only', () => {
     expect(price.fixed(500)).toBeInstanceOf(FixedPrice);
-    expect(new VariablePrice({billing_terms: 'per task'})).toMatchObject({type: 'variable'});
-    expect(price.variable('per task', {quoteCents: 1000, rate: {unit: 'token', unitPriceCents: 2, perUnits: 1000}, estimatedUnits: 5000})).toBeInstanceOf(VariablePrice);
-    expect(new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'})).toMatchObject({type: 'recurring'});
-    expect(price.recurring(900, 'MONTHLY', {quoteCents: 10800})).toBeInstanceOf(RecurringPrice);
-    expect(new DiscountPrice({amount_cents: -200})).toMatchObject({type: 'discount', amount_cents: -200});
+    expect(price.fixed(500)).toMatchObject({type: 'fixed', amount_cents: 500});
+    expect(price.metered('per task', {unit: 'token', unitPriceCents: 2, perUnits: 1000, expectedCents: 1000, estimatedUnits: 5000})).toBeInstanceOf(VariablePrice);
+    expect(price.recurring(900, 'MONTHLY', {expectedCents: 10800})).toBeInstanceOf(RecurringPrice);
     expect(price.discount(200)).toBeInstanceOf(DiscountPrice);
     expect(price.discount(200).amount_cents).toBe(-200);
     expect(new DiscountLineItem({id: 'promo-1', title: '$2 off', appliesToLineItemId: 'item-1'})).toMatchObject({
@@ -583,15 +575,66 @@ export function refusedAtCompileTime(lane: LanePayments, signingKeys: NonNullabl
   // @ts-expect-error
   createLanePayments({...base, store: {}});
   // @ts-expect-error
+  createLanePayments({...base, merchant: {resource: new URL('https://shop.example/mcp')}});
+  // @ts-expect-error
+  lane.registerTools([{name: 't'}]);
+  // @ts-expect-error
   void lane.as(null).emitCharge({checkoutId: 'chk_1', lineItemId: 'p', caller: null});
   // @ts-expect-error
-  void lane.as(null).startBillingSession({tool: 't', args: {}, sessionId: 'c', context: {}});
+  void lane.as(null).quote('c').freeze({tool: 't', args: {}, context: {}});
   // @ts-expect-error
-  void lane.as(null).startBillingSession({tool: 't', args: {}, sessionId: 'c', contractHash: 'sha256:x'});
+  void lane.as(null).quote('c').freeze({tool: 't', args: {}, contractHash: 'sha256:x'});
   // @ts-expect-error
-  void lane.as(null).startBillingSession({tool: 't', args: {}, sessionId: 'c', buyerId: 'sha256:x'});
+  void lane.as(null).quote('c').freeze({tool: 't', args: {}, quoteId: 'other'});
+  // @ts-expect-error
+  void lane.as(null).freeze({quoteId: 'c'});
+  // @ts-expect-error
+  void lane.as(null).startQuote({quoteId: 'c'});
+  const q = lane.as(null).quote('c');
+  void q.freeze({tool: 't', args: {}, expiresInSeconds: 60, newCheckout: true});
+  void q.freeze({price: 500, item: 'sku', quantity: 2});
+  void q.freeze({lineItems: [{id: 'a', title: 'A', price: 100}], maximumTotalCents: 500});
+  void q.freeze({budget: {expectedTotalCents: 500, description: 'b'}, tool: 't'});
+  void q.checkout({customerId: 'cus_1', paymentMethods: ['wallet']});
+  void q.checkout({tool: 't', args: {}});
+  // @ts-expect-error
+  void q.freeze({lineItems: [{id: 'a', title: 'A', price: 100}], price: 100});
+  // @ts-expect-error
+  void q.freeze({lineItems: [{id: 'a', title: 'A', price: 100}], item: 'sku'});
+  // @ts-expect-error
+  void q.freeze({budget: {expectedTotalCents: 500}, price: 100});
+  // @ts-expect-error
+  void q.freeze({item: 'sku'});
+  // @ts-expect-error
+  void q.freeze({args: {}});
+  // @ts-expect-error
+  void q.freeze({customerId: 'cus_1'});
+  // @ts-expect-error
+  void q.freeze({savePaymentMethod: 'optional'});
+  // @ts-expect-error
+  void q.checkout({paymentMethod: {cardId: 'card_1'}});
+  // @ts-expect-error
+  void q.checkout({savedCards: []});
+  // @ts-expect-error
+  void q.startQuote({});
+  // @ts-expect-error
+  void lane.as(null).checkout('chk_1');
+  // @ts-expect-error
+  void lane.as(null).quote('c').setQuoteId('d');
+  // @ts-expect-error
+  void lane.as(null).quote('c').setCheckoutId('chk_1');
+  // @ts-expect-error
+  void lane.as(null).quote('c').start();
+  // @ts-expect-error
+  createLanePayments({...base, resolveQuote: () => 'c'});
+  // @ts-expect-error
+  void lane.tool({name: 't'}, (_args, ctx) => ctx.emitLineItem({id: 'x', price: 1}));
+  // @ts-expect-error
+  void lane.tool({name: 't'}, (_args, ctx) => ctx.setQuoteId('x'));
+  // @ts-expect-error
+  void lane.paidTool({name: 't', price: 1}, (_args, paid) => paid.setCheckoutId('chk_1'));
   // @ts-expect-error
   void lane.asMerchant().close({checkoutId: 'chk_1', orderId: 'o', asMerchant: true});
   // @ts-expect-error
-  void lane.asMerchant().startBillingSession;
+  void lane.asMerchant().freeze;
 }

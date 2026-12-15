@@ -2,32 +2,23 @@ import {RefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
 import {
   BillingService,
   CheckoutService,
-  CheckoutSessionStatus,
   CheckoutState,
   CloseStatus,
-  ReversalStatus as ProtoReversalStatus,
-  SubscriptionStatus,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+  QuoteService,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {CheckoutSessionStatus, ReversalStatus as ProtoReversalStatus, SubscriptionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {
-  FixedPrice,
-  RecurringPrice,
-  VariablePrice,
-  computeProofHash,
-  createLanePayments,
-  generateLaneKeyPair,
-  price,
-  type BillingSession,
-  type CallerIdentity,
-  type OpenPaymentMandate,
-} from '../index.js';
+import {computeProofHash, createLanePayments, price, type Quote, type CallerIdentity} from '../index.js';
+import {FixedPrice, RecurringPrice, VariablePrice} from '../line-items/prices.js';
+import {generateLaneKeyPair} from '../signing.js';
+import {type OpenPaymentMandate} from '../ap2.js';
 import {RecordStatus} from '../definitions.js';
 import {instantFromUnixSeconds} from '../lib/instant.js';
 import {instantToProto} from '../lib/proto.js';
 import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
 import {signJws} from '../mandates/mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate, PaymentReceiptMandate} from '../mandates/receipts.js';
-import {laneMock} from '../../fixtures/lane-mock.fixture.js';
+import {frozenAnswer, laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const RESOURCE = new URL('https://shop.handle.example/mcp');
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
@@ -41,7 +32,7 @@ async function makeAuthorizedFixture(checkoutId: string, lineItems: CartMandate[
     generateLaneKeyPair({kid: `w_${checkoutId}`}),
     generateLaneKeyPair({kid: `p_${checkoutId}`}),
   ]);
-  const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.quotedCents, 0) || 1000;
+  const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0) || 1000;
   const toolCall = {tool_name: 'run_task', args_hash: '0'.repeat(64)};
   const cartHash = computeCartHash({
     resource: RESOURCE.href,
@@ -121,7 +112,7 @@ async function makeAuthorizedFixture(checkoutId: string, lineItems: CartMandate[
       state: CheckoutState.AUTHORIZED,
       updatedAt: instantToProto(instantFromUnixSeconds(NOW), 'updated_at'),
       cartMandateJws,
-      cartId: `cart_${checkoutId}`,
+      quoteId: `cart_${checkoutId}`,
     },
     session: {
       checkoutId,
@@ -143,7 +134,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       {id: 'plan', version: 1, title: 'Plan', quantity: 1, price: new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY'})},
     ]);
     const authB = await makeAuthorizedFixture('chk_b', [
-      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', quote_cents: 1000})},
+      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', expected_cents: 1000, open: {max_cents_per_charge: 1_000_000}})},
     ]);
     const seen: string[] = [];
 
@@ -167,7 +158,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
               value: {
                 checkoutId: req.checkoutId,
                 paymentMandateId: `pm_${req.checkoutId}`,
-                predictedBudgetCents: 1500n,
+                expectedTotalCents: 1500n,
                 reauthorized: false,
                 checkout: authB.checkout,
               },
@@ -236,27 +227,26 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
 
     const lane = createLanePayments({clientId: 'mcpc_handle', clientSecret: 'mcps_test_handle', resource: RESOURCE, fetchImpl: mock.fetch});
     const buyer = lane.as(CALLER);
-    expect(() => buyer.checkout(' ')).toThrow(TypeError);
+    expect(() => buyer.quote({checkoutId: ' '})).toThrow(TypeError);
 
-    const handle = buyer.checkout('chk_wrong');
-    expect(handle.checkoutId).toBe('chk_wrong');
-    expect(handle.snapshot).toBeNull();
-    expect(await handle.get()).toBeNull();
+    const wrong = buyer.quote({checkoutId: 'chk_wrong'});
+    expect(wrong.checkoutId).toBe('chk_wrong');
+    expect(wrong.snapshot).toBeNull();
+    expect(await wrong.get()).toBeNull();
+    expect(['setCheckoutId', 'setQuoteId'].filter((m) => m in wrong)).toEqual([]);
 
-    expect(() => handle.setCheckoutId('')).toThrow(TypeError);
-    expect(handle.setCheckoutId('chk_a')).toBe(handle);
-    expect(handle.checkoutId).toBe('chk_a');
-    const loadedA = await handle.get();
+    const handleA = buyer.quote({checkoutId: 'chk_a'});
+    const loadedA = await handleA.get();
     expect(loadedA?.checkoutId).toBe('chk_a');
-    expect(handle.snapshot?.checkoutId).toBe('chk_a');
+    expect(handleA.snapshot?.checkoutId).toBe('chk_a');
 
-    expect((await handle.cancelSubscription()).ok).toBe(true);
+    expect((await handleA.cancelSubscription()).ok).toBe(true);
 
-    handle.setCheckoutId('chk_b');
+    const handle = buyer.quote({checkoutId: 'chk_b'});
     expect(handle.checkoutId).toBe('chk_b');
     expect(handle.snapshot).toBeNull();
 
-    const priced = await handle.updatePricing({predictedBudgetCents: 1500});
+    const priced = await handle.updatePricing({expectedTotalCents: 1500});
     expect(priced.status).toBe('updated');
     expect(handle.snapshot?.checkoutId).toBe('chk_b');
 
@@ -266,7 +256,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
     const attested = await handle.updateReceipt({proofHash: PROOF});
     expect(attested.payload.checkout_id).toBe('chk_b');
 
-    await expect(handle.get.call({...handle} as BillingSession)).rejects.toThrow(TypeError);
+    await expect(handle.get.call({...handle} as Quote)).rejects.toThrow(TypeError);
 
     expect(seen).toEqual([
       'get:chk_wrong',
@@ -279,9 +269,9 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
     ]);
   });
 
-  it('sets a CheckoutHandle from client code in lane.tool and swaps checkoutId when incorrect', async () => {
+  it('bills and closes the checkout that a lane.tool handler names with ctx.quote', async () => {
     const authCorrect = await makeAuthorizedFixture('chk_correct', [
-      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', quote_cents: 1000})},
+      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', expected_cents: 1000, open: {max_cents_per_charge: 1_000_000}})},
     ]);
     const chargeReceipt = new ChargeReceipt({
       iss: RESOURCE.href,
@@ -328,7 +318,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
             return {
               outcome: {
                 case: 'refusal',
-                value: {code: RefusalCode.AP2_MANDATE_MISSING, message: 'unknown checkout'},
+                value: {code: RefusalCode.CHECKOUT_NOT_APPROVED, message: 'unknown checkout'},
               },
             };
           }
@@ -354,25 +344,24 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       });
     });
 
-    type Extra = {caller: CallerIdentity; sessionHandle?: BillingSession};
+    type Extra = {caller: CallerIdentity};
     const lane = createLanePayments<Extra>({
       clientId: 'mcpc_tool_handle', clientSecret: 'mcps_test_tool_handle',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
-      resolveBillingSession: (ctx) => ctx.sessionHandle,
     });
 
-    const clientHandle = lane.as(CALLER).checkout('chk_wrong');
-    const billAndClose = lane.tool<{fallback_id: string}>(
-      {name: 'bill_and_close', billingSession: (_args, extra) => extra.sessionHandle},
+    const billAndClose = lane.tool<{checkout_id: string; quote_id: string}>(
+      {name: 'bill_and_close'},
       async (args, ctx) => {
-        expect(ctx.session).toBe(clientHandle);
-        expect(ctx.checkoutId).toBe('chk_wrong');
-        if (!(await ctx.getCheckout())) {
-          ctx.setCheckoutId(args.fallback_id);
-        }
-        expect(clientHandle.checkoutId).toBe('chk_correct');
+        expect(ctx.activeQuote).toBeNull();
+        expect(() => ctx.quote()).toThrow(TypeError);
+        const handle = ctx.quote({checkoutId: args.checkout_id});
+        expect(ctx.activeQuote).toBe(handle);
+        expect(ctx.quote()).toBe(handle);
+        expect(ctx.checkoutId).toBe('chk_correct');
+        expect(await ctx.getCheckout()).not.toBeNull();
         const billed = await ctx.emitCharge({amountCents: 150, lineItemId: 'usage', idempotencyKey: 'step:1'});
         const closed = await ctx.close();
         return {
@@ -383,22 +372,21 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       },
     );
 
-    const out = await billAndClose({fallback_id: 'chk_correct'}, {caller: CALLER, sessionHandle: clientHandle});
+    const out = await billAndClose({checkout_id: 'chk_correct', quote_id: 'q_bill'}, {caller: CALLER});
     expect(JSON.parse(out.content[0]!.text)).toEqual({
       checkoutId: 'chk_correct',
       kind: 'charge',
       closed: true,
     });
-    expect(clientHandle.checkoutId).toBe('chk_correct');
-    expect(seen).toEqual(['get:chk_wrong', 'charge:chk_correct', 'close:chk_correct:ord_chk_correct']);
+    expect(seen).toEqual(['get:chk_correct', 'charge:chk_correct', 'close:chk_correct:ord_chk_correct']);
   });
 
-  it('binds a client-provided BillingSession in lane.tool and lane.paidTool and redirects billing, auto-close, and auto-cancel after setCheckoutId', async () => {
+  it('auto-closes the quote a lane.tool handler names, and bills, closes or cancels the own checkout of a lane.paidTool', async () => {
     const authOpened = await makeAuthorizedFixture('chk_initial', [
-      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', quote_cents: 1000})},
+      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', expected_cents: 1000, open: {max_cents_per_charge: 1_000_000}})},
     ]);
     const authSwapped = await makeAuthorizedFixture('chk_swapped', [
-      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', quote_cents: 1000})},
+      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'metered', expected_cents: 1000, open: {max_cents_per_charge: 1_000_000}})},
     ]);
     const authFixed = await makeAuthorizedFixture('chk_fixed_initial', [
       {id: 'tool:run_fixed', version: 1, title: 'run_fixed', quantity: 1, price: price.fixed(500)},
@@ -420,11 +408,14 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
 
     const seen: string[] = [];
     const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        freezeQuote: async (req) => frozenAnswer(req.quoteId, req.toolBinding?.tool === 'run_task' ? 'chk_initial' : 'chk_fixed_initial'),
+      });
       on.service(CheckoutService, {
         openCheckout: async (req) => ({
           outcome: {
             case: 'authorized',
-            value: req.tool === 'run_task' ? authOpened : authFixed,
+            value: req.checkoutId === 'chk_initial' ? authOpened : authFixed,
           },
         }),
         getCheckout: async (req) => ({
@@ -490,7 +481,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       });
     });
 
-    type Extra = {caller: CallerIdentity; handle: BillingSession};
+    type Extra = {caller: CallerIdentity};
     const lane = createLanePayments<Extra>({
       clientId: 'mcpc_paid_handle', clientSecret: 'mcps_test_paid_handle',
       resource: RESOURCE,
@@ -498,69 +489,43 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       resolveCaller: (x) => x.caller,
     });
 
-    const externalHandle = lane.as(CALLER).checkout('chk_placeholder');
-    const runSuccess = lane.tool<{swap_to: string}>(
-      {
-        name: 'run_task',
-        billingSession: (_args, extra) => extra.handle,
-      },
-      async (args, ctx) => {
-        const paid = await ctx.startBillingSession({
-          price: price.variable('metered', {quoteCents: 1000}),
-          autoClose: true,
-        });
-        expect(ctx.session).toBe(externalHandle);
-        expect(externalHandle.checkoutId).toBe('chk_initial');
-        expect(paid.checkoutId).toBe('chk_initial');
-        ctx.setCheckoutId(args.swap_to);
-        expect(externalHandle.checkoutId).toBe('chk_swapped');
-        expect(ctx.checkoutId).toBe('chk_swapped');
-        await ctx.emitCharge({amountCents: 250, lineItemId: 'usage', idempotencyKey: 'swap-1'});
-        return `billed:${ctx.checkoutId}`;
-      },
-    );
+    const runSuccess = lane.tool<{quote_id: string}>({name: 'run_task'}, async (args, ctx) => {
+      const quote = ctx.quote(args.quote_id);
+      await quote.freeze({price: price.variable('metered', {maxCentsPerCharge: 1_000_000, expectedCents: 1000}), tool: 'run_task'});
+      const paid = await quote.checkout({autoClose: true});
+      expect(ctx.activeQuote).toBe(quote);
+      expect(quote.checkoutId).toBe('chk_initial');
+      expect(paid.checkoutId).toBe('chk_initial');
+      await ctx.emitCharge({amountCents: 250, lineItemId: 'usage', idempotencyKey: 'run-1'});
+      return `billed:${ctx.checkoutId}`;
+    });
+    const out = await runSuccess({quote_id: 'task_q'}, {caller: CALLER});
+    expect(out.content[0]!.text).toBe('billed:chk_initial');
 
-    const out = await runSuccess({swap_to: 'chk_swapped'}, {caller: CALLER, handle: externalHandle});
-    expect(out.content[0]!.text).toBe('billed:chk_swapped');
-    expect(externalHandle.checkoutId).toBe('chk_swapped');
+    const runFixed = lane.paidTool<Record<string, never>>({name: 'run_fixed', price: 500}, async (_args, paid) => {
+      expect(paid.quote.checkoutId).toBe('chk_fixed_initial');
+      expect(['setQuoteId', 'setCheckoutId', 'setQuote'].filter((m) => m in paid)).toEqual([]);
+      return `fixed:${paid.checkoutId}`;
+    });
+    const fixedOut = await runFixed({}, {caller: CALLER});
+    expect(fixedOut.content[0]!.text).toBe('fixed:chk_fixed_initial');
 
-    const fixedHandle = lane.as(CALLER).checkout('chk_fixed_placeholder');
-    const runFixed = lane.paidTool<Record<string, never>>(
-      {
-        name: 'run_fixed',
-        price: 500,
-        billingSession: (_args, extra) => extra.handle,
-      },
-      async (_args, paid) => {
-        expect(paid.session).toBe(fixedHandle);
-        paid.setCheckoutId('chk_fixed_swapped');
-        return `fixed:${paid.checkoutId}`;
-      },
-    );
-    const fixedOut = await runFixed({}, {caller: CALLER, handle: fixedHandle});
-    expect(fixedOut.content[0]!.text).toBe('fixed:chk_fixed_swapped');
-    expect(fixedHandle.checkoutId).toBe('chk_fixed_swapped');
-
-    const failHandle = lane.as(CALLER).checkout('chk_placeholder_2');
-    const runFail = lane.paidTool<Record<string, never>>(
-      {
-        name: 'run_fail',
-        price: 500,
-        billingSession: (_args, extra) => extra.handle,
-      },
-      async (_args, paid) => {
-        paid.setCheckoutId('chk_cancel_target');
-        throw new Error('upstream failure');
-      },
-    );
-    await expect(runFail({}, {caller: CALLER, handle: failHandle})).rejects.toThrow('upstream failure');
+    const runFail = lane.paidTool<Record<string, never>>({name: 'run_fail', price: 500}, async () => {
+      throw new Error('upstream failure');
+    });
+    await expect(runFail({}, {caller: CALLER})).rejects.toThrow('upstream failure');
 
     expect(seen).toEqual([
-      'charge:chk_swapped',
-      'close:chk_swapped:ord_chk_swapped',
-      'charge:chk_fixed_swapped',
-      'close:chk_fixed_swapped:ord_chk_fixed_swapped',
-      'cancel:chk_cancel_target',
+      'charge:chk_initial',
+      'close:chk_initial:ord_chk_initial',
+      'charge:chk_fixed_initial',
+      'close:chk_fixed_initial:ord_chk_fixed_initial',
+      'cancel:chk_fixed_initial',
+    ]);
+    expect(mock.calls.filter((c) => c.rpc === 'FreezeQuote').map((c) => c.request.quoteId)).toEqual([
+      'task_q',
+      expect.stringMatching(/^run_fixed:[0-9a-f]{64}$/),
+      expect.stringMatching(/^run_fail:[0-9a-f]{64}$/),
     ]);
   });
 });

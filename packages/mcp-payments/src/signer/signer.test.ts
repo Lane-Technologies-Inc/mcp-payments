@@ -2,14 +2,16 @@ import type {MessageInitShape} from '@bufbuild/protobuf';
 import {createRouterTransport} from '@connectrpc/connect';
 import {generateKeyPair} from 'jose';
 import {describe, expect, it} from 'vitest';
-import {AP2Mandate, Ap2CryptoError, LaneManagedApiError, generateLaneKeyPair, verifyChargeReceiptJws, type LaneKeyPair, type SignerConfig} from '../index.js';
+import {LanePaymentsError} from '../index.js';
+import {AP2Mandate, verifyChargeReceiptJws} from '../ap2.js';
+import {Ap2CryptoError, generateLaneKeyPair, type LaneKeyPair, type SignerConfig} from '../signing.js';
 import {CartMandate, computeCartHash, verifyCartMandateJws} from '../mandates/cart-mandate.js';
 import {DeliveryAttestationMandate, OrderConfirmationMandate, verifyDeliveryAttestationJws, verifyOrderConfirmationJws} from '../mandates/receipts.js';
 import {ChargeReceipt} from '../mandates/receipts.js';
 import type {Signable} from '../mandates/mandate.js';
 import {RefusalCode as ProtoRefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
-import type {SignMandateRequest, SignMandateResponseSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {MandateSigningService} from '@getonlane/mcp-payments-proto/processor/v1';
+import type {SignMandateRequest, SignMandateResponseSchema} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {MandateSigningService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {LANE_PROCESSOR} from '../transport/providers.js';
 import {processorClients} from '../transport/connect.js';
 import {mandateKindCodec} from '../lib/proto.js';
@@ -228,16 +230,16 @@ describe('managedSigner', () => {
     expect(await KINDS[0]!.verify(jws, key.publicKey)).toMatchObject({checkout_id: 'chk_signer_1'});
   });
 
-  it('throws LaneManagedApiError with the code of a refusal, and for an answer without a jws', async () => {
+  it('throws LanePaymentsError with the code of a refusal, and for an answer without a jws', async () => {
     const refused = managedSigner({rpc: kms(() => ({outcome: {case: 'refusal', value: {code: ProtoRefusalCode.STORE_CONFLICT, message: 'changed'}}})).rpc, provider: LANE_PROCESSOR});
     const err = await refused.sign(KINDS[0]!.mandate()).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(LaneManagedApiError);
+    expect(err).toBeInstanceOf(LanePaymentsError);
     expect(err).toMatchObject({code: 'store_conflict'});
     const empty = managedSigner({rpc: kms(() => ({outcome: {case: 'signed', value: {jws: ''}}})).rpc, provider: LANE_PROCESSOR});
-    await expect(empty.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LaneManagedApiError', code: 'internal'});
+    await expect(empty.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LanePaymentsError', code: 'internal'});
     for (const badUrl of ['http://keys.evil.example/jwks.json', 'javascript:alert(1)', 'https://user:pass@keys.example/jwks.json']) {
       const bad = managedSigner({rpc: kms(() => ({outcome: {case: 'signed', value: {jws: 'h.p.s', signingJwksUrl: badUrl}}})).rpc, provider: LANE_PROCESSOR});
-      await expect(bad.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LaneManagedApiError', status: 502, code: 'internal'});
+      await expect(bad.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LanePaymentsError', status: 502, code: 'internal'});
     }
   });
 });

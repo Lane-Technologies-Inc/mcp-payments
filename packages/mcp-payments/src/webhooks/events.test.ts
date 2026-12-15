@@ -6,11 +6,12 @@ import {WEBHOOK_EVENTS} from '../../fixtures/webhook.fixture.js';
 const REQUIRED = {
   'dispute.evidence_requested': ['dispute_id', 'checkout_id', 'payment_id', 'payment_mandate_id', 'cart_hash', 'source', 'reason', 'amount_cents', 'currency', 'respond_by', 'submit_evidence_url'],
   'hold.reauthorization_requested': ['checkout_id', 'reauth_checkout_id', 'approval_url', 'accrued_cents', 'hold_limit_cents', 'requested_cents', 'suggested_hold_limit_cents'],
-  'mandate.approved': ['checkout_id', 'cart_id', 'payment_mandate_id', 'payment_id', 'cart_hash', 'maximum_total_cents', 'currency', 'approved_at'],
-  'mandate.declined': ['checkout_id', 'cart_id', 'cart_hash', 'declined_at'],
-  'mandate.expired': ['checkout_id', 'cart_id', 'cart_hash', 'expired_at'],
-  'mandate.cancelled': ['checkout_id', 'cart_id', 'cart_hash', 'cancelled_by', 'cancelled_at'],
-  'mandate.reauthorized': ['checkout_id', 'cart_id', 'cart_hash', 'payment_mandate_id', 'supersedes_payment_mandate_id', 'maximum_total_cents', 'currency', 'reauthorized_at'],
+  'mandate.approved': ['checkout_id', 'quote_id', 'payment_mandate_id', 'payment_id', 'cart_hash', 'maximum_total_cents', 'currency', 'approved_at'],
+  'mandate.declined': ['checkout_id', 'quote_id', 'cart_hash', 'declined_at'],
+  'mandate.expired': ['checkout_id', 'quote_id', 'cart_hash', 'expired_at'],
+  'mandate.cancelled': ['checkout_id', 'quote_id', 'cart_hash', 'cancelled_by', 'cancelled_at'],
+  'mandate.reauthorized': ['checkout_id', 'quote_id', 'cart_hash', 'payment_mandate_id', 'supersedes_payment_mandate_id', 'maximum_total_cents', 'currency', 'reauthorized_at'],
+  'mandate.revoked': ['checkout_id', 'quote_id', 'cart_hash', 'payment_mandate_id', 'recorded_cents', 'currency', 'revoked_at'],
   'subscription.paused': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'paused_at'],
   'subscription.resumed': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'resumed_at'],
   'subscription.cancelled': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'cancelled_by', 'paid_through', 'cancelled_at'],
@@ -23,9 +24,10 @@ const OPTIONAL: Partial<Record<WebhookEventType, readonly string[]>> = {
   'mandate.approved': ['customer_id', 'buyer_id'],
   'mandate.expired': ['payment_mandate_id'],
   'mandate.cancelled': ['payment_mandate_id', 'payment_id', 'reason'],
+  'mandate.revoked': ['reason'],
   'subscription.cancelled': ['reason'],
-  'settlement.succeeded': ['cart_id', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
-  'settlement.failed': ['cart_id', 'payment_id', 'failure_message', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
+  'settlement.succeeded': ['quote_id', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
+  'settlement.failed': ['quote_id', 'payment_id', 'failure_message', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
 };
 
 const BODY: readonly WebhookEventType[] = WEBHOOK_EVENT_TYPES;

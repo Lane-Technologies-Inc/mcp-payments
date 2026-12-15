@@ -34,7 +34,7 @@ describe('a line that names a stored price', () => {
 
 describe('a line item sync result', () => {
   it('names the ids that the console owns', () => {
-    const result = lineItemSyncResultFromProto({$typeName: 'mcp_payments.processor.v1.LineItemSyncResult', mode: 1, created: 1, updated: 0, archived: 0, refusedLineItemIds: ['item_1']});
+    const result = lineItemSyncResultFromProto({$typeName: 'mcp_payments.merchant.v1.LineItemSyncResult', mode: 1, created: 1, updated: 0, archived: 0, refusedLineItemIds: ['item_1']});
     expect(result).toEqual({mode: 'upsert', created: 1, updated: 0, archived: 0, refusedLineItemIds: ['item_1']});
   });
 });

@@ -1,29 +1,26 @@
 import {create, equals, type DescMethod} from '@bufbuild/protobuf';
 import {createClient} from '@connectrpc/connect';
 import {describe, expect, it} from 'vitest';
-import {CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CheckoutService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {channelFor} from './connect.js';
 import {LANE_PROCESSOR} from './providers.js';
 import {LANE_SERVICES, laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const unary = (m: DescMethod) => m.methodKind === 'unary';
 
-describe('the Lane mock of the mcp_payments.processor.v1 services', () => {
+describe('the Lane mock of the mcp_payments.merchant.v1 and mcp_payments.processor.v1 services', () => {
   it('derives the services from the descriptors', () => {
-    expect(LANE_SERVICES.map((s) => s.name).sort()).toEqual([
-      'BillingService',
-      'BuyerVaultService',
-      'CartService',
-      'CheckoutService',
-      'DisputeService',
-      'IdentityService',
-      'LineItemService',
-      'MandateSigningService',
-      'PaymentMethodService',
-      'ProcessorBillingService',
-      'ProcessorDisputeService',
-      'ProcessorSessionService',
-      'WalletService',
+    expect(LANE_SERVICES.map((s) => s.typeName).sort()).toEqual([
+      'mcp_payments.merchant.v1.BillingService',
+      'mcp_payments.merchant.v1.CheckoutService',
+      'mcp_payments.merchant.v1.DisputeService',
+      'mcp_payments.merchant.v1.IdentityService',
+      'mcp_payments.merchant.v1.LineItemService',
+      'mcp_payments.merchant.v1.MandateSigningService',
+      'mcp_payments.merchant.v1.QuoteService',
+      'mcp_payments.processor.v1.BillingService',
+      'mcp_payments.processor.v1.CheckoutService',
+      'mcp_payments.processor.v1.DisputeService',
     ]);
     expect(LANE_SERVICES.flatMap((s) => s.methods).every(unary)).toBe(true);
   });

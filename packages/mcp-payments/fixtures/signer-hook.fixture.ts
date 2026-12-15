@@ -1,4 +1,4 @@
-import type {LaneKeyPair, SignerConfig} from '../src/index.js';
+import type {LaneKeyPair, SignerConfig} from '../src/signing.js';
 
 const WEB_CRYPTO: Record<SignerConfig['alg'], AlgorithmIdentifier | EcdsaParams | RsaPssParams> = {
   ES256: {name: 'ECDSA', hash: 'SHA-256'} as EcdsaParams,

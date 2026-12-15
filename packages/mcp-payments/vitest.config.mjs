@@ -10,7 +10,10 @@ export default defineConfig({
   ...(isHoistedWorkspace ? {root: fromRoot('../..')} : {}),
   resolve: {
     alias: [
-      {find: /^@getonlane\/mcp-payments\/conformance$/, replacement: fromRoot('./src/conformance.ts')},
+      {find: /^@getonlane\/mcp-payments\/providers\/conformance$/, replacement: fromRoot('./src/conformance.ts')},
+      {find: /^@getonlane\/mcp-payments\/providers$/, replacement: fromRoot('./src/providers.ts')},
+      {find: /^@getonlane\/mcp-payments\/signing$/, replacement: fromRoot('./src/signing.ts')},
+      {find: /^@getonlane\/mcp-payments\/ap2$/, replacement: fromRoot('./src/ap2.ts')},
       {find: /^@getonlane\/mcp-payments$/, replacement: fromRoot('./src/index.ts')},
     ],
   },

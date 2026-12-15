@@ -2,31 +2,24 @@ import {create} from '@bufbuild/protobuf';
 import {RefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
 import {
   BillingService,
-  CartSchema,
-  CartService,
+  QuoteSchema,
+  QuoteService,
   CheckoutService,
-  CheckoutSessionStatus,
   CheckoutState,
   CloseStatus,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {CheckoutSessionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {
-  createLanePayments,
-  FixedPrice,
-  generateLaneKeyPair,
-  PaymentNotAdmitted,
-  price,
-  VariablePrice,
-  type CallerIdentity,
-  type McpToolResult,
-  type OpenPaymentMandate,
-} from '../index.js';
+import {createLanePayments, PaymentNotAdmitted, price, type CallerIdentity, type McpToolResult} from '../index.js';
+import {FixedPrice, VariablePrice} from '../line-items/prices.js';
+import {generateLaneKeyPair} from '../signing.js';
+import {type OpenPaymentMandate} from '../ap2.js';
 import {instantFromUnixSeconds} from '../lib/instant.js';
 import {instantToProto} from '../lib/proto.js';
 import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
 import {signJws} from '../mandates/mandate.js';
 import {ChargeReceipt, PaymentReceiptMandate} from '../mandates/receipts.js';
-import {laneMock} from '../../fixtures/lane-mock.fixture.js';
+import {frozenAnswer, laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const RESOURCE = new URL('https://tools.unit.example/mcp');
 const ALICE: CallerIdentity = {sub: 'usr_tool_unit', clientResource: 'https://agent.example/mcp'};
@@ -35,24 +28,24 @@ const extra: Extra = {caller: ALICE};
 const parsed = (r: McpToolResult) => JSON.parse(r.content[0]!.text) as Record<string, unknown>;
 
 describe('lane.tool', () => {
-  it('emits products onto a shared cart with tool attribution and never opens a checkout', async () => {
-    const added: Array<{cartId: string; tool?: string; title?: string; amountCents?: bigint}> = [];
+  it('adds line items to the quote that the handler names, with tool attribution, and never opens a checkout', async () => {
+    const added: Array<{quoteId: string; tool?: string; title?: string; amountCents?: bigint}> = [];
     let openCalls = 0;
     const mock = laneMock((on) => {
-      on.service(CartService, {
-        addCartLine: async (req) => {
+      on.service(QuoteService, {
+        addQuoteLine: async (req) => {
           const inline = req.itemRef.case === 'item' ? req.itemRef.value : undefined;
           added.push({
-            cartId: req.cartId,
+            quoteId: req.quoteId,
             tool: req.tool,
             title: inline?.title,
             amountCents: req.price?.type.case === 'fixed' ? req.price.type.value.amountCents : undefined,
           });
           return {
             outcome: {
-              case: 'cart',
-              value: create(CartSchema, {
-                cartId: req.cartId,
+              case: 'quote',
+              value: create(QuoteSchema, {
+                quoteId: req.quoteId,
                 currency: 'USD',
                 lineItems: [
                   {
@@ -86,37 +79,38 @@ describe('lane.tool', () => {
       resolveCaller: (x) => x.caller,
     });
 
-    const addFlight = lane.tool<{session_id: string; code: string}>(
-      {name: 'add_flight', billingSession: (args) => args.session_id},
+    const addFlight = lane.tool<{quote_id: string; code: string}>(
+      {name: 'add_flight'},
       async (args, ctx) => {
-        const session = await ctx.emitLineItem({
+        const session = await ctx.quote(args.quote_id).add({
           id: `flight:${args.code}`,
           title: `Flight ${args.code}`,
-          price: new FixedPrice({amount_cents: 32000}),
+          price: 32000,
+          tool: 'add_flight',
         });
         return {content: [{type: 'text', text: JSON.stringify({due: session.dueNowCents, count: session.lineItems.length})}]};
       },
     );
 
-    const out = await addFlight({session_id: 'trip_1', code: 'UA100'}, extra);
+    const out = await addFlight({quote_id: 'trip_1', code: 'UA100'}, extra);
     expect(parsed(out)).toEqual({due: 32000, count: 1});
-    expect(added).toEqual([{cartId: 'trip_1', tool: 'add_flight', title: 'Flight UA100', amountCents: 32000n}]);
+    expect(added).toEqual([{quoteId: 'trip_1', tool: 'add_flight', title: 'Flight UA100', amountCents: 32000n}]);
     expect(openCalls).toBe(0);
   });
 
-  it('routes cartId charges through EmitCharges so an unapproved cart is refused instead of opened', async () => {
+  it('routes quoteId charges through EmitCharges so an unapproved cart is refused instead of opened', async () => {
     let emitChargeCalls = 0;
     let emitChargesCalls = 0;
     const mock = laneMock((on) => {
       on.service(BillingService, {
         emitCharge: async () => {
           emitChargeCalls++;
-          return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'must not call emitCharge for cartId'}}};
+          return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'must not call emitCharge for quoteId'}}};
         },
         emitCharges: async (req) => {
           emitChargesCalls++;
           expect(req.charges).toHaveLength(1);
-          expect(req.charges[0]!.cartId).toBe('trip_unpaid');
+          expect(req.charges[0]!.quoteId).toBe('trip_unpaid');
           expect(req.charges[0]!.idempotencyKey).toBe('step:1');
           return {
             outcome: {
@@ -126,7 +120,7 @@ describe('lane.tool', () => {
                   {
                     outcome: {
                       case: 'refusal',
-                      value: {code: RefusalCode.AP2_MANDATE_MISSING, message: 'checkout has no approval yet'},
+                      value: {code: RefusalCode.CHECKOUT_NOT_APPROVED, message: 'checkout has no approval yet'},
                     },
                   },
                 ],
@@ -144,17 +138,18 @@ describe('lane.tool', () => {
       resolveCaller: (x) => x.caller,
     });
 
-    const metered = lane.tool<{session_id: string}>(
-      {name: 'run_step', billingSession: (args) => args.session_id},
-      async (_args, ctx) => {
+    const metered = lane.tool<{quote_id: string}>(
+      {name: 'run_step'},
+      async (args, ctx) => {
+        ctx.quote(args.quote_id);
         await ctx.emitCharge({amountCents: 150, idempotencyKey: 'step:1', lineItemId: 'usage'});
         return {content: [{type: 'text', text: 'never reached'}]};
       },
     );
 
-    const out = await metered({session_id: 'trip_unpaid'}, extra);
+    const out = await metered({quote_id: 'trip_unpaid'}, extra);
     expect(out.isError).toBe(true);
-    expect(parsed(out)).toMatchObject({error: 'ap2_mandate_missing'});
+    expect(parsed(out)).toMatchObject({error: 'checkout_not_approved'});
     expect(emitChargeCalls).toBe(0);
     expect(emitChargesCalls).toBe(1);
   });
@@ -166,7 +161,7 @@ describe('lane.tool', () => {
         emitCharge: async (req) => ({
           outcome: {
             case: 'refusal',
-            value: {code: RefusalCode.AP2_CHECKOUT_CLOSED, message: `closed ${req.checkoutId}`},
+            value: {code: RefusalCode.CHECKOUT_CLOSED, message: `closed ${req.checkoutId}`},
           },
         }),
       });
@@ -185,7 +180,7 @@ describe('lane.tool', () => {
                 confirmedAt: {seconds: 1700000000n, nanos: 0},
                 checkout: {
                   checkoutId: req.checkoutId,
-                  cartId: 'trip_1',
+                  quoteId: 'trip_1',
                   resource: RESOURCE.href,
                   currency: 'USD',
                   maximumTotalCents: 100n,
@@ -214,10 +209,10 @@ describe('lane.tool', () => {
           await ctx.emitCharge({amountCents: 100, checkoutId: 'chk_1', idempotencyKey: ' '});
         }
         if (args.mode === 'both_targets') {
-          await ctx.emitCharge({amountCents: 100, checkoutId: 'chk_1', sessionId: 'sess_1', idempotencyKey: 'k1'});
+          await ctx.emitCharge({amountCents: 100, checkoutId: 'chk_1', quoteId: 'sess_1', idempotencyKey: 'k1'});
         }
         if (args.mode === 'no_session') {
-          await ctx.emitLineItem({id: 'x', title: 'X', price: new FixedPrice({amount_cents: 100})});
+          await ctx.quote().freeze();
         }
         if (args.mode === 'catch_not_admitted') {
           try {
@@ -240,19 +235,19 @@ describe('lane.tool', () => {
     expect(closedId).toBe('chk_finish');
   });
 
-  it('resolves shared carts automatically from config.resolveCart, args.cart_id, and MCP sessionId, and reports cartStatus', async () => {
+  it('reports the status of the quote a handler names, and reads no quote id from args or the MCP session', async () => {
     const seenCarts: string[] = [];
     const mock = laneMock((on) => {
-      on.service(CartService, {
-        getCart: async (req) => {
-          seenCarts.push(req.cartId);
+      on.service(QuoteService, {
+        getQuote: async (req) => {
+          seenCarts.push(req.quoteId);
           return {
             outcome: {
-              case: 'cart',
-              value: create(CartSchema, {
-                cartId: req.cartId,
+              case: 'quote',
+              value: create(QuoteSchema, {
+                quoteId: req.quoteId,
                 currency: 'USD',
-                ...(req.cartId === 'frozen_cart' ? {checkoutId: 'chk_frozen_1'} : {}),
+                ...(req.quoteId === 'frozen_cart' ? {checkoutId: 'chk_frozen_1'} : {}),
                 lineItems: [],
               }),
             },
@@ -266,7 +261,7 @@ describe('lane.tool', () => {
             value: {
               checkout: {
                 checkoutId: req.checkoutId,
-                cartId: 'frozen_cart',
+                quoteId: 'frozen_cart',
                 resource: RESOURCE.href,
                 currency: 'USD',
                 maximumTotalCents: 500n,
@@ -288,41 +283,29 @@ describe('lane.tool', () => {
       resolveCaller: (x) => x.caller,
     });
 
-    const inspect = lane.tool<{session_id?: string}>(
+    const inspect = lane.tool<{quote_id?: string}>(
       {name: 'inspect_session'},
-      async (_args, ctx) => {
-        const st = await ctx.sessionStatus();
-        return {content: [{type: 'text', text: JSON.stringify({sessionId: st.sessionId, status: st.status, checkoutId: st.checkout?.checkoutId ?? null})}]};
+      async (args, ctx) => {
+        if (args.quote_id !== undefined) ctx.quote(args.quote_id);
+        const st = await ctx.quoteStatus();
+        return {content: [{type: 'text', text: JSON.stringify({quoteId: st.quoteId, status: st.status, checkoutId: st.checkout?.checkoutId ?? null})}]};
       },
     );
+    const implicit = lane.tool<{quote_id?: string}>({name: 'implicit'}, async (_args, ctx) => (await ctx.quoteStatus()).quoteId);
 
-    expect(parsed(await inspect({session_id: 'from_arg'}, extra))).toEqual({sessionId: 'from_arg', status: 'open', checkoutId: null});
-    expect(parsed(await inspect({}, {...extra, sessionId: 'sess_mcp_1'}))).toEqual({sessionId: 'sess_mcp_1', status: 'open', checkoutId: null});
-    expect(parsed(await inspect({}, {...extra, requestInfo: {headers: {'Mcp-Session-Id': 'frozen_cart'}}}))).toEqual({
-      sessionId: 'frozen_cart',
+    expect(parsed(await inspect({quote_id: 'from_arg'}, extra))).toEqual({quoteId: 'from_arg', status: 'open', checkoutId: null});
+    expect(parsed(await inspect({quote_id: 'frozen_cart'}, extra))).toEqual({
+      quoteId: 'frozen_cart',
       status: 'authorized',
       checkoutId: 'chk_frozen_1',
     });
-
-    const laneWithResolver = createLanePayments<SessionExtra>({
-      clientId: 'mcpc_auto', clientSecret: 'mcps_test_auto',
-      resource: RESOURCE,
-      fetchImpl: mock.fetch,
-      resolveCaller: (x) => x.caller,
-      resolveBillingSession: async (ctx) => (ctx.sessionId ? `custom:${ctx.sessionId}` : null),
-    });
-    const inspectConfigured = laneWithResolver.tool<Record<string, never>>(
-      {name: 'inspect_configured'},
-      async (_args, ctx) => {
-        const st = await ctx.sessionStatus();
-        return {content: [{type: 'text', text: JSON.stringify({sessionId: st.sessionId, status: st.status})}]};
-      },
-    );
-    expect(parsed(await inspectConfigured({}, {...extra, sessionId: 's9'}))).toEqual({sessionId: 'custom:s9', status: 'open'});
-    expect(seenCarts).toEqual(['from_arg', 'sess_mcp_1', 'frozen_cart', 'custom:s9']);
+    await expect(implicit({quote_id: 'from_arg'}, extra)).rejects.toThrow(TypeError);
+    await expect(inspect({}, {...extra, sessionId: 'sess_mcp_1'})).rejects.toThrow(TypeError);
+    await expect(inspect({}, {...extra, requestInfo: {headers: {'Mcp-Session-Id': 'frozen_cart'}}})).rejects.toThrow(TypeError);
+    expect(seenCarts).toEqual(['from_arg', 'frozen_cart']);
   });
 
-  it('supports plain-return wrapping, fixed-price guard on paidTool, and ctx.startBillingSession + ctx.chargeStep on lane.tool', async () => {
+  it('supports plain-return wrapping, fixed-price guard on paidTool, and freeze + checkout + ctx.chargeStep on lane.tool', async () => {
     const processor = 'https://pay.getonlane.com/.well-known/lane-processor.json';
     const now = Math.floor(Date.now() / 1000);
     const [merchantKey, walletKey, procKey] = await Promise.all([
@@ -330,8 +313,8 @@ describe('lane.tool', () => {
       generateLaneKeyPair({kid: 'w_step'}),
       generateLaneKeyPair({kid: 'p_step'}),
     ]);
-    const makeAuth = async (checkoutId: string, cartId: string, lineItems: CartMandate['line_items']) => {
-      const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.quotedCents, 0) || 1000;
+    const makeAuth = async (checkoutId: string, quoteId: string, lineItems: CartMandate['line_items']) => {
+      const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0) || 1000;
       const toolCall = {tool_name: 'run_metered', args_hash: '0'.repeat(64)};
       const cartHash = computeCartHash({
         resource: RESOURCE.href,
@@ -401,7 +384,7 @@ describe('lane.tool', () => {
           state: CheckoutState.AUTHORIZED,
           updatedAt: instantToProto(instantFromUnixSeconds(now), 'updated_at'),
           cartMandateJws,
-          cartId,
+          quoteId,
         },
         session: {
           checkoutId,
@@ -418,7 +401,7 @@ describe('lane.tool', () => {
     };
 
     const varAuth = await makeAuth('chk_var_1', 'sess_var', [
-      {id: 'tool:run_metered', version: 1, title: 'run_metered', quantity: 1, price: price.variable('per item', {quoteCents: 1000})},
+      {id: 'tool:run_metered', version: 1, title: 'run_metered', quantity: 1, price: price.variable('per item', {maxCentsPerCharge: 1_000_000, expectedCents: 1000})},
     ]);
     const fixedAuth = await makeAuth('chk_fix_1', 'sess_fix', [
       {id: 'tool:quick_fix', version: 1, title: 'quick_fix', quantity: 1, price: price.fixed(250)},
@@ -427,9 +410,12 @@ describe('lane.tool', () => {
     const recordedCharges: Array<{checkoutId: string; key: string; amount: bigint}> = [];
     const closedCheckouts: string[] = [];
     const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        freezeQuote: async (req) => frozenAnswer(req.quoteId, req.toolBinding?.tool === 'quick_fix' ? 'chk_fix_1' : 'chk_var_1'),
+      });
       on.service(CheckoutService, {
         openCheckout: async (req) => ({
-          outcome: {case: 'authorized', value: req.tool === 'quick_fix' ? fixedAuth : varAuth},
+          outcome: {case: 'authorized', value: req.checkoutId === 'chk_fix_1' ? fixedAuth : varAuth},
         }),
         closeCheckout: async (req) => {
           closedCheckouts.push(req.checkoutId);
@@ -508,10 +494,10 @@ describe('lane.tool', () => {
     });
 
     const badFixed = lane.paidTool<Record<string, never>>(
-      {name: 'bad_fixed', price: new VariablePrice({billing_terms: 'nope'}) as unknown as FixedPrice},
+      {name: 'bad_fixed', price: () => new VariablePrice({billing_terms: 'nope', open: {max_cents_per_charge: 1_000_000}}) as unknown as FixedPrice},
       () => 'never',
     );
-    await expect(badFixed({}, extra)).rejects.toThrow(/only supports fixed prices/);
+    await expect(badFixed({}, extra)).rejects.toThrow(/takes a fixed price/);
 
     const quickFix = lane.paidTool<{label: string}>(
       {name: 'quick_fix', price: 250},
@@ -525,10 +511,9 @@ describe('lane.tool', () => {
     const metered = lane.tool<{steps: string[]; triggerBlock?: boolean}>(
       {name: 'run_metered'},
       async (args, ctx) => {
-        await ctx.startBillingSession({
-          price: price.variable('per item', {quoteCents: 1000}),
-          autoClose: true,
-        });
+        const q = ctx.quote('sess_var');
+        await q.freeze({price: price.variable('per item', {maxCentsPerCharge: 1_000_000, expectedCents: 1000})});
+        await q.checkout({autoClose: true});
         if (args.triggerBlock) {
           await ctx.chargeStep('blocked', 500, () => {
             blockedWorkRan = true;
@@ -556,8 +541,9 @@ describe('lane.tool', () => {
     expect(parsed(okRes)).toEqual(['ok:aa', 'ok:bbb']);
     expect(okRes.structuredContent).toBeUndefined();
 
-    const sess = lane.as(ALICE).billingSession('sess_direct');
-    const started = await sess.start({price: price.variable('per item', {quoteCents: 1000})});
+    const sess = lane.as(ALICE).quote('sess_direct');
+    await sess.freeze({price: price.variable('per item', {maxCentsPerCharge: 1_000_000, expectedCents: 1000})});
+    const started = await sess.checkout();
     expect(started.paid).toBe(true);
     expect(sess.checkoutId).toBe('chk_var_1');
     const stepDirect = await sess.chargeStep('direct', 75, () => 42);

@@ -2,28 +2,29 @@ import {createHmac} from 'node:crypto';
 import {create} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
 import {Client, StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
-import {FixedPrice, computeProofHash, exportPublicJwks, generateLaneKeyPair, type CallerIdentity, type LaneKeyPair, type ProofEvidence} from '@getonlane/mcp-payments';
+import {FixedPrice, computeProofHash, type CallerIdentity, type ProofEvidence} from '@getonlane/mcp-payments';
+import {exportPublicJwks, generateLaneKeyPair, type LaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {HandoffStatus, PaymentReceiptStatusValue} from '../../../packages/mcp-payments/src/definitions.js';
 import {verifyCartMandateJws} from '../../../packages/mcp-payments/src/mandates/cart-mandate.js';
 import {verifyDeliveryAttestationJws, verifyOrderConfirmationJws} from '../../../packages/mcp-payments/src/mandates/receipts.js';
 import {CartMandate, computeCartHash, decodeCartMandateJws} from '../../../packages/mcp-payments/src/mandates/cart-mandate.js';
-import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../../../packages/mcp-payments/src/mandates/receipts.js';
+import {CHARGE_USAGE, ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../../../packages/mcp-payments/src/mandates/receipts.js';
 import {openPaymentMandateFromClaims} from '../../../packages/mcp-payments/src/mandates/open-payment-mandate.js';
 import {signPaymentReceiptJws, signSdJwtMandate} from '../../../packages/mcp-payments/fixtures/sd-jwt.fixture.js';
 import {
+  ApprovalRequiredSchema,
   BillingService,
   CheckoutService,
   CloseStatus,
   PaymentAuthorizedSchema,
-  PaymentRequiredSchema,
-  RequirePaymentRequestSchema,
+  QuoteService,
+  type FreezeQuoteRequest,
   type OpenCheckoutRequest,
-  type RequirePaymentRequest,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {SigningRequiredSchema, type SignedMandate as ProtoSignedMandate} from '@getonlane/mcp-payments-proto/common/v1';
 import {Checkout, type CheckoutSession} from '../../../packages/mcp-payments/src/checkout/checkout.js';
 import {authorizedFields, requiredFields} from '../../../packages/mcp-payments/src/checkout/handoff.js';
-import {BasePrice, lineItemFromWire} from '../../../packages/mcp-payments/src/line-items/prices.js';
+import {BasePrice, computeRatedChargeBounds, lineItemFromWire} from '../../../packages/mcp-payments/src/line-items/prices.js';
 import {definitionOf} from '../../../packages/mcp-payments/src/line-items/line-items.js';
 import {instantFromUnixSeconds} from '../../../packages/mcp-payments/src/lib/instant.js';
 import {stableJson} from '../../../packages/mcp-payments/src/lib/json.js';
@@ -55,7 +56,7 @@ const WEBHOOK_SECRET = `whsec_${Buffer.alloc(32, 'paid_tool').toString('base64')
 
 type CheckoutRecord = {
   checkoutId: string;
-  cartId: string;
+  quoteId: string;
   cartMandateJws: string;
   bundle: CheckoutSession;
   orderConfirmationJws?: string;
@@ -63,65 +64,88 @@ type CheckoutRecord = {
 };
 
 /**
- * Fake Lane Connect API serving `CheckoutService`, `BillingService`, `DisputeService`, and `PaymentMethodService`
+ * Fake Lane Connect API serving `QuoteService`, `CheckoutService`, `BillingService`, and `DisputeService`
  * (with `SigningRequired` round-trips for merchant-signed mandates). Verifies that `createPaidToolServer` works as a
  * pure thin Connect client with zero embedded server engine or store.
  */
 function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; processor: LaneKeyPair}) {
   const checkouts = new Map<string, CheckoutRecord>();
-  const byCartId = new Map<string, CheckoutRecord>();
+  const byQuoteId = new Map<string, CheckoutRecord>();
   const closes: Array<{checkoutId: string; orderConfirmationJws: string; deliveryAttestationJws?: string}> = [];
   const evidence: ProcessorCall[] = [];
   const charges: Array<{checkoutId: string; lineItemId?: string; amountCents: number}> = [];
   let seq = 0;
 
   const checkoutRoutes = (router: LaneMockRegistrar) => {
-    const requirePayment = async (req: RequirePaymentRequest) => {
-      const existing = byCartId.get(req.cartId);
-      if (existing && existing.bundle.status === CheckoutSessionStatus.Authorized) {
-        const pmClaims = openPaymentMandateFromClaims(JSON.parse(Buffer.from(existing.bundle.payment_mandate_jws!.split('.')[1]!, 'base64url').toString('utf8')));
-        const cm = decodeCartMandateJws(existing.cartMandateJws);
-        const now = instantFromUnixSeconds(Math.floor(Date.now() / 1000));
-        const checkout = new Checkout({
-          checkoutId: existing.checkoutId,
-          sessionId: existing.cartId,
-          version: 2,
-          state: CheckoutState.Authorized,
-          updatedAt: now,
-          cartMandateJws: existing.cartMandateJws,
-          approval: {url: existing.bundle.approval_url},
-          authorization: {
-            paymentMandateId: pmClaims.jti,
-            paymentId: 'esc_1',
-            processorClientId: PROCESSOR_CLIENT,
-            at: now,
-          },
-        });
-        return {
-          outcome: {
-            case: 'authorized' as const,
-            value: create(
-              PaymentAuthorizedSchema,
-              authorizedFields({
-                checkout,
-                session: existing.bundle,
-                lineItems: cm.line_items,
-                buyer: pmClaims.buyer ?? null,
-              }),
-            ),
-          },
-        };
-      }
+    const authorizedAnswer = (existing: CheckoutRecord) => {
+      const pmClaims = openPaymentMandateFromClaims(JSON.parse(Buffer.from(existing.bundle.payment_mandate_jws!.split('.')[1]!, 'base64url').toString('utf8')));
+      const cm = decodeCartMandateJws(existing.cartMandateJws);
+      const now = instantFromUnixSeconds(Math.floor(Date.now() / 1000));
+      const checkout = new Checkout({
+        checkoutId: existing.checkoutId,
+        quoteId: existing.quoteId,
+        version: 2,
+        state: CheckoutState.Authorized,
+        updatedAt: now,
+        cartMandateJws: existing.cartMandateJws,
+        approval: {url: existing.bundle.approval_url},
+        authorization: {
+          paymentMandateId: pmClaims.jti,
+          paymentId: 'esc_1',
+          processorClientId: PROCESSOR_CLIENT,
+          at: now,
+        },
+      });
+      return {
+        outcome: {
+          case: 'authorized' as const,
+          value: create(
+            PaymentAuthorizedSchema,
+            authorizedFields({
+              checkout,
+              session: existing.bundle,
+              lineItems: cm.line_items,
+              buyer: pmClaims.buyer ?? null,
+            }),
+          ),
+        },
+      };
+    };
 
-      const item = req.item ? definitionOf(req.item) : null;
+    const frozenAnswer = (record: CheckoutRecord, duplicate: boolean) => {
+      const cm = decodeCartMandateJws(record.cartMandateJws);
+      return {
+        outcome: {
+          case: 'frozen' as const,
+          value: {
+            quoteId: record.quoteId,
+            checkoutId: record.checkoutId,
+            cartMandateJws: record.cartMandateJws,
+            cartHash: cm.cart_hash,
+            lineItems: [],
+            expectedTotalCents: BigInt(cm.expected_total_cents),
+            maximumTotalCents: BigInt(cm.maximum_total_cents),
+            expiresAt: instantToProto(instantFromUnixSeconds(cm.exp), 'expires_at'),
+            duplicate,
+          },
+        },
+      };
+    };
+
+    const freezeQuote = async (req: FreezeQuoteRequest) => {
+      const existing = byQuoteId.get(req.quoteId);
+      if (existing) return frozenAnswer(existing, true);
+      if (req.lines.case !== 'inline') throw new Error('expected inline lines');
+      const lineInput = req.lines.value.lineItems[0]!;
+      const item = lineInput.itemRef.case === 'item' ? definitionOf(lineInput.itemRef.value) : null;
       if (!item) throw new Error('expected inline line item definition');
-      const price = BasePrice.fromProto(req.price, 'price');
+      const price = BasePrice.fromProto(lineInput.price, 'price');
       const line = lineItemFromWire({
         id: item.id,
         version: item.version ?? 1,
         title: item.title,
         description: item.description,
-        quantity: req.quantity ?? 1,
+        quantity: lineInput.quantity ?? 1,
         price,
         extensions: item.extensions,
       });
@@ -131,6 +155,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           ...(item.fulfillment?.requiredBuyerFields ?? []),
         ]),
       ];
+      const sub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
 
       const signed = readSigned(req.signedMandates);
       const signedCart = signed.find((m) => m.kind === 'cart');
@@ -138,15 +163,15 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         const checkoutId = `chk_paid_tool_${++seq}`;
         const now = Math.floor(Date.now() / 1000);
         const toolCall = {
-          tool_name: req.tool,
-          args_hash: req.argsHash,
-          ...(req.contractHash ? {contract_hash: req.contractHash} : {}),
+          tool_name: req.toolBinding?.tool ?? '',
+          args_hash: req.toolBinding?.argsHash ?? '',
+          ...(req.toolBinding?.contractHash ? {contract_hash: req.toolBinding.contractHash} : {}),
         };
-        const maxTotal = price.quotedCents * (req.quantity ?? 1);
+        const maxTotal = price.expectedCents * (lineInput.quantity ?? 1);
         const cartHash = computeCartHash({
           resource: RESOURCE,
           checkoutId,
-          sessionOwner: req.caller!.sub,
+          sessionOwner: sub,
           environment: 'sandbox',
           lineItems: [line],
           maximumTotalCents: maxTotal,
@@ -156,9 +181,9 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         });
         const unsigned = new CartMandate({
           iss: RESOURCE,
-          sub: req.caller!.sub,
+          sub,
           aud: PROCESSOR_CLIENT,
-          jti: `cm_${checkoutId}`,
+          jti: checkoutId,
           iat: now,
           exp: now + 900,
           checkout_id: checkoutId,
@@ -180,54 +205,52 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
       }
 
       const cm = await verifyCartMandateJws(signedCart!.jws, keys.merchant.publicKey);
-      const approvalUrl = `https://checkout.getonlane.com/approve/${encodeURIComponent(cm.checkout_id)}`;
+      const checkoutUrl = `https://pay.getonlane.com/checkouts/${encodeURIComponent(cm.checkout_id)}.cap`;
+      const approvalUrl = `https://checkout.getonlane.com/approve?checkout_url=${encodeURIComponent(checkoutUrl)}`;
       const record: CheckoutRecord = {
         checkoutId: cm.checkout_id,
-        cartId: req.cartId,
+        quoteId: req.quoteId,
         cartMandateJws: signedCart!.jws,
         bundle: {
           checkout_id: cm.checkout_id,
           status: CheckoutSessionStatus.AwaitingApproval,
           approval_url: approvalUrl,
+          checkout_url: checkoutUrl,
           amount_cents: cm.maximum_total_cents,
           currency: cm.currency,
           charge_count: 0,
         },
       };
       checkouts.set(cm.checkout_id, record);
-      byCartId.set(req.cartId, record);
+      byQuoteId.set(req.quoteId, record);
+      return frozenAnswer(record, false);
+    };
 
+    const openCheckout = async (req: OpenCheckoutRequest) => {
+      const record = checkouts.get(req.checkoutId);
+      if (!record) throw new Error(`unknown checkout ${req.checkoutId}`);
+      if (record.bundle.status === CheckoutSessionStatus.Authorized) return authorizedAnswer(record);
+      const cm = decodeCartMandateJws(record.cartMandateJws);
       return {
         outcome: {
-          case: 'paymentRequired' as const,
+          case: 'approvalRequired' as const,
           value: create(
-            PaymentRequiredSchema,
+            ApprovalRequiredSchema,
             requiredFields({
               status: HandoffStatus.PaymentRequired,
               merchant_mcp_url: RESOURCE,
               checkout_id: cm.checkout_id,
-              tool: req.tool,
+              tool: req.toolBinding?.tool ?? '',
               maximum_total_cents: cm.maximum_total_cents,
-              predicted_budget_cents: cm.predicted_budget_cents,
+              expected_total_cents: cm.expected_total_cents,
               currency: cm.currency,
               line_items: cm.line_items,
               ...(cm.requested_buyer_fields ? {requested_buyer_fields: cm.requested_buyer_fields} : {}),
               accepted_processors: [{processor_client_id: PROCESSOR_CLIENT, name: 'Lane Pay'}],
-              supported_payment_methods: [
-                {
-                  method: 'wallet',
-                  name: 'Lane Wallet',
-                  description: 'Approve checkout in Lane Wallet',
-                  tool: 'lane_wallet.approve_checkout',
-                  arguments: {checkout_id: cm.checkout_id},
-                },
-                {
-                  method: 'hosted_card',
-                  name: 'Card',
-                  description: 'Pay with card',
-                  approval_url: approvalUrl,
-                  save_card_option: 'optional',
-                },
+              checkout_url: record.bundle.checkout_url!,
+              wallets: [
+                {wallet_id: 'lane', name: 'Lane Wallet', checkout_url: record.bundle.checkout_url!, tool: 'lane_wallet.approve_checkout'},
+                {wallet_id: 'hosted', name: 'Card', checkout_url: record.bundle.checkout_url!, approval_url: record.bundle.approval_url!},
               ],
               next_step: 'Ask the user to approve payment and retry.',
             }),
@@ -236,31 +259,16 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
       };
     };
 
-    const openCheckout = (req: OpenCheckoutRequest) => {
-      const line = req.lineItems[0]!;
-      return requirePayment(
-        create(RequirePaymentRequestSchema, {
-          cartId: req.cartId,
-          caller: req.caller,
-          tool: req.tool ?? '',
-          argsHash: req.argsHash ?? '',
-          contractHash: req.contractHash,
-          item: line.itemRef.case === 'item' ? line.itemRef.value : undefined,
-          price: line.price,
-          quantity: line.quantity,
-          requiredBuyerFields: req.requiredBuyerFields,
-          clientSigning: req.clientSigning,
-          signedMandates: req.signedMandates,
-        }),
-      );
-    };
-
+    router.service(QuoteService, {freezeQuote});
     router.service(BillingService, {
       emitCharge: async (req) => {
         const record = checkouts.get(req.checkoutId);
         if (!record) throw new Error(`unknown checkout ${req.checkoutId}`);
         const line = decodeCartMandateJws(record.cartMandateJws).line_items.find((p) => p.id === req.lineItemId)!;
-        const amount = req.amountCents === undefined ? (line.price as FixedPrice).amount_cents : Number(req.amountCents);
+        const usage = req.usage ? CHARGE_USAGE.fromProto(req.usage) : undefined;
+        const rate = line.price.type === 'variable' ? line.price.rate : undefined;
+        const amount =
+          usage && rate ? computeRatedChargeBounds(usage.quantity, rate).defaultCents : req.amountCents === undefined ? (line.price as FixedPrice).amount_cents : Number(req.amountCents);
         const pmClaims = openPaymentMandateFromClaims(JSON.parse(Buffer.from(record.bundle.payment_mandate_jws!.split('.')[1]!, 'base64url').toString('utf8')));
         const unsigned = new ChargeReceipt({
           iss: RESOURCE,
@@ -271,6 +279,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           idempotency_key: req.idempotencyKey!,
           ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
           amount_cents: amount,
+          ...(usage ? {usage} : {}),
         });
         const signed = readSigned(req.signedMandates).find((m) => m.kind === 'charge_receipt');
         if (!signed) {
@@ -281,7 +290,6 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
       },
     });
     router.service(CheckoutService, {
-      requirePayment,
       openCheckout,
       closeCheckout: async (req) => {
         const record = checkouts.get(req.checkoutId);
@@ -345,7 +353,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         const instant = instantFromUnixSeconds(now);
         const closed = new Checkout({
           checkoutId: record.checkoutId,
-          sessionId: record.cartId,
+          quoteId: record.quoteId,
           version: 3,
           state: CheckoutState.Closed,
           updatedAt: instant,
@@ -447,9 +455,9 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     const handoff = JSON.parse(handoffRes.content[0]!.text);
     expect(handoff.status).toBe(HandoffStatus.PaymentRequired);
     expect(handoff.tool).toBe('generate_report');
-    expect(handoff.supported_payment_methods).toEqual([
-      expect.objectContaining({method: 'wallet', tool: 'lane_wallet.approve_checkout', arguments: {checkout_id: handoff.checkout_id}}),
-      expect.objectContaining({method: 'hosted_card', approval_url: `https://checkout.getonlane.com/approve/${handoff.checkout_id}`}),
+    expect(handoff.wallets).toEqual([
+      {wallet_id: 'lane', name: 'Lane Wallet', checkout_url: handoff.checkout_url, tool: 'lane_wallet.approve_checkout'},
+      {wallet_id: 'hosted', name: 'Card', checkout_url: handoff.checkout_url, approval_url: `https://checkout.getonlane.com/approve?checkout_url=${encodeURIComponent(handoff.checkout_url)}`},
     ]);
     expect(handoff).not.toHaveProperty('hosted_form_url');
 
@@ -520,7 +528,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     // 6. Mandate-native buyer fields (`send_printed_brief`) locked on CartMandate -> disclosed directly on OpenPaymentMandate.buyer!
     const pHandoffRes = (await agent.callTool({
       name: 'send_printed_brief',
-      arguments: {ticker: 'NVDA', cart_id: 'cart_brief_1'},
+      arguments: {ticker: 'NVDA', quote_id: 'cart_brief_1'},
     })) as {content: Array<{text: string}>};
     const pHandoff = JSON.parse(pHandoffRes.content[0]!.text);
     expect(pHandoff.status).toBe(HandoffStatus.PaymentRequired);
@@ -584,7 +592,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
 
     const pRetryCall = (await agent.callTool({
       name: 'send_printed_brief',
-      arguments: {ticker: 'NVDA', cart_id: 'cart_brief_1'},
+      arguments: {ticker: 'NVDA', quote_id: 'cart_brief_1'},
     })) as {content: Array<{text: string}>; _meta?: Record<string, unknown>};
     expect(pRetryCall.content[0]?.text).toContain('buyer@example.com');
     expect(pRetryCall._meta).toBeUndefined();
@@ -638,7 +646,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     await agent.close();
   });
 
-  it('bills the usage tool `screen_tickers` per ticker on one session cart: the handler does not run before the approval, and the session stays open', async () => {
+  it('bills the usage tool `screen_tickers` per ticker on one quote: the handler does not run before the approval, and the session stays open', async () => {
     const [merchantSig, walletIss, procSig] = await Promise.all([generateLaneKeyPair({kid: 'pt-sig-2'}), generateLaneKeyPair(), generateLaneKeyPair()]);
     const outbound = fakeLaneConnectApi({merchant: merchantSig, wallet: walletIss, processor: procSig});
     const srv = createPaidToolServer({
@@ -651,7 +659,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     });
     const agent = await makeClient(srv.fetch, 'agent');
     const screen = async (tickers: string[]) =>
-      ((await agent.callTool({name: 'screen_tickers', arguments: {session_id: 's1', tickers}})) as {content: Array<{text: string}>}).content[0]!.text;
+      ((await agent.callTool({name: 'screen_tickers', arguments: {quote_id: 's1', tickers}})) as {content: Array<{text: string}>}).content[0]!.text;
 
     const handoff = JSON.parse(await screen(['NVDA', 'AAPL']));
     expect(handoff).toMatchObject({status: HandoffStatus.PaymentRequired, tool: '', maximum_total_cents: 1000});

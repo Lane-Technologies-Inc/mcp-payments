@@ -1,30 +1,8 @@
-import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync} from 'node:fs';
-import {create, type DescService} from '@bufbuild/protobuf';
-import {timestampFromMs} from '@bufbuild/protobuf/wkt';
-import {createConnectRouter, type ServiceImpl} from '@connectrpc/connect';
-import {createFetchHandler} from '@connectrpc/connect/protocol';
-import {RefusalCode, type LineItem as ProtoLineItem} from '@getonlane/mcp-payments-proto/common/v1';
-import {
-  BillingService,
-  CartSchema,
-  CartService,
-  CheckoutService,
-  CheckoutSessionStatus,
-  CheckoutState,
-  CloseStatus,
-  PaymentAuthorizedSchema,
-  PaymentRequiredSchema,
-  SavePaymentMethodMode,
-  type CartEntry as ProtoCartEntry,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {
-  LANE_PROCESSOR,
-  generateLaneKeyPair,
-  type LaneKeyPair,
-} from '@getonlane/mcp-payments';
+import {generateLaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {exportJWK, generateKeyPair, SignJWT} from 'jose';
 import {describe, expect, it} from 'vitest';
+import {templateProcessor} from '../../../packages/mcp-payments/fixtures/template-processor.fixture.js';
 import {createOAuthPaidServer} from './app.js';
 import {readOAuthClientConfig, readOAuthServerConfig} from './config.js';
 import {OAuthMcpClient} from './oauth-client.js';
@@ -40,444 +18,15 @@ import {
 import {createOAuthTokenVerifier, OAuthVerificationError} from './oauth-verifier.js';
 
 const RESOURCE = new URL('https://oauth-shop.example/mcp');
-const PROCESSOR_CLIENT = 'https://pay.getonlane.com/.well-known/lane-processor.json';
 
-function sha256Hex(value: string): string {
-  return `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;
-}
-
-async function signCompactJwt(
-  keyPair: LaneKeyPair,
-  typ: string,
-  claims: Record<string, unknown>,
-): Promise<string> {
-  return new SignJWT(claims)
-    .setProtectedHeader({alg: keyPair.alg ?? 'ES256', kid: keyPair.kid, typ})
-    .sign(keyPair.privateKey);
-}
-
-type MockSession = {
-  ownerSub: string;
-  lines: ProtoCartEntry[];
-  frozenFor?: string;
-};
-
-type MockCheckout = {
-  checkoutId: string;
-  cartId: string;
-  ownerSub: string;
-  clientResource?: string;
-  lineItems: ProtoLineItem[];
-  maximumTotalCents: bigint;
-  approved: boolean;
-  closed: boolean;
-  cartMandateJws: string;
-  paymentMandateJws: string;
-  paymentReceiptJws: string;
-};
-
-function centsOf(line: ProtoLineItem): bigint {
-  const qty = BigInt(line.quantity || 1);
-  const t = line.price?.type;
-  if (!t) return 0n;
-  if (t.case === 'fixed') return t.value.amountCents * qty;
-  if (t.case === 'variable') return t.value.quoteCents ?? 0n;
-  return 0n;
-}
-
-async function createMockLaneProcessor(merchantKey: LaneKeyPair) {
-  const processorKey = await generateLaneKeyPair({kid: 'proc-oauth-1'});
-  const checkouts = new Map<string, MockCheckout>();
-  const sessions = new Map<string, MockSession>();
-  const charges: Array<{checkoutId: string; amountCents: bigint; idempotencyKey: string}> = [];
-  let seq = 0;
-
-  const sessionKey = (sub: string, cartId: string) => `${sub}::${cartId}`;
-  const getSession = (sub: string, cartId: string): MockSession => {
-    const key = sessionKey(sub, cartId);
-    let session = sessions.get(key);
-    if (!session) {
-      session = {ownerSub: sub, lines: []};
-      sessions.set(key, session);
-    }
-    return session;
-  };
-
-  const toProtoCart = (cartId: string, session: MockSession) =>
-    create(CartSchema, {
-      cartId,
-      currency: 'USD',
-      lineItems: session.lines,
-      ...(session.frozenFor ? {checkoutId: session.frozenFor} : {}),
-    });
-
-  const router = createConnectRouter();
-  const mount = <S extends DescService>(service: S, impl: Partial<ServiceImpl<S>>) => {
-    const full = Object.fromEntries(
-      service.methods.map((m) => [
-        m.localName,
-        (impl as Record<string, unknown>)[m.localName] ?? (async () => create(m.output)),
-      ]),
-    );
-    router.service(service, full as unknown as Partial<ServiceImpl<S>>);
-  };
-
-  mount(CartService, {
-    getCart: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getSession(ownerSub, req.cartId);
-      return {outcome: {case: 'cart', value: toProtoCart(req.cartId, session)}};
-    },
-  });
-
-  mount(CheckoutService, {
-    openCheckout: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getSession(ownerSub, req.cartId);
-      if (session.frozenFor) {
-        const existing = checkouts.get(session.frozenFor);
-        if (existing && existing.ownerSub === ownerSub) {
-          if (existing.approved) {
-            const nowTs = timestampFromMs(Date.now());
-            return {
-              outcome: {
-                case: 'authorized',
-                value: create(PaymentAuthorizedSchema, {
-                  checkout: {
-                    checkoutId: existing.checkoutId,
-                    cartId: existing.cartId,
-                    version: 2,
-                    state: existing.closed ? CheckoutState.CLOSED : CheckoutState.AUTHORIZED,
-                    updatedAt: nowTs,
-                    cartMandateJws: existing.cartMandateJws,
-                    approval: {url: `https://checkout.getonlane.com/ap2?checkout_id=${existing.checkoutId}`},
-                    authorization: {
-                      paymentMandateId: `pm_${existing.checkoutId}`,
-                      paymentId: `pay_${existing.checkoutId}`,
-                      processorClientId: PROCESSOR_CLIENT,
-                      authorizedAt: nowTs,
-                    },
-                  },
-                  session: {
-                    checkoutId: existing.checkoutId,
-                    status: CheckoutSessionStatus.AUTHORIZED,
-                    amountCents: existing.maximumTotalCents,
-                    currency: 'USD',
-                    chargeCount: 0,
-                    approvalUrl: `https://checkout.getonlane.com/ap2?checkout_id=${existing.checkoutId}`,
-                    paymentMandateJws: existing.paymentMandateJws,
-                    paymentReceiptJws: existing.paymentReceiptJws,
-                    subscriptions: [],
-                  },
-                  lineItems: existing.lineItems,
-                }),
-              },
-            };
-          }
-          return {
-            outcome: {
-              case: 'paymentRequired',
-              value: create(PaymentRequiredSchema, {
-                checkoutId: existing.checkoutId,
-                currency: 'USD',
-                maximumTotalCents: existing.maximumTotalCents,
-                lineItems: existing.lineItems,
-                supportedPaymentMethods: [
-                  {
-                    method: {
-                      case: 'hostedCard',
-                      value: {
-                        name: 'Card',
-                        description: 'Pay with card',
-                        approvalUrl: `https://checkout.getonlane.com/ap2?checkout_id=${existing.checkoutId}`,
-                        saveCardOption: SavePaymentMethodMode.OPTIONAL,
-                      },
-                    },
-                  },
-                ],
-                nextStep: 'Approve payment and retry.',
-              }),
-            },
-          };
-        }
-      }
-
-      const lineItems: ProtoLineItem[] = req.lineItems.map((l) => {
-        const def = l.itemRef.case === 'item' ? l.itemRef.value : undefined;
-        const id = def?.id ?? (l.itemRef.case === 'lineItemId' ? l.itemRef.value : 'item');
-        return {
-          $typeName: 'mcp_payments.common.v1.LineItem',
-          id,
-          version: def?.version ?? 1,
-          title: def?.title ?? id,
-          description: def?.description,
-          quantity: l.quantity ?? 1,
-          price: l.price,
-        };
-      });
-      const maxTotal = lineItems.reduce((sum, l) => sum + centsOf(l), 0n);
-      const checkoutId = `chk_oauth_${++seq}`;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const cartHash = sha256Hex(`${checkoutId}:${req.cartId}:${ownerSub}`);
-      const cartMandateJws = await signCompactJwt(merchantKey, 'ap2+cart+jwt', {
-        vct: 'mandate.cart.1',
-        iss: RESOURCE.href,
-        sub: ownerSub,
-        aud: PROCESSOR_CLIENT,
-        jti: `cm_${checkoutId}`,
-        iat: nowSec,
-        exp: nowSec + 900,
-        checkout_id: checkoutId,
-        cart_hash: cartHash,
-        environment: 'sandbox',
-        currency: 'USD',
-        maximum_total_cents: Number(maxTotal),
-        line_items: lineItems.map((l) => ({
-          id: l.id,
-          version: l.version,
-          title: l.title,
-          quantity: l.quantity,
-          price:
-            l.price?.type.case === 'variable'
-              ? {
-                  type: 'variable',
-                  billing_terms: l.price.type.value.billingTerms || 'metered usage',
-                  quote_cents: Number(l.price.type.value.quoteCents ?? 0n),
-                }
-              : {type: 'fixed', amount_cents: Number(centsOf(l))},
-        })),
-        tool_call: {tool_name: req.tool ?? '', args_hash: req.argsHash ?? ''},
-        accepted_processors: [PROCESSOR_CLIENT],
-      });
-      const paymentMandateJws = await signCompactJwt(processorKey, 'mandate+sd-jwt', {
-        vct: 'mandate.payment.open.1',
-        iss: 'https://id.getonlane.com',
-        sub: ownerSub,
-        aud: PROCESSOR_CLIENT,
-        jti: `pm_${checkoutId}`,
-        iat: nowSec,
-        exp: nowSec + 3600,
-        checkout_id: checkoutId,
-        environment: 'sandbox',
-        constraints: {
-          'payment.budget': {max: Number(maxTotal), currency: 'USD'},
-          'payment.cart_hash': cartHash,
-        },
-      });
-      const paymentReceiptJws = await signCompactJwt(processorKey, 'ap2+receipt+jwt', {
-        vct: 'mandate.receipt.1',
-        iss: PROCESSOR_CLIENT,
-        sub: ownerSub,
-        aud: RESOURCE.href,
-        jti: `pr_${checkoutId}`,
-        iat: nowSec,
-        payment_id: `pay_${checkoutId}`,
-        payment_mandate_id: `pm_${checkoutId}`,
-        amount: {value: Number(maxTotal), currency: 'USD'},
-        payment_status: {state: 'authorized'},
-        payment_method_details: {
-          rail: 'card',
-          environment: 'sandbox',
-          cart_hash: cartHash,
-          checkout_id: checkoutId,
-        },
-      });
-      const record: MockCheckout = {
-        checkoutId,
-        cartId: req.cartId,
-        ownerSub,
-        ...(req.caller?.clientResource ? {clientResource: req.caller.clientResource} : {}),
-        lineItems,
-        maximumTotalCents: maxTotal,
-        approved: false,
-        closed: false,
-        cartMandateJws,
-        paymentMandateJws,
-        paymentReceiptJws,
-      };
-      checkouts.set(checkoutId, record);
-      session.frozenFor = checkoutId;
-
-      return {
-        outcome: {
-          case: 'paymentRequired',
-          value: create(PaymentRequiredSchema, {
-            checkoutId,
-            currency: 'USD',
-            maximumTotalCents: maxTotal,
-            lineItems,
-            supportedPaymentMethods: [
-              {
-                method: {
-                  case: 'hostedCard',
-                  value: {
-                    name: 'Card',
-                    description: 'Pay with card',
-                    approvalUrl: `https://checkout.getonlane.com/ap2?checkout_id=${checkoutId}`,
-                    saveCardOption: SavePaymentMethodMode.OPTIONAL,
-                  },
-                },
-              },
-            ],
-            nextStep: 'Approve payment and retry.',
-          }),
-        },
-      };
-    },
-    getCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) return {outcome: {case: 'read', value: {}}};
-      return {
-        outcome: {
-          case: 'read',
-          value: {
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.cartId,
-              version: 2,
-              state: record.closed
-                ? CheckoutState.CLOSED
-                : record.approved
-                  ? CheckoutState.AUTHORIZED
-                  : CheckoutState.AWAITING_APPROVAL,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-            },
-          },
-        },
-      };
-    },
-    closeCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      record.closed = true;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const confirmationJws = await signCompactJwt(merchantKey, 'ap2+order+jwt', {
-        vct: 'mandate.order.1',
-        iss: RESOURCE.href,
-        sub: record.ownerSub,
-        aud: PROCESSOR_CLIENT,
-        jti: `ord_${record.checkoutId}`,
-        iat: nowSec,
-        exp: nowSec + 900,
-        order_id: req.orderId,
-        checkout_id: record.checkoutId,
-        cart_hash: sha256Hex(`${record.checkoutId}:${record.cartId}:${record.ownerSub}`),
-        payment_mandate_id: `pm_${record.checkoutId}`,
-        ...(req.proofHash ? {proof_hash: req.proofHash} : {}),
-      });
-      return {
-        outcome: {
-          case: 'closed',
-          value: {
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.cartId,
-              version: 3,
-              state: CheckoutState.CLOSED,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-              order: {orderId: req.orderId, confirmationJws},
-            },
-            status: req.proofHash ? CloseStatus.DELIVERED : CloseStatus.CLOSED,
-            orderId: req.orderId,
-            checkoutId: record.checkoutId,
-            cartHash: sha256Hex(`${record.checkoutId}:${record.cartId}:${record.ownerSub}`),
-            paymentMandateId: `pm_${record.checkoutId}`,
-            paymentId: `pay_${record.checkoutId}`,
-            confirmedAt: timestampFromMs(Date.now()),
-            ...(req.proofHash ? {proofHash: req.proofHash} : {}),
-          },
-        },
-      };
-    },
-    cancelCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      record.closed = true;
-      return {
-        outcome: {
-          case: 'cancelled',
-          value: {
-            checkoutId: record.checkoutId,
-            paymentId: `pay_${record.checkoutId}`,
-            reason: req.reason,
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.cartId,
-              version: 3,
-              state: CheckoutState.CANCELLED,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-            },
-          },
-        },
-      };
-    },
-  });
-
-  mount(BillingService, {
-    emitCharge: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      const amountCents = req.amountCents ?? record.maximumTotalCents;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const idempotencyKey = req.idempotencyKey ?? `step_${charges.length + 1}`;
-      charges.push({checkoutId: req.checkoutId, amountCents, idempotencyKey});
-      const receiptJws = await signCompactJwt(merchantKey, 'ap2+charge+jwt', {
-        vct: 'mandate.charge.1',
-        iss: RESOURCE.href,
-        jti: `rcp_${idempotencyKey}`,
-        iat: nowSec,
-        checkout_id: record.checkoutId,
-        payment_mandate_id: `pm_${record.checkoutId}`,
-        idempotency_key: idempotencyKey,
-        amount_cents: Number(amountCents),
-      });
-      return {
-        outcome: {
-          case: 'recorded',
-          value: {
-            duplicate: false,
-            chargeReceipt: {
-              jws: receiptJws,
-              receiptId: `rcp_${idempotencyKey}`,
-              checkoutId: record.checkoutId,
-              paymentMandateId: `pm_${record.checkoutId}`,
-              idempotencyKey,
-              amountCents,
-              issuedAt: timestampFromMs(Date.now()),
-            },
-          },
-        },
-      };
-    },
-  });
-
-  const apiOrigin = new URL(LANE_PROCESSOR.baseUrl).origin;
-  const handlers = new Map(router.handlers.map((h) => [h.requestPath, createFetchHandler(h)]));
-  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-    const req = new Request(input, init);
-    const url = new URL(req.url);
-    const handler = url.origin === apiOrigin ? handlers.get(url.pathname) : undefined;
-    if (handler) return handler(req);
-    throw new Error(`Unexpected external fetch in unit test: ${req.url}`);
-  }) as typeof fetch;
-
+async function createMockLaneProcessor() {
+  const processor = await templateProcessor(RESOURCE);
   return {
-    fetchImpl,
-    checkouts,
-    charges,
-    approve(checkoutId: string) {
-      const record = checkouts.get(checkoutId);
-      if (!record) throw new Error(`Unknown checkout ${checkoutId}`);
-      record.approved = true;
+    fetchImpl: processor.fetchImpl,
+    checkouts: processor.checkouts,
+    approve: (checkoutId: string) => processor.approve(checkoutId),
+    get charges() {
+      return [...processor.checkouts.values()].flatMap((c) => c.charges);
     },
   };
 }
@@ -564,7 +113,7 @@ describe('oauth-client-server template', () => {
 
   it('challenges unauthenticated /mcp requests with RFC 9728 WWW-Authenticate and serves metadata', async () => {
     const merchantKey = await generateLaneKeyPair({kid: 'oauth-srv-1'});
-    const mockLane = await createMockLaneProcessor(merchantKey);
+    const mockLane = await createMockLaneProcessor();
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
       clientId: 'lane_cid_test_1',
@@ -593,7 +142,7 @@ describe('oauth-client-server template', () => {
 
   it('completes OAuth 2.1 DCR + PKCE S256 end-to-end with @getonlane/mcp-payments fixed and metered tools', async () => {
     const merchantKey = await generateLaneKeyPair({kid: 'oauth-srv-2'});
-    const mockLane = await createMockLaneProcessor(merchantKey);
+    const mockLane = await createMockLaneProcessor();
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
       clientId: 'lane_cid_test_1',
@@ -631,9 +180,9 @@ describe('oauth-client-server template', () => {
       };
       expect(handoff.status).toBe('payment_required');
       expect(handoff.maximum_total_cents).toBe(250);
-      expect(mockLane.checkouts.get(handoff.checkout_id)?.ownerSub).toBe('usr_alice_oauth');
+      expect(mockLane.checkouts.get(handoff.checkout_id)?.sub).toBe('usr_alice_oauth');
 
-      mockLane.approve(handoff.checkout_id);
+      await mockLane.approve(handoff.checkout_id);
 
       const secondPaid = await mcp.callTool({
         name: 'run_analysis',
@@ -656,7 +205,7 @@ describe('oauth-client-server template', () => {
       expect(meteredHandoff.status).toBe('payment_required');
       expect(meteredHandoff.maximum_total_cents).toBe(150);
 
-      mockLane.approve(meteredHandoff.checkout_id);
+      await mockLane.approve(meteredHandoff.checkout_id);
 
       const secondMetered = await mcp.callTool({
         name: 'start_metered_job',
@@ -679,7 +228,7 @@ describe('oauth-client-server template', () => {
   it('supports HTTPS CIMD client attribution, refresh-token rotation, and client_credentials M2M grant', async () => {
     let clockMs = Date.now();
     const merchantKey = await generateLaneKeyPair({kid: 'oauth-srv-3'});
-    const mockLane = await createMockLaneProcessor(merchantKey);
+    const mockLane = await createMockLaneProcessor();
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
       clientId: 'lane_cid_test_1',
@@ -869,7 +418,7 @@ describe('oauth-client-server template', () => {
     await expect(wrongAudVerifier.verifyBearerToken(wrongAudJwt)).rejects.toBeInstanceOf(OAuthVerificationError);
 
     const merchantKey = await generateLaneKeyPair({kid: 'oauth-srv-4'});
-    const mockLane = await createMockLaneProcessor(merchantKey);
+    const mockLane = await createMockLaneProcessor();
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
       clientId: 'lane_cid_test_1',

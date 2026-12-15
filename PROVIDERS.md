@@ -1,6 +1,6 @@
 # Wallet & Payment Processor Registry
 
-`@getonlane/mcp-payments` works with any payment processor or buyer wallet that implements the open `mcp_payments.processor.v1` Connect contract and AP2 mandate verification rules.
+`@getonlane/mcp-payments` works with any payment processor or buyer wallet that implements the open `mcp_payments.merchant.v1` and `mcp_payments.processor.v1` Connect contract, serves `mcp_payments.wallet.v1.CheckoutService` at each `checkout_url`, and follows the AP2 mandate verification rules.
 
 A provider needs **no row in this file** and **no SDK release** to work. Merchants pass any `mcp_payments.registry.v1.Provider` JSON document at runtime via `defineProvider(json)`. This registry tracks built-in providers (`packages/mcp-payments/src/providers.json`), reference test implementations, and community-listed wallets and payment processors.
 
@@ -8,9 +8,9 @@ A provider needs **no row in this file** and **no SDK release** to work. Merchan
 
 | Provider ID | Display Name | Base URL | Hosted Checkout | Protocol & Version | Auth Scheme | Keys (Issuer / JWKS) | Services | Status | Maintainer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `lane` | Lane Pay | `https://pay.getonlane.com` | `https://checkout.getonlane.com/ap2` | Connect (`2026-12-08`) | `AUTH_SCHEME_BASIC` | Issuer: `https://pay.getonlane.com/.well-known/lane-processor.json`<br>JWKS: `https://pay.getonlane.com/.well-known/jwks.json`<br>Merchant JWKS: `https://id.getonlane.com/merchants/{merchant_id}/.well-known/jwks.json` | `CartService`, `LineItemService` (built-in manifest in `providers.json`; hosted checkout & billing active on Lane) | Built-in (`LANE_PROCESSOR`) | Lane |
-| `acme-processor` | Acme Reference Payment Processor | `https://pay.acme-processor.example` (local template) | `https://pay.acme-processor.example/approve` | Connect (`2026-12-08`) | `AUTH_SCHEME_BEARER_API_KEY` | Example keys in [`examples/custom-processor/provider.json`](./examples/custom-processor/provider.json) | `ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService`, `WalletService` | Example starter | Lane |
-| `reference` | Reference In-Memory Processor | Local in-process | In-memory | Connect (`2026-12-08`) | `AUTH_SCHEME_BEARER_API_KEY` | Ephemeral test keys | All 13 services (`MERCHANT_SERVICES`, `PAYMENT_PROCESSOR_SERVICES`, `WALLET_SERVICES`) | Conformance & test harness | Lane |
+| `lane` | Lane Pay | `https://pay.getonlane.com` | `https://checkout.getonlane.com/ap2` | Connect (`2026-12-08`) | `AUTH_SCHEME_BASIC` | Issuer: `https://pay.getonlane.com/.well-known/lane-processor.json`<br>JWKS: `https://pay.getonlane.com/.well-known/jwks.json`<br>Merchant JWKS: `https://id.getonlane.com/merchants/{merchant_id}/.well-known/jwks.json` | `QuoteService`, `LineItemService` (built-in manifest in `providers.json`; hosted checkout & billing active on Lane) | Built-in (`LANE_PROCESSOR`) | Lane |
+| `acme-processor` | Acme Reference Payment Processor | `https://pay.acme-processor.example` (local template) | `https://pay.acme-processor.example/approve` | Connect (`2026-12-08`) | `AUTH_SCHEME_BEARER_API_KEY` | Example keys in [`examples/custom-processor/provider.json`](./examples/custom-processor/provider.json) | `CheckoutService`, `BillingService`, `DisputeService` (wallet `CheckoutService` at each `checkout_url`) | Example starter | Lane |
+| `reference` | Reference In-Memory Processor | Local in-process | In-memory | Connect (`2026-12-08`) | `AUTH_SCHEME_BEARER_API_KEY` | Ephemeral test keys | All 11 services (the 7 merchant services, the 3 processor services and the wallet `CheckoutService`) | Conformance & test harness | Lane |
 
 ## Wallets (`ROLE_WALLET`)
 
@@ -26,7 +26,8 @@ The approval MCP tool reads `<connection>.<tool>`. An agent client shows a tool 
 Load any provider's published JSON entry with `defineProvider` and pass it to `createLanePayments`. The SDK validates every field and fetches nothing on its own.
 
 ```ts
-import {createLanePayments, defineProvider} from '@getonlane/mcp-payments';
+import {createLanePayments} from '@getonlane/mcp-payments';
+import {defineProvider} from '@getonlane/mcp-payments/providers';
 import acmePay from './acme-pay.provider.json' with {type: 'json'};
 import acmeWallet from './acme-wallet.provider.json' with {type: 'json'};
 
@@ -52,15 +53,15 @@ Pass `clientId` and `clientSecret` (sets `authorization: Basic base64(clientId:c
 | `AUTH_SCHEME_HMAC_SHA256` | `headers: ({path, body}) => signRequest(path, body)` | Signed timestamp, RPC path, and protobuf body digest |
 | `AUTH_SCHEME_MTLS` / `AUTH_SCHEME_NONE` | Omit credentials and `headers` (or pass custom `fetchImpl`) | TLS client cert or unauthenticated local mesh |
 
-## Service domains (`mcp_payments.processor.v1`)
+## Service domains
 
 Processors list the Connect services they serve in `processor.services`. Source `.proto` definitions, `buf.yaml`, `buf.gen.yaml`, and generated descriptors live in `@getonlane/mcp-payments-proto`:
 
 | Domain | Proto file | Services |
 | --- | --- | --- |
-| Merchant host (`MERCHANT_SERVICES`) | `merchant.proto` | `CartService`, `LineItemService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` |
-| Payment processor (`PAYMENT_PROCESSOR_SERVICES`) | `payment_processor.proto` | `ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` |
-| Wallet (`WALLET_SERVICES`) | `wallet.proto` | `WalletService` |
+| Merchant host (`mcp_payments.merchant.v1`) | `merchant/v1/merchant.proto` | `QuoteService`, `LineItemService`, `CheckoutService`, `BillingService`, `IdentityService`, `DisputeService`, `MandateSigningService` |
+| Payment processor (`mcp_payments.processor.v1`) | `processor/v1/payment_processor.proto` | `CheckoutService`, `BillingService`, `DisputeService` |
+| Wallet (`mcp_payments.wallet.v1`, served at each `checkout_url`, not listed in `processor.services`) | `wallet/v1/checkout.proto` | `CheckoutService` (`GetCheckout`, `SubmitApproval`, `Decline`, `Revoke`) |
 
 ## Listing your wallet or payment processor
 
@@ -86,11 +87,9 @@ To list a wallet or payment processor in this registry, open a pull request to t
      "processor": {
        "hostedCheckoutUrl": "https://checkout.acme.example/ap2",
        "services": [
-         "mcp_payments.processor.v1.ProcessorSessionService",
-         "mcp_payments.processor.v1.ProcessorBillingService",
-         "mcp_payments.processor.v1.BuyerVaultService",
-         "mcp_payments.processor.v1.ProcessorDisputeService",
-         "mcp_payments.processor.v1.WalletService"
+         "mcp_payments.processor.v1.CheckoutService",
+         "mcp_payments.processor.v1.BillingService",
+         "mcp_payments.processor.v1.DisputeService"
        ]
      }
    }
@@ -121,6 +120,9 @@ To list a wallet or payment processor in this registry, open a pull request to t
    ```sh
    npx mcp-payments-conformance \
      --provider ./provider.json \
-     --api-key "$PROCESSOR_API_KEY"
+     --header "authorization: Bearer $PROCESSOR_API_KEY" \
+     --wallet ./test-wallet.provider.json \
+     --wallet-key-jwk ./test-wallet.private.jwk
    ```
+   The suite drives your processor through `createLanePayments` and plays the test wallet at each `checkout_url`. A wallet vendor runs `runWalletConformance` from `@getonlane/mcp-payments/providers/conformance` against its wallet.
 4. **Add your row:** Add your processor or wallet row to the appropriate table above (and, if requesting a built-in SDK export, add the canonical entry to `packages/mcp-payments/src/providers.json`) and open a pull request.

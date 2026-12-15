@@ -43,7 +43,7 @@ import {
   type RecVenueSummary,
 } from './rec-api.js';
 
-/** Supported optional add-on identifiers that can be staged onto a booking billing session. */
+/** Supported optional add-on identifiers that can be staged onto the quote of a booking. */
 export type AddonId = 'court-lights' | 'paddle-kit' | 'racket-kit' | 'ball-machine' | 'guest-pass';
 
 /** Fulfillment path taken when confirming a paid booking. */
@@ -91,7 +91,7 @@ export type BookedAddon = {
   readonly priceCents: number;
 };
 
-/** One persisted court reservation bound to a Lane billing session checkout and upstream Rec.us state. */
+/** One persisted court reservation bound to a Lane quote checkout and upstream Rec.us state. */
 export type Reservation = {
   readonly reservationId: string;
   readonly confirmationCode: string;
@@ -157,7 +157,7 @@ export type AvailabilityResult = {
   readonly slots: readonly RecBookableSlot[];
 };
 
-/** Input for quoting and validating a single Rec.us court slot before staging it onto a billing session. */
+/** Input for quoting and validating a single Rec.us court slot before staging it onto a quote. */
 export type QuoteSlotInput = {
   readonly locationId: string;
   readonly courtId: string;
@@ -307,7 +307,7 @@ export const SAMPLE_ADDONS: readonly BookingAddon[] = Object.freeze([
 
 const ADDON_BY_ID = new Map<AddonId, BookingAddon>(SAMPLE_ADDONS.map((a) => [a.id, a]));
 
-/** Builds a compact, deterministic billing session line item id for one Rec.us court slot. */
+/** Builds a compact, deterministic quote line item id for one Rec.us court slot. */
 export function formatCourtSlotLineItemId(courtId: string, date: string, startTime: string, durationMinutes: number): string {
   const shortCourt = courtId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase() || 'court';
   const compactTime = startTime.replace(':', '');

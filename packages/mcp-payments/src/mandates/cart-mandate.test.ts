@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {defineLineItem, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../index.js';
-import {BillingSessionSnapshot} from '../line-items/cart.js';
+import {defineLineItem, type LineItem, type LineItemPrice} from '../index.js';
+import {FixedPrice, RecurringPrice, VariablePrice} from '../line-items/prices.js';
+import {generateLaneKeyPair} from '../signing.js';
+import {QuoteSnapshot} from '../line-items/quote.js';
 import {CartMandate, computeCartHash, decodeCartMandateJws, verifyCartMandateIntegrity, verifyCartMandateJws} from './cart-mandate.js';
 import {signJws} from './mandate.js';
 
@@ -51,13 +53,13 @@ describe('a cart mandate holds price class instances on every path and supports 
   const fixed = new FixedPrice({amount_cents: 1000});
   const prices: LineItemPrice[] = [
     fixed,
-    new VariablePrice({billing_terms: terms, quote_cents: 200}),
-    new VariablePrice({billing_terms: terms}),
-    new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 1200}),
+    new VariablePrice({billing_terms: terms, expected_cents: 200, open: {max_cents_per_charge: 1_000_000}}),
+    new VariablePrice({billing_terms: terms, open: {max_cents_per_charge: 1_000_000}}),
+    new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', expected_cents: 1200}),
     new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'}),
   ];
   const item = defineLineItem({id: 'p', title: 'P'});
-  const lines = prices.map((price) => BillingSessionSnapshot.line(item, {price}));
+  const lines = prices.map((price) => QuoteSnapshot.line(item, {price}));
   const init = (lineItems: readonly LineItem[]) => ({
     iss: 'https://shop.example/mcp',
     sub: 'usr_1',
@@ -93,7 +95,7 @@ describe('a cart mandate holds price class instances on every path and supports 
       expect(computeCartHash({...base, lineItems: decoded.line_items, maximumTotalCents: decoded.maximum_total_cents})).toBe(signed.cart_hash);
       expect(decoded.dueNowCents).toBe(1600);
     }
-    expect(payload).not.toMatch(/quotedCents|dueNowCents/);
+    expect(payload).not.toMatch(/expectedCents|dueNowCents/);
   });
 
   it('answers dueNowCents from the lines and keeps it out of the claims', () => {
@@ -110,20 +112,20 @@ describe('a cart mandate holds price class instances on every path and supports 
     expect(() => decodeCartMandateJws(jws)).toThrow(RangeError);
   });
 
-  it('validates budget-only CartMandates without line items and enforces predicted and maximum budget bounds', async () => {
+  it('validates budget-only CartMandates without line items and enforces expected and maximum budget bounds', async () => {
     const keys = await generateLaneKeyPair();
     const budgetHash = computeCartHash({
       ...base,
       lineItems: [],
       maximumTotalCents: 10_000,
-      predictedBudgetCents: 2_500,
+      expectedTotalCents: 2_500,
       description: 'Auction bid envelope',
     });
     const budgetCart = new CartMandate({
       ...init([]),
       cart_hash: budgetHash,
       maximum_total_cents: 10_000,
-      predicted_budget_cents: 2_500,
+      expected_total_cents: 2_500,
       description: 'Auction bid envelope',
     });
     expect(verifyCartMandateIntegrity(budgetCart)).toEqual({ok: true, cartHash: budgetHash});
@@ -131,27 +133,27 @@ describe('a cart mandate holds price class instances on every path and supports 
     const verified = await verifyCartMandateJws(jws, keys.publicKey, {now: () => 1_790_000_001});
     expect(verified.line_items).toEqual([]);
     expect(verified.maximum_total_cents).toBe(10_000);
-    expect(verified.predicted_budget_cents).toBe(2_500);
+    expect(verified.expected_total_cents).toBe(2_500);
     expect(verified.description).toBe('Auction bid envelope');
 
     const zeroBudget = new CartMandate({
       ...init([]),
       maximum_total_cents: 0,
-      predicted_budget_cents: 0,
-      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 0, predictedBudgetCents: 0}),
+      expected_total_cents: 0,
+      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 0, expectedTotalCents: 0}),
     });
     expect(verifyCartMandateIntegrity(zeroBudget)).toMatchObject({ok: false, code: 'invalid_request'});
 
-    const overPredicted = new CartMandate({
+    const overExpected = new CartMandate({
       ...init([]),
       maximum_total_cents: 1000,
-      predicted_budget_cents: 1500,
-      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 1000, predictedBudgetCents: 1500}),
+      expected_total_cents: 1500,
+      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 1000, expectedTotalCents: 1500}),
     });
-    expect(verifyCartMandateIntegrity(overPredicted)).toMatchObject({ok: false, code: 'invalid_request'});
+    expect(verifyCartMandateIntegrity(overExpected)).toMatchObject({ok: false, code: 'invalid_request'});
   });
 
-  it('rejects a signed CartMandate whose cart_hash does not match canonical claims and rejects predicted_budget_cents below line items', async () => {
+  it('rejects a signed CartMandate whose cart_hash does not match canonical claims and rejects expected_total_cents below line items', async () => {
     const keys = await generateLaneKeyPair();
     const forged = new CartMandate({
       ...init([lines[0]!]),
@@ -161,9 +163,9 @@ describe('a cart mandate holds price class instances on every path and supports 
     const forgedJws = await signJws(keys, forged);
     await expect(verifyCartMandateJws(forgedJws, keys.publicKey, {now: () => 1_790_000_001})).rejects.toMatchObject({
       name: 'Ap2CryptoError',
-      code: 'ap2_cart_hash_mismatch',
+      code: 'quote_changed',
     });
-    expect(verifyCartMandateIntegrity(forged)).toMatchObject({ok: false, code: 'ap2_cart_hash_mismatch'});
+    expect(verifyCartMandateIntegrity(forged)).toMatchObject({ok: false, code: 'quote_changed'});
 
     const mismatchedTotal = new CartMandate({
       ...init([lines[0]!]),

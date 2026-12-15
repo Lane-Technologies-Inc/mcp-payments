@@ -3,44 +3,20 @@ import {existsSync, readFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {create, fromBinary, fromJson, toBinary, toJson} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
-import {
-  BillingService,
-  BuyerVaultService,
-  CartService,
-  CheckoutService,
-  CreateSessionRequestSchema,
-  DisputeService,
-  IdentityService,
-  LineItemService,
-  MandateSigningService,
-  PaymentMethodService,
-  ProcessorBillingService,
-  ProcessorDisputeService,
-  ProcessorSessionService,
-  ProviderSchema,
-  RefusalCode,
-  RefusalSchema,
-  WalletService,
-} from './index.js';
+import {ProviderSchema, RefusalCode, RefusalSchema} from './index.js';
+import {VariablePriceSchema} from './gen/mcp_payments/common/v1/common_pb.js';
+import {ChargeItemSchema, ChargeReceiptSchema, EmitChargeRequestSchema, MERCHANT_SERVICES} from './merchant-v1.js';
+import {CreateCheckoutRequestSchema, PROCESSOR_SERVICES} from './processor-v1.js';
+import {PaymentInstrumentSchema, WALLET_SERVICES} from './wallet-v1.js';
 
 const root = join(__dirname, '..');
 const bin = join(root, 'node_modules', '.bin');
 
 const ALL_SERVICES = [
-  CartService,
-  LineItemService,
-  CheckoutService,
-  BillingService,
-  IdentityService,
-  PaymentMethodService,
-  DisputeService,
-  MandateSigningService,
-  ProcessorSessionService,
-  ProcessorBillingService,
-  BuyerVaultService,
-  ProcessorDisputeService,
-  WalletService,
-] as const;
+  ...Object.values(MERCHANT_SERVICES),
+  ...Object.values(PROCESSOR_SERVICES),
+  ...Object.values(WALLET_SERVICES),
+];
 
 describe('@getonlane/mcp-payments-proto', () => {
   it('exposes only @bufbuild/protobuf as a runtime dependency', () => {
@@ -50,18 +26,83 @@ describe('@getonlane/mcp-payments-proto', () => {
     expect(Object.keys(pkg.dependencies)).toEqual(['@bufbuild/protobuf']);
   });
 
-  it('defines 13 focused services and 54 unary RPCs', () => {
-    expect(ALL_SERVICES).toHaveLength(13);
+  it('defines 11 focused services and 48 unary RPCs', () => {
+    expect(ALL_SERVICES).toHaveLength(11);
     const totalRpcs = ALL_SERVICES.reduce((sum, s) => sum + s.methods.length, 0);
-    expect(totalRpcs).toBe(54);
+    expect(totalRpcs).toBe(48);
+  });
+
+  it('serves the wallet only through mcp_payments.wallet.v1.CheckoutService, whose requests name no checkout', () => {
+    expect(Object.values(WALLET_SERVICES).map((s) => s.typeName)).toEqual(['mcp_payments.wallet.v1.CheckoutService']);
+    expect(WALLET_SERVICES.checkout.methods.map((m) => m.name)).toEqual(['GetCheckout', 'SubmitApproval', 'Decline', 'Revoke']);
+    for (const m of WALLET_SERVICES.checkout.methods) {
+      expect(m.input.fields.map((f) => f.name)).not.toContain('checkout_id');
+    }
+    expect(PaymentInstrumentSchema.oneofs[0]!.fields.map((f) => f.name)).toEqual(['held_authorization', 'processor_token', 'vaulted_card']);
+  });
+
+  it('refuses an unaccepted wallet, a declined instrument, a missing rejection receipt and a declined top-up with their own codes', () => {
+    expect(RefusalCode.WALLET_NOT_ACCEPTED).toBe(27);
+    expect(RefusalCode.INSTRUMENT_DECLINED).toBe(28);
+    expect(RefusalCode.REJECTION_RECEIPT_MISSING).toBe(29);
+    expect(RefusalCode.TOP_UP_DECLINED).toBe(31);
+    expect(RefusalCode.DISPUTE_OPEN).toBe(30);
+  });
+
+  it('puts the merchant services in mcp_payments.merchant.v1 and the processor services in mcp_payments.processor.v1', () => {
+    expect(Object.values(MERCHANT_SERVICES).map((s) => s.typeName)).toEqual([
+      'mcp_payments.merchant.v1.QuoteService',
+      'mcp_payments.merchant.v1.LineItemService',
+      'mcp_payments.merchant.v1.CheckoutService',
+      'mcp_payments.merchant.v1.BillingService',
+      'mcp_payments.merchant.v1.IdentityService',
+      'mcp_payments.merchant.v1.DisputeService',
+      'mcp_payments.merchant.v1.MandateSigningService',
+    ]);
+    expect(Object.values(PROCESSOR_SERVICES).map((s) => s.typeName)).toEqual([
+      'mcp_payments.processor.v1.CheckoutService',
+      'mcp_payments.processor.v1.BillingService',
+      'mcp_payments.processor.v1.DisputeService',
+    ]);
+    expect(MERCHANT_SERVICES.quote.method.freezeQuote.name).toBe('FreezeQuote');
+    expect(MERCHANT_SERVICES.checkout.method.openCheckout.name).toBe('OpenCheckout');
+    expect(PROCESSOR_SERVICES.checkout.method.createCheckout.name).toBe('CreateCheckout');
+  });
+
+  it('prices a variable line as exactly one of a metered rate and an open amount with a cap per charge', () => {
+    expect(VariablePriceSchema.oneofs.map((o) => [o.name, o.fields.map((f) => f.name)])).toEqual([['kind', ['rate', 'open']]]);
+    expect(VariablePriceSchema.fields.map((f) => f.name)).not.toContain('estimated_units');
+    expect(VariablePriceSchema.field.rate.message!.fields.map((f) => f.name)).toEqual(['unit', 'unit_price_cents', 'per_units', 'estimated_units']);
+    expect(VariablePriceSchema.field.open.message!.fields.map((f) => f.name)).toEqual(['max_cents_per_charge']);
+  });
+
+  it('carries the proof hash of a charge on the charge, the batch item and the signed receipt, and replaces it with UpdateChargeReceipt', () => {
+    for (const schema of [EmitChargeRequestSchema, ChargeItemSchema, ChargeReceiptSchema]) {
+      expect(schema.fields.map((f) => f.name)).toContain('proof_hash');
+    }
+    expect(ChargeReceiptSchema.fields.map((f) => f.name)).toContain('prior_proof_hashes');
+    expect(MERCHANT_SERVICES.billing.methods.map((m) => m.name)).toEqual(['EmitCharge', 'EmitCharges', 'EmitSubscription', 'CancelSubscription', 'UpdateChargeReceipt']);
+    expect(MERCHANT_SERVICES.billing.method.updateChargeReceipt.input.fields.map((f) => f.name)).toEqual([
+      'checkout_id',
+      'actor',
+      'charge_receipt_id',
+      'proof_hash',
+      'client_signing',
+      'signed_mandates',
+    ]);
+  });
+
+  it('has no processor_unavailable refusal and refuses a checkout of an unfrozen quote with quote_not_frozen', () => {
+    expect(Object.keys(RefusalCode)).not.toContain('PROCESSOR_UNAVAILABLE');
+    expect(RefusalCode.QUOTE_NOT_FROZEN).toBe(26);
   });
 
   it('round-trips protobuf binary and JSON serialization', () => {
-    const req = create(CreateSessionRequestSchema, {
+    const req = create(CreateCheckoutRequestSchema, {
       checkoutId: 'chk_proto_test',
       cartMandateJws: 'header.payload.sig',
     });
-    const decoded = fromBinary(CreateSessionRequestSchema, toBinary(CreateSessionRequestSchema, req));
+    const decoded = fromBinary(CreateCheckoutRequestSchema, toBinary(CreateCheckoutRequestSchema, req));
     expect(decoded.checkoutId).toBe('chk_proto_test');
     expect(decoded.cartMandateJws).toBe('header.payload.sig');
 

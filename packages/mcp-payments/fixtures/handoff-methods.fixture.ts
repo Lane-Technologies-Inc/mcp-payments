@@ -1,10 +1,5 @@
-import type {CheckoutHandoffPayload, SupportedPaymentMethodDescriptor} from '../src/checkout/handoff.js';
+import type {CheckoutHandoffPayload, WalletOption} from '../src/checkout/handoff.js';
 
-export function handoffMethod<M extends SupportedPaymentMethodDescriptor['method']>(
-  handoff: CheckoutHandoffPayload,
-  method: M,
-): Extract<SupportedPaymentMethodDescriptor, {method: M}> | undefined {
-  return handoff.supported_payment_methods.find(
-    (m): m is Extract<SupportedPaymentMethodDescriptor, {method: M}> => m.method === method,
-  );
+export function handoffWallet<K extends 'tool' | 'approval_url'>(handoff: CheckoutHandoffPayload, kind: K): Extract<WalletOption, Record<K, string>> | undefined {
+  return handoff.wallets.find((w): w is Extract<WalletOption, Record<K, string>> => w[kind] !== undefined);
 }
