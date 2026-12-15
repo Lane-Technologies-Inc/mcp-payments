@@ -202,11 +202,37 @@ export type LineItemInput = {
   fulfillment?: LineItemFulfillment;
   /** Quantity of this line item (defaults to `1`). */
   quantity?: number;
-  /** Price rule for this line item (`FixedPrice`, `VariablePrice`, `RecurringPrice`, or `DiscountPrice`). */
-  price: LineItemPrice;
+  /**
+   * Price rule for this line item (`FixedPrice`, `VariablePrice`, `RecurringPrice`, or `DiscountPrice`). Give exactly
+   * one of `price` and `priceId`.
+   */
+  price?: LineItemPrice;
+  /**
+   * The id (`price_...`) of a stored active price of the catalog line item in `lineItemId`, as the Lane console shows
+   * it. Lane bills its unit amount for each unit of `quantity`, and refuses an unknown or inactive price. Give exactly
+   * one of `price` and `priceId`.
+   */
+  priceId?: string;
   /** Free-form structured JSON data extensions attached to this line item. */
   extensions?: JsonExtensions;
 };
+
+/**
+ * Answers the inline price of a line, or the stored price id. Throws `TypeError` unless the line gives exactly one
+ * of `price` and `priceId`, and when `priceId` comes without a catalog line item id.
+ */
+export function linePriceOf(l: Pick<LineItemInput, 'lineItemId' | 'item' | 'price' | 'priceId'>): {price: LineItemPrice} | {priceId: string} {
+  if ((l.price === undefined) === (l.priceId === undefined)) {
+    throw new TypeError('line item needs exactly one of price and priceId');
+  }
+  if (l.price !== undefined) return {price: l.price};
+  const priceId = typeof l.priceId === 'string' ? l.priceId.trim() : '';
+  if (!priceId) throw new TypeError('line item priceId must be a non-empty string');
+  if (l.lineItemId === undefined && typeof l.item !== 'string') {
+    throw new TypeError('line item priceId needs the lineItemId of a catalog line item');
+  }
+  return {priceId};
+}
 
 /**
  * A line item after the engine resolved it: the `LineItemDefinition` and the `LineItem` snapshot that the
@@ -234,6 +260,8 @@ export type LineItemSyncResult = {
   created: number;
   updated: number;
   archived: number;
+  /** The ids that the sync left unchanged because the Lane console owns the line item. Absent when a processor reports none. */
+  refusedLineItemIds?: string[];
 };
 
 /**
@@ -444,21 +472,23 @@ export function itemRef(
 export function lineFields(l: LineItemInput): {
   itemRef?: MessageInitShape<typeof LineItemInputSchema>['itemRef'];
   quantity?: number;
-  price: MessageInitShape<typeof LineItemPriceSchema>;
+  price?: MessageInitShape<typeof LineItemPriceSchema>;
+  priceId?: string;
   extensions?: JsonObject;
 } {
   const inline = inlineItemOf(l);
-  assertLineItemPrice(inline, l.price);
+  const chosen = linePriceOf({...l, item: inline});
+  if ('price' in chosen) assertLineItemPrice(inline, chosen.price);
   return {
     itemRef: itemRef(l.lineItemId, inline),
     ...(l.quantity !== undefined ? {quantity: l.quantity} : {}),
-    price: l.price.toProto(),
+    ...('price' in chosen ? {price: chosen.price.toProto()} : chosen),
     ...(l.extensions ? {extensions: jsonObject(l.extensions, 'extensions')} : {}),
   };
 }
 
 /** The fields that proto `LineItemInput` and `AddCartLineRequest` share. */
-type ProtoLineFields = Pick<ProtoLineItemInput | AddCartLineRequest, 'itemRef' | 'quantity' | 'price' | 'extensions'>;
+type ProtoLineFields = Pick<ProtoLineItemInput | AddCartLineRequest, 'itemRef' | 'quantity' | 'price' | 'priceId' | 'extensions'>;
 
 /**
  * Reads one proto line item input into a `LineItemInput`. Throws `WireError` when the item reference or price is absent
@@ -467,13 +497,19 @@ type ProtoLineFields = Pick<ProtoLineItemInput | AddCartLineRequest, 'itemRef' |
 export function lineOf(line: ProtoLineFields, field: string): LineItemInput {
   const ref = line.itemRef;
   if (ref.case === undefined) throw new WireError(`${field} needs exactly one of line_item_id and item`);
-  const price = BasePrice.fromProto(line.price, `${field}.price`);
+  if ((line.price === undefined) === (line.priceId === undefined)) {
+    throw new WireError(`${field} needs exactly one of price and price_id`);
+  }
+  if (line.priceId !== undefined && (ref.case !== 'productId' || line.priceId.trim() === '')) {
+    throw new WireError(`${field}.price_id must be a non-empty price id, with the line_item_id of a catalog line item`);
+  }
+  const price = line.price === undefined ? undefined : BasePrice.fromProto(line.price, `${field}.price`);
   const item = ref.case === 'item' ? definitionOf(ref.value, `${field}.item`) : undefined;
-  if (item !== undefined) assertLineItemPrice(item, price);
+  if (item !== undefined && price !== undefined) assertLineItemPrice(item, price);
   return {
     ...(ref.case === 'productId' ? {lineItemId: ref.value} : {item}),
     ...(line.quantity !== undefined ? {quantity: line.quantity} : {}),
-    price,
+    ...(price !== undefined ? {price} : {priceId: line.priceId!.trim()}),
     ...(line.extensions ? {extensions: line.extensions as JsonExtensions} : {}),
   };
 }
@@ -485,6 +521,7 @@ export function catalogSyncResultFromProto(r: ProtoCatalogSyncResult, field = 'r
     created: r.created,
     updated: r.updated,
     archived: r.archived,
+    refusedLineItemIds: [...r.refusedProductIds],
   };
 }
 

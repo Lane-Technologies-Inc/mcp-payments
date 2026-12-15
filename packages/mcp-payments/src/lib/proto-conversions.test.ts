@@ -128,7 +128,7 @@ describe('prices and line items', () => {
     expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
     expect(read({itemRef: {case: 'item', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').item).toEqual({id: 'adhoc', title: 'Ad hoc'});
     expect(() => read({price}, 'line')).toThrow(/exactly one of line_item_id and item/);
-    expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line.price needs exactly one/);
+    expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line needs exactly one of price and price_id/);
   });
 });
 

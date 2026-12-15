@@ -211,6 +211,42 @@ amount; a rated `variable` line with `rate` computes the amount from structured
 the usage you expect; for a `recurring` line, the periods over its expected term.
 A quote caps no charge and limits no period.
 
+### A stored price: `priceId`
+
+A line can name a price that you created in the Lane console in place of an
+inline `price`. Give the id of the catalog product in `lineItemId` and the id of
+the price in `priceId`. Give exactly one of `price` and `priceId`.
+
+```ts
+await lane.fromContext(extra).billingSession(sessionId).add({
+  lineItemId: 'prod_01JD8Q4R6S0T2V4X6Z8B0D2F4H',
+  priceId: 'price_01JD8Q4R6S0T2V4X6Z8B0D2F4J',
+  quantity: 2,
+});
+```
+
+Lane bills the unit amount of the price for each unit of `quantity`, as a fixed
+price. The price must be active, must belong to that product, and must be in the
+environment of your API key: a sandbox key reads sandbox prices. Lane refuses an
+unknown or inactive price with `ap2_product_unavailable`, and the message tells
+you which price to use. The amount of a stored price never changes. To change a
+price, create a new price in the console and deactivate the old one.
+
+A product that you create in the console is owned by the console.
+`lane.lineItems.sync` leaves it unchanged, never archives it, and names its id in
+`refusedLineItemIds` when your code sends the same id. When such a product has
+an active price, a line for it must give the `priceId`: Lane refuses an inline
+`price`. A product that your code syncs keeps its inline prices.
+
+Lane records the price on the signed line as `extensions.lane_price`, with the
+`id` and the `unit_amount`, and checks it again when the checkout opens. A cart
+whose price you deactivated, or whose product you archived, opens no checkout.
+
+With `self_managed` signing the SDK cannot read a stored price, so it cannot
+check the amount that Lane prepared. It throws `TypeError` for a `priceId` line
+and signs no prepared cart that holds one. Give the line an inline `price`, or
+use the `managed` signer.
+
 The signed `CartMandate` carries `maximum_total_cents`, which the buyer approves
 as the budget. For line-item carts, Lane computes `predicted_budget_cents` when
 the cart freezes: the sum of `amount_cents` of each `fixed` line, `quote_cents`

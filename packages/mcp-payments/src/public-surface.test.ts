@@ -211,7 +211,7 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'wallets', 'webhooks',
   ],
   LineItemDefinitionInput: ['description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
-  LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'lineItemId', 'price', 'quantity', 'title', 'version'],
+  LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'lineItemId', 'price', 'priceId', 'quantity', 'title', 'version'],
   MerchantConfig: ['hasResource', 'merchantId', 'resolveResource', 'resource', 'resources', 'signingJwksUri'],
   RecurringPriceOptions: ['quoteCents'],
   ReverseCheckoutOptions: ['amountCents', 'checkoutId', 'content', 'idempotencyKey', 'reason'],
@@ -230,7 +230,7 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   ToolChargeOptions: ['amountCents', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'reason', 'sessionId', 'usage'],
   ToolCloseOptions: ['checkoutId', 'content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
   ToolLineItemInput: [
-    'description', 'extensions', 'fulfillment', 'id', 'idempotencyKey', 'item', 'lineItemId', 'price',
+    'description', 'extensions', 'fulfillment', 'id', 'idempotencyKey', 'item', 'lineItemId', 'price', 'priceId',
     'quantity', 'reason', 'sessionId', 'title', 'tool', 'version',
   ],
   ToolPricingOptions: [

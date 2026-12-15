@@ -29,7 +29,7 @@ import {
   type UnsignedMandate,
   type WireUnsignedMandate,
 } from '../lib/proto.js';
-import {cartMandateMismatch, type PreparedCartLine} from '../mandates/prepared.js';
+import {UNSIGNABLE_PRICE_ID, cartMandateMismatch, type PreparedCartLine} from '../mandates/prepared.js';
 import type {Signer} from '../signer/signers.js';
 import {checkPreparedMandates, signMandates, type PreparedChecks} from '../signer/signing-hook.js';
 import {LaneManagedApiError, noOutcome, type Answer, type ProcessorClients} from '../transport/connect.js';
@@ -429,6 +429,7 @@ export function callLines(call: {
 /**
  * Builds the `cart` prepared-mandate check for `requirePayment`, `openCheckout`, or a cart-opening `emitCharge`,
  * deriving `acceptedProcessors` from the configured provider and forwarding every explicitly passed cart constraint.
+ * Throws `TypeError` under client signing for a line that names a `priceId`.
  */
 export function cartCheckFor(
   client: LaneClient,
@@ -447,6 +448,7 @@ export function cartCheckFor(
     expiresInSeconds?: number;
   },
 ): (mandate: UnsignedMandate) => string | undefined {
+  if (client.clientSigning && call.lines?.some((l) => l.price === undefined)) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const acceptedProcessors = client.provider.keys ? [client.provider.keys.issuer] : undefined;
   return (m) =>
     cartMandateMismatch(m, {

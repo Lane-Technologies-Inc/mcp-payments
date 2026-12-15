@@ -159,6 +159,9 @@ message CatalogSyncResult {
   int32 created = 2;
   int32 updated = 3;
   int32 archived = 4;
+  // The ids that the sync left unchanged because the product is owned by the
+  // console, not by the code of the merchant.
+  repeated string refused_product_ids = 5;
 }
 
 message SyncCatalogResponse {

@@ -19,6 +19,7 @@ import {readHeader, retryableStatus, type HeaderRecord, type McpToolResult} from
 import type {CheckoutState} from '../lib/proto.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {ChargeUsageInput, PaymentReceiptMandate} from '../mandates/receipts.js';
+import {UNSIGNABLE_PRICE_ID} from '../mandates/prepared.js';
 import {LaneManagedApiError} from '../transport/connect.js';
 import {
   ActorClient,
@@ -458,6 +459,7 @@ async function addLine(
     throw new RangeError('BillingSession.add quantity must be a positive integer');
   }
   const {client, caller} = sessionCaller(on);
+  if (client.clientSigning && options.priceId !== undefined) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const res = await client.rpc.cart.addCartLine({...write(sessionId, caller, options), ...lineFields(options), tool: options.tool});
   return BillingSessionSnapshot.fromProto(answered(res.outcome).value);
 }

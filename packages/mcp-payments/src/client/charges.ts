@@ -367,12 +367,12 @@ async function tryDeriveSubscription(
     const inlineLines = 'lineItems' in options ? callLines(options) : undefined;
     const inlineRecurringId = inlineLines
       ? options.lineItemId !== undefined
-        ? inlineLines.some((l) => l.lineItemId === options.lineItemId && l.price.type === 'recurring')
+        ? inlineLines.some((l) => l.lineItemId === options.lineItemId && l.price?.type === 'recurring')
           ? options.lineItemId
           : null
-        : inlineLines.filter((l) => l.price.type !== 'discount').length === 1 &&
-            inlineLines.filter((l) => l.price.type !== 'discount')[0]!.price.type === 'recurring'
-          ? (inlineLines.filter((l) => l.price.type !== 'discount')[0]!.lineItemId ?? null)
+        : inlineLines.filter((l) => l.price?.type !== 'discount').length === 1 &&
+            inlineLines.filter((l) => l.price?.type !== 'discount')[0]!.price?.type === 'recurring'
+          ? (inlineLines.filter((l) => l.price?.type !== 'discount')[0]!.lineItemId ?? null)
           : null
       : null;
     const recurringLineId = inlineRecurringId ?? resolveRecurringLineItemId(session.lineItems, options.lineItemId);

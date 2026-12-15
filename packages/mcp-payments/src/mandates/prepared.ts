@@ -101,14 +101,25 @@ export function deliveryAttestationMismatch(
   });
 }
 
-/** One line item that the `RequirePayment` call names: its line item id when the call names one, its quantity and its price. */
-export type PreparedCartLine = {lineItemId?: string; quantity: number; price: LineItemPrice};
+/**
+ * One line item that the `RequirePayment` call names: its line item id when the call names one, its quantity and its
+ * price. A line that names a stored price by `priceId` has no `price`, and no prepared cart with it passes the check.
+ */
+export type PreparedCartLine = {lineItemId?: string; quantity: number; price?: LineItemPrice};
+
+/** The line extension in which Lane records the stored price of a line that came with a `priceId`. */
+export const STORED_PRICE_EXTENSION = 'lane_price';
+
+/** What the SDK throws for a `priceId` line under client signing: it cannot read the stored price, so it cannot check the amount. */
+export const UNSIGNABLE_PRICE_ID =
+  'client signing cannot check the amount of a line that names a priceId, because the SDK cannot read the stored price. Give the line an inline price, or use the managed signer of Lane.';
 
 /**
  * Answers the first field of a prepared cart mandate that does not equal the `RequirePayment` call, or `undefined`:
  * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, the requested
  * buyer fields, the extensions, the predicted and maximum budgets, a valid `cart_hash` over the claims, and the line
- * items when the call names them. Throws `RangeError` for a line price that its class refuses.
+ * items when the call names them. A prepared line that holds a stored price never passes: the SDK cannot read the
+ * stored price, so it signs no amount that Lane alone set. Throws `RangeError` for a line price that its class refuses.
  */
 export function cartMandateMismatch(
   prepared: PreparedMandate,
@@ -187,13 +198,15 @@ export function cartMandateMismatch(
       }
       const integrity = verifyCartMandateIntegrity(cart);
       if (!integrity.ok) return integrity.code === 'ap2_cart_hash_mismatch' ? 'cart_hash' : 'claims';
+      const stored = cart.line_items.findIndex((p) => p.extensions?.[STORED_PRICE_EXTENSION] !== undefined);
+      if (stored >= 0) return `line_items[${stored}].extensions.${STORED_PRICE_EXTENSION}`;
       if (!call.lines) return undefined;
       if (call.lines.length !== cart.line_items.length) return 'line_items';
       for (const [i, line] of call.lines.entries()) {
         const p = cart.line_items[i]!;
         if (line.lineItemId !== undefined && p.id !== line.lineItemId) return `line_items[${i}].id`;
         if (p.quantity !== line.quantity) return `line_items[${i}].quantity`;
-        if (stableJson(p.price) !== stableJson(line.price)) return `line_items[${i}].price`;
+        if (line.price === undefined || stableJson(p.price) !== stableJson(line.price)) return `line_items[${i}].price`;
       }
       return undefined;
     },

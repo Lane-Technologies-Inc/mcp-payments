@@ -44,6 +44,9 @@ message LineItemInput {
   mcp_payments.common.v1.LineItemPrice price = 4;
   // Line data merged over the extensions of the item.
   google.protobuf.Struct extensions = 5;
+  // The id of a stored active price of the catalog product in `product_id`.
+  // Send exactly one of `price` and `price_id`.
+  optional string price_id = 6;
 }
 
 message AddCartLineRequest {
@@ -71,6 +74,9 @@ message AddCartLineRequest {
   // The MCP tool that added the line, for the record.
   optional string tool = 10;
   optional string reason = 11;
+  // The id of a stored active price of the catalog product in `product_id`.
+  // Send exactly one of `price` and `price_id`.
+  optional string price_id = 12;
 }
 
 message AddCartLineResponse {
