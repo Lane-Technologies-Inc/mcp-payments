@@ -4,6 +4,8 @@ All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Breaking
 
 - **A wallet pays at the `checkout_url`; the processor serves `mcp_payments.wallet.v1.CheckoutService` there.** Each checkout has one capability `checkout_url`, `<base>/checkouts/<checkout_id>.<mac>`, that the processor mints; the session (`CheckoutSession.checkout_url`), the handoff (`checkout_url`) and `ReauthorizationRequired` carry it. A wallet calls `GetCheckout` for the picture of the cart, then `SubmitApproval` with the signed open payment mandate and a `held_authorization`, a `processor_token` or a `vaulted_card`; `Decline` answers a rejection receipt (`CheckoutSession.rejection_receipt_jws`) that the merchant engine verifies before it releases the ledger; `Revoke` ends a live budget. An unknown or closed URL answers `NotFound`. The processor accepts a mandate only from an issuer that the cart names in the new `accepted_wallets` claim (part of the cart hash) and that its wallets registry lists; new `RefusalCode`s `wallet_not_accepted`, `instrument_declined` and `rejection_receipt_missing`. The processor pushes to a wallet only the Standard Webhooks event `checkout.reauthorization_requested` (`ReauthorizationRequestedEvent`). The new webhook event `mandate.revoked` (`MandateRevokedEvent`) joins `mandate.approved`, `mandate.declined` and `mandate.reauthorized` on the purchase stream. The `@getonlane/mcp-payments-proto/wallet/v1` subpath exports the wallet service; `WALLET_SERVICES` names it apart from the 10 services at the base URL.
