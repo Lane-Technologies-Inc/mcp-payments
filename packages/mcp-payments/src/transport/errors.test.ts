@@ -1,7 +1,7 @@
 import {Code, ConnectError} from '@connectrpc/connect';
 import {describe, expect, it} from 'vitest';
 import {createLanePayments} from '../index.js';
-import {HttpProducts} from '../catalog/products.js';
+import {HttpLineItems} from '../catalog/products.js';
 import {AP2_ERROR_CODES, refusalCodeCodec, type RefusalCodeValue} from '../lib/proto.js';
 import {BillingService, CatalogService} from '@getonlane/mcp-payments-proto/processor/v1';
 import {RefusalCode} from '@getonlane/mcp-payments-proto/common/v1';
@@ -38,7 +38,7 @@ describe('a refusal in outcome.refusal maps to the client behavior of each code'
 
   it.each(ALL)('%s from a catalog call is a LaneManagedApiError with that code', async (code) => {
     const {fetch} = laneMock((r) => r.service(CatalogService, {updateProduct: async () => refusing(code)}));
-    const err = await new HttpProducts(channelFor(LANE_PROCESSOR, {apiKey: 'sk_test_errors', fetchImpl: fetch})).update('p', {title: 'x'}).catch((e: unknown) => e);
+    const err = await new HttpLineItems(channelFor(LANE_PROCESSOR, {apiKey: 'sk_test_errors', fetchImpl: fetch})).update('p', {title: 'x'}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LaneManagedApiError);
     expect(err).toMatchObject({code, message: `${code}: no`, body: {code, message: 'no'}});
     expect((err as LaneManagedApiError).status).toBeGreaterThanOrEqual(400);

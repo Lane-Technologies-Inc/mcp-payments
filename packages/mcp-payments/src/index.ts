@@ -1,80 +1,107 @@
 /**
  * @file The public entry point of `@getonlane/mcp-payments`, the `.` export of `package.json`.
- * Exposes only the merchant SDK surface: `createLanePayments`, line price classes, product/proof/buyer helpers,
- * error classes, provider/signing configuration, webhook verification, and the portable TypeScript types needed by
- * callers.
+ * Exposes only the merchant SDK surface: `createLanePayments`, line price classes and `price` builders, line
+ * item/proof/buyer helpers, error classes, provider/signing configuration, event-driven webhook handling and
+ * verification, and the portable TypeScript types needed by callers.
  */
 
-export {createLanePayments, type LanePayments} from './client/create-lane-payments.js';
 export {
+  createLanePayments,
+  type LanePayments,
   type LanePaymentsConfig,
-  type MerchantConfig,
-  type ResolveCart,
-} from './client/merchant.js';
+} from './client/create-lane-payments.js';
+export {type MerchantConfig} from './client/merchant.js';
 export {
   type CallerClient,
   type MerchantClient,
 } from './client/clients.js';
+export {type ReauthorizationRequiredResult} from './client/base.js';
 export {type Ap2Capability} from './client/discovery.js';
-export {type EmitChargeOptions, type EmitChargeResult} from './client/charges.js';
 export {
-  type CheckoutPricingUpdatedResult,
-  type UpdateCheckoutPricingOptions,
-  type UpdateCheckoutPricingResult,
+  type BillingRecordedResult,
+  type ChargeRecordedResult,
+  type EmitChargeOptions,
+  type EmitChargeResult,
+} from './client/charges.js';
+export {
+  type PricingUpdatedResult,
+  type UpdatePricingOptions,
+  type UpdatePricingResult,
 } from './client/pricing.js';
 export {
-  PaymentNotAdmitted,
   type PaidToolCall,
-  type PaidToolCloseOptions,
   type PaidToolDefinition,
   type PaidToolHandler,
-  type PaidToolPricingOptions,
 } from './client/paid-tool.js';
 export {
   type ToolCall,
+  type ToolCancelOptions,
+  type ToolCancelSubscriptionOptions,
   type ToolChargeOptions,
+  type ToolCloseOptions,
   type ToolDefinition,
   type ToolHandler,
-  type ToolProductInput,
+  type ToolLineItemInput,
+  type ToolPricingOptions,
+  type ToolReceiptInput,
+  type ToolReverseOptions,
+  type ToolStartBillingSessionOptions,
 } from './client/tool.js';
-export {type PaidCheckout, type RequirePaymentResult} from './client/require-payment.js';
 export {
-  type CartSelector,
-  type CartStatus,
-  type CartStatusState,
-  type SessionCart,
+  PaymentNotAdmitted,
+  type BillingSession,
+  type BillingSessionRef,
+  type BillingSessionSelector,
+  type BillingSessionStatus,
+  type BillingSessionStatusState,
+  type BillingSessionTarget,
+  type ChargeStepOptions,
+  type ChargeStepResult,
+  type ChargeStepSpec,
+  type PaidCheckout,
+  type ResolveBillingSession,
+  type StartBillingSessionResult,
 } from './client/session-cart.js';
 export {
+  type CancelCheckoutOptions,
   type CancelCheckoutResult,
+  type CloseCheckoutOptions,
   type CloseCheckoutResult,
   type ReverseCheckoutOptions,
   type ReverseCheckoutResult,
-  type UpdateCheckoutReceiptResult,
+  type UpdateReceiptInput,
+  type UpdateReceiptResult,
 } from './client/settlement.js';
 export {ReversalStatus} from './lib/proto.js';
 export {
+  type CancelSubscriptionOptions,
   type CancelSubscriptionResult,
-  type EmitSubscriptionResult,
+  type SubscriptionRecordedResult,
 } from './client/subscriptions.js';
+export {type LaneWebhooks} from './client/webhooks.js';
 export {
   DiscountPrice,
   FixedPrice,
   RecurringPrice,
   VariablePrice,
+  price,
   type LineItem,
   type LineItemPrice,
+  type RecurringPriceOptions,
+  type VariablePriceOptions,
+  type VariableRateOptions,
   type VariableUnitRate,
 } from './catalog/prices.js';
-export {type Cart, type VariablePriceAdjustment} from './catalog/cart.js';
+export {type BillingSessionSnapshot, type VariablePriceAdjustment} from './catalog/cart.js';
 export {
-  DiscountProduct,
-  defineProduct,
-  type CatalogSyncResult,
-  type DiscountProductInput,
-  type LaneProducts,
+  DiscountLineItem,
+  defineLineItem,
+  type DiscountLineItemInput,
+  type LaneLineItems,
+  type LineItemDefinition,
+  type LineItemDefinitionInput,
   type LineItemInput,
-  type Product,
-  type ProductInput,
+  type LineItemSyncResult,
 } from './catalog/products.js';
 export {type RequestHeaderContext, type RequestHeaders} from './transport/auth.js';
 export {LaneManagedApiError} from './transport/connect.js';
@@ -88,7 +115,7 @@ export {
   type ProofEvidence,
   type SubmitDisputeEvidenceResult,
 } from './checkout/delivery.js';
-export {type RequirePaymentOptions} from './checkout/handoff.js';
+export {type StartBillingSessionOptions} from './checkout/handoff.js';
 export {extractBuyerId} from './checkout/buyer-id.js';
 export {
   type BuyerHistoryResult,
@@ -107,7 +134,7 @@ export {
   type LaneKeyPair,
 } from './lib/crypto.js';
 export type {BuyerInfo} from './lib/buyer-fields.js';
-export type {McpToolResult} from './lib/common.js';
+export type {McpToolResult, ToolReturn} from './lib/common.js';
 export type {Instant} from './lib/instant.js';
 export type {JsonExtensions, JsonValue} from './lib/json.js';
 export {
@@ -132,16 +159,41 @@ export {
   type PaymentReceiptAmount,
   type PaymentReceiptMandate,
 } from './mandates/receipts.js';
+export {WEBHOOK_EVENT_TYPES, type WebhookEventType} from './definitions.js';
 export type {
+  DisputeEvidenceRequestedEvent,
+  HoldReauthorizationRequestedEvent,
+  MandateApprovedEvent,
+  MandateCancelledEvent,
+  MandateDeclinedEvent,
+  MandateExpiredEvent,
+  MandateReauthorizedEvent,
+  OtlpExportLogsServiceRequest,
   SettlementFailedEvent,
   SettlementSucceededEvent,
+  SubscriptionCancelledEvent,
+  SubscriptionPausedEvent,
+  SubscriptionResumedEvent,
+  TelemetryEvent,
+  TelemetryEventsEvent,
+  TelemetryOtlpLogsEvent,
   WebhookEvent,
+  WebhookEventMap,
 } from './webhooks/events.js';
+export {createWebhookHandler, type WebhookHandler} from './webhooks/handler.js';
 export {
   verifyWebhook,
+  type DisputeWebhookAnswer,
+  type OtlpLogsCallback,
   type SettlementWebhookAnswer,
   type VerifiedWebhook,
   type WebhookAnswer,
+  type WebhookCallback,
+  type WebhookDelivery,
+  type WebhookEventKey,
+  type WebhookHandlers,
+  type WebhookHeaders,
+  type WebhookRequest,
   type WebhookReversalReceipt,
   type WebhooksConfig,
 } from './webhooks/verify-webhook.js';

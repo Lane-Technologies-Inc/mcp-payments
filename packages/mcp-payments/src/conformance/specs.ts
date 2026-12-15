@@ -174,7 +174,7 @@ export const SMOKE_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze(
     name: 'smoke.catalog_and_pricing',
     domain: 'smoke' as const,
     services: Object.freeze([]),
-    description: 'Catalog products, DiscountProduct/DiscountPrice, FixedPrice, RecurringPrice, VariablePrice unit rates, proof hashes, and buyer IDs validate cleanly.',
+    description: 'Catalog line items, DiscountLineItem/DiscountPrice, FixedPrice, RecurringPrice, VariablePrice unit rates, proof hashes, and buyer IDs validate cleanly.',
   }),
   Object.freeze({
     name: 'smoke.proto_round_trip',

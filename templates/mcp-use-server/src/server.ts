@@ -29,9 +29,9 @@ const generateReport = {
 const server = new MCPServer({name: 'my-mcp-use-server', version: '0.1.0'});
 
 server.tool(generateReport, async (args, ctx) => {
-  const payment = await lane.fromContext(ctx).requirePayment({
+  const payment = await lane.fromContext(ctx).startBillingSession({
     tool: generateReport.name,
-    cartId: args.cart_id,
+    sessionId: args.cart_id,
     args,
     price: new FixedPrice({amount_cents: 500}),
   });

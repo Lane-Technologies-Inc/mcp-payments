@@ -19,6 +19,8 @@ A provider needs **no row in this file** and **no SDK release** to work. Merchan
 | `lane` | Lane Wallet | `lane_wallet.approve_checkout` | Connect (`2026-12-08`) / `AUTH_SCHEME_BEARER_API_KEY` | Issuer: `https://id.getonlane.com`<br>JWKS: `https://id.getonlane.com/.well-known/jwks.json` | Built-in (`LANE_WALLET`) | Lane |
 | `reference` | Reference Test Wallet | `reference_wallet.approve_checkout` | Connect (`2026-12-08`) / `AUTH_SCHEME_BEARER_API_KEY` | Ephemeral test keys | Conformance & test harness | Lane |
 
+The approval MCP tool reads `<connection>.<tool>`. An agent client shows a tool under its own prefix for the connection (for example `mcp__lane__approve_checkout`), and the Claude API allows no `.` in a tool name, so the agent calls the tool by its name on the wallet connection. For `lane_wallet.approve_checkout`, that is the `approve_checkout` tool of the Lane MCP.
+
 ## Using any processor or wallet at runtime
 
 Load any provider's published JSON entry with `defineProvider` and pass it to `createLanePayments`. The SDK validates every field and fetches nothing on its own.

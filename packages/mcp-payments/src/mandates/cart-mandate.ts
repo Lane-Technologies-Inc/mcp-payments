@@ -5,7 +5,7 @@
 
 import {createHash} from 'node:crypto';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
-import {Cart, cartDiscountRefusal} from '../catalog/cart.js';
+import {BillingSessionSnapshot, cartDiscountRefusal} from '../catalog/cart.js';
 import {lineItemFromWire, type LineItem} from '../catalog/prices.js';
 import {ALLOWED_SIG_ALGS, CURRENCY, type PaymentEnvironment} from '../definitions.js';
 import {Ap2CryptoError, decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
@@ -170,15 +170,15 @@ export class CartMandate extends AP2Mandate<'cart'> {
   }
 
   /**
-   * What the cart is due now, in integer cents: `Cart.dueNowCents` of its line items.
+   * What the cart is due now, in integer cents: `BillingSessionSnapshot.dueNowCents` of its line items.
    */
   get dueNowCents(): number {
-    return new Cart(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
+    return new BillingSessionSnapshot(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
   }
 
-  /** What the line items sum to for the predicted budget: `Cart.predictedBudgetCents` of its line items. */
+  /** What the line items sum to for the predicted budget: `BillingSessionSnapshot.predictedBudgetCents` of its line items. */
   get predictedLineBudgetCents(): number {
-    return new Cart(this.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+    return new BillingSessionSnapshot(this.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
   }
 
   /** Recomputes the canonical `cart_hash` from this mandate's claims. */

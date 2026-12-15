@@ -1,5 +1,5 @@
 /**
- * @file Product definitions, hashing, wire conversions, the `LaneProducts` contract and `HttpProducts` over
+ * @file Line item definitions, hashing, wire conversions, the `LaneLineItems` contract and `HttpLineItems` over
  * `CatalogService`.
  */
 
@@ -14,7 +14,7 @@ import type {
   CreateProductRequestSchema,
   Fulfillment as ProtoFulfillment,
   FulfillmentSchema,
-  LineItemDefinition,
+  LineItemDefinition as ProtoLineItemDefinition,
   LineItemDefinitionSchema,
   LineItemInput as ProtoLineItemInput,
   LineItemInputSchema,
@@ -37,77 +37,77 @@ import {LaneManagedApiError, answerOf, processorClients, type ProcessorClients} 
 import {BasePrice, DiscountPrice, type LineItem, type LineItemPrice} from './prices.js';
 
 /**
- * Merchant-private string values of a product, for example an internal SKU. A cart mandate does not carry them, and
- * `productHash` leaves them out.
+ * Merchant-private string values of a line item definition, for example an internal SKU. A cart mandate does not carry
+ * them, and `lineItemHash` leaves them out.
  */
-export type ProductMetadata = Readonly<Record<string, string>>;
+export type LineItemMetadata = Readonly<Record<string, string>>;
 
-/** The fulfillment rules of a product: the buyer fields that the wallet must disclose. */
-export type ProductFulfillment = {
-  /** Buyer fields this product needs; committed into `CartMandate.requested_buyer_fields` and verified on `OpenPaymentMandate.buyer`. */
+/** The fulfillment rules of a line item definition: the buyer fields that the wallet must disclose. */
+export type LineItemFulfillment = {
+  /** Buyer fields this line item needs; committed into `CartMandate.requested_buyer_fields` and verified on `OpenPaymentMandate.buyer`. */
   requiredBuyerFields?: readonly BuyerField[];
 };
 
 /**
- * A product definition as a merchant writes it. `defineProduct` checks it, trims its text fields and fills the
+ * A line item definition as a merchant writes it. `defineLineItem` checks it, trims its text fields and fills the
  * defaults.
  */
-export type ProductInput = {
-  /** Unique, stable product identifier. */
+export type LineItemDefinitionInput = {
+  /** Unique, stable line item identifier. */
   id: string;
-  /** Human-readable product title shown in approval UI (defaults to `id` when `extensions` is provided). */
+  /** Human-readable line item title shown in approval UI (defaults to `id` when `extensions` is provided). */
   title?: string;
   /** Optional plain-language description of what the buyer receives. */
   description?: string;
   /**
    * Free-form structured JSON data extensions (nested objects/arrays/primitives) preserved on
-   * `CartMandateProduct.extensions` and in Lane's store so merchants can define products/carts freely
-   * and Lane Pay can parse them server-side.
+   * `CartMandate.line_items[].extensions` and in Lane's store so merchants can define line items and billing sessions
+   * freely and Lane Pay can parse them server-side.
    */
   extensions?: JsonExtensions;
   /** The buyer fields that the wallet must disclose. */
-  fulfillment?: ProductFulfillment;
+  fulfillment?: LineItemFulfillment;
   /**
    * Merchant-private key-value metadata (e.g. internal ERP/warehouse SKU).
    * NEVER exposed in buyer-facing `CartMandate`.
    */
-  metadata?: ProductMetadata;
-  /** Monotonic product version (defaults to `1`). */
+  metadata?: LineItemMetadata;
+  /** Monotonic line item version (defaults to `1`). */
   version?: number;
 };
 
 /**
- * A discount or promotion product input. `new DiscountProduct(...)` validates it and binds it to the target product
- * `appliesToProductId`.
+ * A discount or promotion line item input. `new DiscountLineItem(...)` validates it and binds it to the target line
+ * item `appliesToLineItemId`.
  */
-export type DiscountProductInput = ProductInput & {
-  /** Product identifier in the cart that this discount or promotion applies to. */
-  appliesToProductId: string;
+export type DiscountLineItemInput = LineItemDefinitionInput & {
+  /** Line item identifier in the billing session that this discount or promotion applies to. */
+  appliesToLineItemId: string;
 };
 
 /**
- * A checked product, as `defineProduct` answers it. Every field has its value or its default. A product carries no
- * price: each cart line carries its own.
+ * A checked line item definition, as `defineLineItem` answers it. Every field has its value or its default. A
+ * definition carries no price: each billing session entry carries its own.
  */
-export type Product = {
+export type LineItemDefinition = {
   readonly id: string;
   readonly version: number;
   readonly title: string;
   readonly description?: string;
   readonly extensions?: JsonExtensions;
-  readonly fulfillment: ProductFulfillment;
-  readonly metadata?: ProductMetadata;
+  readonly fulfillment: LineItemFulfillment;
+  readonly metadata?: LineItemMetadata;
 };
 
-function normalizeBaseProduct(input: Product | ProductInput): Product {
-  if (!input || typeof input !== 'object') throw new TypeError('product definition must be an object');
+function normalizeBaseLineItem(input: LineItemDefinition | LineItemDefinitionInput): LineItemDefinition {
+  if (!input || typeof input !== 'object') throw new TypeError('line item definition must be an object');
 
   const id = typeof input.id === 'string' ? input.id.trim() : '';
-  if (!id) throw new TypeError('product.id must be a non-empty string');
-  const extensions = normalizeJsonExtensions(input.extensions, `product "${id}" extensions`);
+  if (!id) throw new TypeError('lineItem.id must be a non-empty string');
+  const extensions = normalizeJsonExtensions(input.extensions, `line item "${id}" extensions`);
   const rawTitle = typeof input.title === 'string' ? input.title.trim() : '';
   const title = rawTitle || (extensions ? id : '');
-  if (!title) throw new TypeError(`product "${id}" requires a non-empty title`);
+  if (!title) throw new TypeError(`line item "${id}" requires a non-empty title`);
   const description =
     typeof input.description === 'string' && input.description.trim() !== ''
       ? input.description.trim()
@@ -121,17 +121,17 @@ function normalizeBaseProduct(input: Product | ProductInput): Product {
   if (requiredBuyerFields) {
     for (const field of requiredBuyerFields) {
       if (!(buyerFieldCodec.values as readonly unknown[]).includes(field)) {
-        throw new RangeError(`product "${id}" unknown requiredBuyerField: ${String(field)}`);
+        throw new RangeError(`line item "${id}" unknown requiredBuyerField: ${String(field)}`);
       }
     }
   }
 
   const version = input.version ?? 1;
   if (!Number.isInteger(version) || version < 1) {
-    throw new RangeError(`product "${id}" version must be a positive integer`);
+    throw new RangeError(`line item "${id}" version must be a positive integer`);
   }
 
-  const fulfillment: Product['fulfillment'] = requiredBuyerFields ? {requiredBuyerFields} : {};
+  const fulfillment: LineItemDefinition['fulfillment'] = requiredBuyerFields ? {requiredBuyerFields} : {};
 
   return {
     id,
@@ -145,49 +145,52 @@ function normalizeBaseProduct(input: Product | ProductInput): Product {
 }
 
 /**
- * A discount or promotion product that carries `appliesToProductId`. Only a `DiscountProduct` can be paired with a
- * `DiscountPrice` on a cart line, and a `DiscountProduct` accepts only a `DiscountPrice`.
+ * A discount or promotion line item definition that carries `appliesToLineItemId`. Only a `DiscountLineItem` can be
+ * paired with a `DiscountPrice` on a billing session line, and a `DiscountLineItem` accepts only a `DiscountPrice`.
  */
-export class DiscountProduct implements Product {
+export class DiscountLineItem implements LineItemDefinition {
   readonly #discount = true;
   declare readonly id: string;
   declare readonly version: number;
   declare readonly title: string;
   declare readonly description?: string;
   declare readonly extensions?: JsonExtensions;
-  declare readonly fulfillment: ProductFulfillment;
-  declare readonly metadata?: ProductMetadata;
-  /** Product identifier on the cart that this discount applies to. */
-  readonly appliesToProductId: string;
+  declare readonly fulfillment: LineItemFulfillment;
+  declare readonly metadata?: LineItemMetadata;
+  /** Line item identifier on the billing session that this discount applies to. */
+  readonly appliesToLineItemId: string;
 
-  constructor(input: DiscountProduct | DiscountProductInput) {
+  constructor(input: DiscountLineItem | DiscountLineItemInput) {
     void this.#discount;
-    const base = normalizeBaseProduct(input);
-    const target = typeof input.appliesToProductId === 'string' ? input.appliesToProductId.trim() : '';
+    const base = normalizeBaseLineItem(input);
+    const target = typeof input.appliesToLineItemId === 'string' ? input.appliesToLineItemId.trim() : '';
     if (!target) {
-      throw new TypeError(`discount product "${base.id}" requires a non-empty appliesToProductId`);
+      throw new TypeError(`discount line item "${base.id}" requires a non-empty appliesToLineItemId`);
     }
     if (target === base.id) {
-      throw new RangeError(`discount product "${base.id}" cannot apply to itself`);
+      throw new RangeError(`discount line item "${base.id}" cannot apply to itself`);
     }
     Object.assign(this, base);
-    this.appliesToProductId = target;
+    this.appliesToLineItemId = target;
     Object.freeze(this);
   }
 }
 
-/** Answers `true` when `product` is a constructed `DiscountProduct`. */
-export function isDiscountProduct(product: unknown): product is DiscountProduct {
-  return product instanceof DiscountProduct;
+/** Answers `true` when `lineItem` is a constructed `DiscountLineItem`. */
+export function isDiscountLineItem(lineItem: unknown): lineItem is DiscountLineItem {
+  return lineItem instanceof DiscountLineItem;
 }
 
-/** One checkout or cart line item: a catalog product id, an inline `Product`/`DiscountProduct`, or an ad-hoc line item definition. */
+/**
+ * One billing session or checkout line item: a catalog `lineItemId`, an inline `LineItemDefinition` /
+ * `DiscountLineItem`, or an ad-hoc line item definition.
+ */
 export type LineItemInput = {
-  /** Catalog product identifier to resolve from `CatalogService`. */
-  productId?: string;
-  /** Inline `Product`, `ProductInput`, `DiscountProduct`, or catalog product id string. */
-  item?: string | Product | ProductInput | DiscountProduct;
-  /** Ad-hoc line item identifier when not referencing a catalog product or passing `item`. */
+  /** Catalog line item identifier to resolve from `CatalogService`. */
+  lineItemId?: string;
+  /** Inline `LineItemDefinition`, `LineItemDefinitionInput`, `DiscountLineItem`, or catalog line item id string. */
+  item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
+  /** Ad-hoc line item identifier when not referencing a catalog line item or passing `item`. */
   id?: string;
   /** Ad-hoc line item title shown in buyer approval UI (defaults to `id` when `extensions` is provided). */
   title?: string;
@@ -196,7 +199,7 @@ export type LineItemInput = {
   /** Monotonic version for an ad-hoc line item (defaults to `1`). */
   version?: number;
   /** Fulfillment requirements for an ad-hoc line item. */
-  fulfillment?: ProductFulfillment;
+  fulfillment?: LineItemFulfillment;
   /** Quantity of this line item (defaults to `1`). */
   quantity?: number;
   /** Price rule for this line item (`FixedPrice`, `VariablePrice`, `RecurringPrice`, or `DiscountPrice`). */
@@ -206,27 +209,27 @@ export type LineItemInput = {
 };
 
 /**
- * A line item after the engine resolved it: the `Product` definition and the `LineItem` snapshot that the
+ * A line item after the engine resolved it: the `LineItemDefinition` and the `LineItem` snapshot that the
  * cart mandate signs. The engine's line item resolver produces it.
  */
 export type ResolvedLineItem = {
-  product: Product;
+  lineItem: LineItemDefinition;
   snapshot: LineItem;
 };
 
 /**
- * The query of `LaneProducts.list`: a cursor and a limit. The engine's store reads `cursor` as a decimal offset into
+ * The query of `LaneLineItems.list`: a cursor and a limit. The engine's store reads `cursor` as a decimal offset into
  * the list sorted by id.
  */
-export type ListProductsQuery = {
+export type ListLineItemsQuery = {
   cursor?: string;
   limit?: number;
 };
 
 /**
- * The answer of `LaneProducts.sync`: the mode and the counts of the products that it created, updated, and archived.
+ * The answer of `LaneLineItems.sync`: the mode and the counts of the line items that it created, updated, and archived.
  */
-export type CatalogSyncResult = {
+export type LineItemSyncResult = {
   mode: CatalogSyncMode;
   created: number;
   updated: number;
@@ -237,15 +240,15 @@ export type CatalogSyncResult = {
  * Answers a copy of the merchant-private metadata, or `undefined` when there is none. Throws `TypeError` when `raw`
  * is not a plain object or when a value is not a string.
  */
-export function normalizeMetadata(raw: ProductMetadata | undefined): ProductMetadata | undefined {
+export function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMetadata | undefined {
   if (!raw) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new TypeError('product.metadata must be a string key-value object');
+    throw new TypeError('lineItem.metadata must be a string key-value object');
   }
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (typeof v !== 'string') {
-      throw new TypeError(`product.metadata["${k}"] must be a string`);
+      throw new TypeError(`lineItem.metadata["${k}"] must be a string`);
     }
     out[k] = v;
   }
@@ -253,61 +256,49 @@ export function normalizeMetadata(raw: ProductMetadata | undefined): ProductMeta
 }
 
 /**
- * Synthesizes a normalized library-owned `Product` for ad-hoc paid tool calls that
- * did not reference a catalog entry, ensuring EVERY `CartMandate.products` entry is
- * populated exclusively by the library's owned `Product` primitive.
- */
-export function synthesizeToolProduct(input: {
-  tool: string;
-  requiredBuyerFields?: readonly BuyerField[];
-}): Product {
-  return defineProduct({
-    id: `tool:${input.tool}`,
-    title: input.tool,
-    fulfillment:
-      input.requiredBuyerFields && input.requiredBuyerFields.length > 0 ? {requiredBuyerFields: input.requiredBuyerFields} : {},
-  });
-}
-
-/**
  * Computes a deterministic `sha256:<hex>` hash over the canonical public fields of
- * a `Product` (excluding merchant-private `metadata`).
+ * a `LineItemDefinition` (excluding merchant-private `metadata`).
  */
-export function productHash(product: Product): string {
+export function lineItemHash(lineItem: LineItemDefinition): string {
   const canonical = stableJson({
-    ...(isDiscountProduct(product) ? {applies_to_product_id: product.appliesToProductId} : {}),
-    ...(product.description ? {description: product.description} : {}),
-    ...(product.extensions ? {extensions: product.extensions} : {}),
-    fulfillment: product.fulfillment,
-    id: product.id,
-    title: product.title,
-    version: product.version,
+    ...(isDiscountLineItem(lineItem) ? {applies_to_product_id: lineItem.appliesToLineItemId} : {}),
+    ...(lineItem.description ? {description: lineItem.description} : {}),
+    ...(lineItem.extensions ? {extensions: lineItem.extensions} : {}),
+    fulfillment: lineItem.fulfillment,
+    id: lineItem.id,
+    title: lineItem.title,
+    version: lineItem.version,
   });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 /**
- * Validates and normalizes a declarative `Product` definition (free-form structured
- * JSON `extensions`, fulfillment rules, and merchant-private `metadata`). Preserves a `DiscountProduct` instance.
+ * Validates and normalizes a declarative `LineItemDefinition` (free-form structured JSON `extensions`, fulfillment
+ * rules, and merchant-private `metadata`). Preserves a `DiscountLineItem` instance.
  */
-export function defineProduct(input: Product | ProductInput): Product {
-  if (input instanceof DiscountProduct) return new DiscountProduct(input);
-  if (input && typeof input === 'object' && 'appliesToProductId' in input && (input as {appliesToProductId?: unknown}).appliesToProductId !== undefined) {
-    throw new TypeError('use new DiscountProduct(...) to define a discount product');
+export function defineLineItem(input: LineItemDefinition | LineItemDefinitionInput): LineItemDefinition {
+  if (input instanceof DiscountLineItem) return new DiscountLineItem(input);
+  if (
+    input &&
+    typeof input === 'object' &&
+    'appliesToLineItemId' in input &&
+    (input as {appliesToLineItemId?: unknown}).appliesToLineItemId !== undefined
+  ) {
+    throw new TypeError('use new DiscountLineItem(...) to define a discount line item');
   }
-  return normalizeBaseProduct(input);
+  return normalizeBaseLineItem(input);
 }
 
-const fulfillmentFromProto = (f: ProtoFulfillment | undefined, field: string): ProductFulfillment =>
+const fulfillmentFromProto = (f: ProtoFulfillment | undefined, field: string): LineItemFulfillment =>
   f && f.requiredBuyerFields.length > 0
     ? {requiredBuyerFields: f.requiredBuyerFields.map((bf, i) => buyerFieldCodec.fromProto(bf, `${field}.required_buyer_fields[${i}]`))}
     : {};
 
-const fulfillmentToProto = (f: ProductFulfillment | undefined) =>
+const fulfillmentToProto = (f: LineItemFulfillment | undefined) =>
   f?.requiredBuyerFields?.length ? {requiredBuyerFields: f.requiredBuyerFields.map((bf) => buyerFieldCodec.toProto(bf))} : {};
 
-/** Converts a `Product` to the proto `ProductUpload` / `CreateProductRequest` init shape with its `product_hash`. */
-export function productFields(p: Product): MessageInitShape<typeof ProductUploadSchema> & MessageInitShape<typeof CreateProductRequestSchema> {
+/** Converts a `LineItemDefinition` to the proto `ProductUpload` / `CreateProductRequest` init shape with its `product_hash`. */
+export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof ProductUploadSchema> & MessageInitShape<typeof CreateProductRequestSchema> {
   return {
     id: p.id,
     version: p.version,
@@ -316,14 +307,17 @@ export function productFields(p: Product): MessageInitShape<typeof ProductUpload
     ...(p.extensions ? {extensions: jsonObject(p.extensions, 'extensions')} : {}),
     fulfillment: fulfillmentToProto(p.fulfillment),
     ...(p.metadata ? {metadata: {entries: {...p.metadata}}} : {}),
-    productHash: productHash(p),
-    ...(isDiscountProduct(p) ? {appliesToProductId: p.appliesToProductId} : {}),
+    productHash: lineItemHash(p),
+    ...(isDiscountLineItem(p) ? {appliesToProductId: p.appliesToLineItemId} : {}),
   };
 }
 
-/** Converts a proto `ProductRecord`, `ProductUpload`, or `CreateProductRequest` to a `Product` (or `DiscountProduct`). */
-export function productOf(p: Pick<ProductRecord | ProductUpload | CreateProductRequest, 'id' | 'version' | 'title' | 'description' | 'extensions' | 'fulfillment' | 'metadata' | 'appliesToProductId'>, field = 'product'): Product {
-  const base: ProductInput = {
+/** Converts a proto `ProductRecord`, `ProductUpload`, or `CreateProductRequest` to a `LineItemDefinition` (or `DiscountLineItem`). */
+export function lineItemOf(
+  p: Pick<ProductRecord | ProductUpload | CreateProductRequest, 'id' | 'version' | 'title' | 'description' | 'extensions' | 'fulfillment' | 'metadata' | 'appliesToProductId'>,
+  field = 'lineItem',
+): LineItemDefinition {
+  const base: LineItemDefinitionInput = {
     id: p.id,
     version: p.version,
     title: p.title,
@@ -332,11 +326,13 @@ export function productOf(p: Pick<ProductRecord | ProductUpload | CreateProductR
     fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`),
     ...(p.metadata ? {metadata: {...p.metadata.entries}} : {}),
   };
-  return p.appliesToProductId !== undefined ? new DiscountProduct({...base, appliesToProductId: p.appliesToProductId}) : defineProduct(base);
+  return p.appliesToProductId !== undefined
+    ? new DiscountLineItem({...base, appliesToLineItemId: p.appliesToProductId})
+    : defineLineItem(base);
 }
 
-/** Converts a partial `ProductInput` patch to the proto `UpdateProductRequest` fields (without `productId`). */
-export function patchFields(patch: Partial<ProductInput> & {appliesToProductId?: string}): {
+/** Converts a partial `LineItemDefinitionInput` patch to the proto `UpdateProductRequest` fields (without `productId`). */
+export function patchFields(patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string}): {
   title?: string;
   description?: string;
   extensions?: JsonObject;
@@ -350,25 +346,30 @@ export function patchFields(patch: Partial<ProductInput> & {appliesToProductId?:
     ...(patch.extensions !== undefined ? {extensions: jsonObject(patch.extensions, 'extensions')} : {}),
     ...(patch.fulfillment !== undefined ? {fulfillment: fulfillmentToProto(patch.fulfillment)} : {}),
     ...(patch.metadata !== undefined ? {metadata: {entries: {...patch.metadata}}} : {}),
-    ...(patch.appliesToProductId !== undefined ? {appliesToProductId: patch.appliesToProductId} : {}),
+    ...(patch.appliesToLineItemId !== undefined ? {appliesToProductId: patch.appliesToLineItemId} : {}),
   };
 }
 
-/** Reads a partial `ProductInput` patch from a proto `UpdateProductRequest`. */
-export function patchOf(p: Omit<ProtoProductPatch, 'productId' | '$typeName' | '$unknown'>, field = 'product'): Partial<ProductInput> & {appliesToProductId?: string} {
+/** Reads a partial `LineItemDefinitionInput` patch from a proto `UpdateProductRequest`. */
+export function patchOf(
+  p: Omit<ProtoProductPatch, 'productId' | '$typeName' | '$unknown'>,
+  field = 'lineItem',
+): Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string} {
   return {
     ...(p.title !== undefined ? {title: p.title} : {}),
     ...(p.description !== undefined ? {description: p.description} : {}),
     ...(p.extensions !== undefined ? {extensions: p.extensions as JsonExtensions} : {}),
     ...(p.fulfillment !== undefined ? {fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`)} : {}),
     ...(p.metadata !== undefined ? {metadata: {...p.metadata.entries}} : {}),
-    ...(p.appliesToProductId !== undefined ? {appliesToProductId: p.appliesToProductId} : {}),
+    ...(p.appliesToProductId !== undefined ? {appliesToLineItemId: p.appliesToProductId} : {}),
   };
 }
 
-/** Converts an inline product or line item definition to the proto `LineItemDefinition` init shape without `metadata`. */
-export function definitionFields(input: Product | ProductInput): MessageInitShape<typeof LineItemDefinitionSchema> {
-  const p = defineProduct(input);
+/** Converts an inline line item definition to the proto `LineItemDefinition` init shape without `metadata`. */
+export function definitionFields(
+  input: LineItemDefinition | LineItemDefinitionInput,
+): MessageInitShape<typeof LineItemDefinitionSchema> {
+  const p = defineLineItem(input);
   return {
     id: p.id,
     version: p.version,
@@ -376,13 +377,13 @@ export function definitionFields(input: Product | ProductInput): MessageInitShap
     ...(p.description !== undefined ? {description: p.description} : {}),
     ...(p.extensions ? {extensions: jsonObject(p.extensions, 'extensions')} : {}),
     fulfillment: fulfillmentToProto(p.fulfillment),
-    ...(isDiscountProduct(p) ? {appliesToId: p.appliesToProductId} : {}),
+    ...(isDiscountLineItem(p) ? {appliesToId: p.appliesToLineItemId} : {}),
   };
 }
 
-/** Reads a `ProductInput` (or `DiscountProduct`) from a proto `LineItemDefinition`. */
-export function definitionOf(p: LineItemDefinition, field = 'item'): ProductInput | DiscountProduct {
-  const base: ProductInput = {
+/** Reads a `LineItemDefinitionInput` (or `DiscountLineItem`) from a proto `LineItemDefinition`. */
+export function definitionOf(p: ProtoLineItemDefinition, field = 'item'): LineItemDefinitionInput | DiscountLineItem {
+  const base: LineItemDefinitionInput = {
     id: p.id,
     ...(p.version !== undefined ? {version: p.version} : {}),
     ...(p.title !== undefined ? {title: p.title} : {}),
@@ -390,23 +391,26 @@ export function definitionOf(p: LineItemDefinition, field = 'item'): ProductInpu
     ...(p.extensions !== undefined ? {extensions: p.extensions as JsonExtensions} : {}),
     ...(p.fulfillment !== undefined ? {fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`)} : {}),
   };
-  return p.appliesToId !== undefined ? new DiscountProduct({...base, appliesToProductId: p.appliesToId}) : base;
+  return p.appliesToId !== undefined ? new DiscountLineItem({...base, appliesToLineItemId: p.appliesToId}) : base;
 }
 
-/** Verifies that an inline line item and price respect the `DiscountProduct` <-> `DiscountPrice` attachment invariant. */
-export function assertLineItemPrice(item: string | Product | ProductInput | undefined, price: LineItemPrice): void {
+/** Verifies that an inline line item and price respect the `DiscountLineItem` <-> `DiscountPrice` attachment invariant. */
+export function assertLineItemPrice(
+  item: string | LineItemDefinition | LineItemDefinitionInput | undefined,
+  price: LineItemPrice,
+): void {
   if (item === undefined || typeof item === 'string') return;
-  if (price instanceof DiscountPrice && !isDiscountProduct(item)) {
-    throw new TypeError(`DiscountPrice can only be attached to a DiscountProduct (got item "${item.id}")`);
+  if (price instanceof DiscountPrice && !isDiscountLineItem(item)) {
+    throw new TypeError(`DiscountPrice can only be attached to a DiscountLineItem (got item "${item.id}")`);
   }
-  if (isDiscountProduct(item) && !(price instanceof DiscountPrice)) {
-    throw new TypeError(`DiscountProduct "${item.id}" requires a DiscountPrice`);
+  if (isDiscountLineItem(item) && !(price instanceof DiscountPrice)) {
+    throw new TypeError(`DiscountLineItem "${item.id}" requires a DiscountPrice`);
   }
 }
 
-function inlineItemOf(l: LineItemInput): string | Product | ProductInput | DiscountProduct | undefined {
-  if (l.productId !== undefined && (l.item !== undefined || l.id !== undefined)) {
-    throw new TypeError('line item cannot specify both productId and an inline item');
+function inlineItemOf(l: LineItemInput): string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem | undefined {
+  if (l.lineItemId !== undefined && (l.item !== undefined || l.id !== undefined)) {
+    throw new TypeError('line item cannot specify both lineItemId and an inline item');
   }
   if (l.item !== undefined && l.id !== undefined) {
     throw new TypeError('line item cannot specify both item and id');
@@ -424,14 +428,14 @@ function inlineItemOf(l: LineItemInput): string | Product | ProductInput | Disco
 }
 
 /**
- * Converts a line item selector (`productId` or `item`) to the proto `item_ref` oneof init shape, or `undefined`
+ * Converts a line item selector (`lineItemId` or `item`) to the proto `item_ref` oneof init shape, or `undefined`
  * when neither is named.
  */
 export function itemRef(
-  productId: string | undefined,
-  item: string | Product | ProductInput | undefined,
+  lineItemId: string | undefined,
+  item: string | LineItemDefinition | LineItemDefinitionInput | undefined,
 ): MessageInitShape<typeof LineItemInputSchema>['itemRef'] {
-  if (productId !== undefined) return {case: 'productId', value: productId};
+  if (lineItemId !== undefined) return {case: 'productId', value: lineItemId};
   if (typeof item === 'string') return {case: 'productId', value: item};
   return item === undefined ? undefined : {case: 'item', value: definitionFields(item)};
 }
@@ -446,7 +450,7 @@ export function lineFields(l: LineItemInput): {
   const inline = inlineItemOf(l);
   assertLineItemPrice(inline, l.price);
   return {
-    itemRef: itemRef(l.productId, inline),
+    itemRef: itemRef(l.lineItemId, inline),
     ...(l.quantity !== undefined ? {quantity: l.quantity} : {}),
     price: l.price.toProto(),
     ...(l.extensions ? {extensions: jsonObject(l.extensions, 'extensions')} : {}),
@@ -462,20 +466,20 @@ type ProtoLineFields = Pick<ProtoLineItemInput | AddCartLineRequest, 'itemRef' |
  */
 export function lineOf(line: ProtoLineFields, field: string): LineItemInput {
   const ref = line.itemRef;
-  if (ref.case === undefined) throw new WireError(`${field} needs exactly one of product_id and item`);
+  if (ref.case === undefined) throw new WireError(`${field} needs exactly one of line_item_id and item`);
   const price = BasePrice.fromProto(line.price, `${field}.price`);
   const item = ref.case === 'item' ? definitionOf(ref.value, `${field}.item`) : undefined;
   if (item !== undefined) assertLineItemPrice(item, price);
   return {
-    ...(ref.case === 'productId' ? {productId: ref.value} : {item}),
+    ...(ref.case === 'productId' ? {lineItemId: ref.value} : {item}),
     ...(line.quantity !== undefined ? {quantity: line.quantity} : {}),
     price,
     ...(line.extensions ? {extensions: line.extensions as JsonExtensions} : {}),
   };
 }
 
-/** Reads a proto `CatalogSyncResult` into the SDK `CatalogSyncResult`. */
-export function catalogSyncResultFromProto(r: ProtoCatalogSyncResult, field = 'result'): CatalogSyncResult {
+/** Reads a proto `CatalogSyncResult` into the SDK `LineItemSyncResult`. */
+export function catalogSyncResultFromProto(r: ProtoCatalogSyncResult, field = 'result'): LineItemSyncResult {
   return {
     mode: catalogSyncModeCodec.fromProto(r.mode, `${field}.mode`),
     created: r.created,
@@ -485,91 +489,107 @@ export function catalogSyncResultFromProto(r: ProtoCatalogSyncResult, field = 'r
 }
 
 /**
- * The product catalog of one merchant. A product carries no price; each cart line carries its own. The merchant
- * receives it as `lane.products`, and never constructs or implements it. `requirePayment` and `SessionCart.add` call `get` when a cart
- * line names a product by id, and refuse an id that `get` does not find. An archived product does not exist for
- * reads: `get` answers `null` for it, and `list` omits it.
+ * The line item catalog of one merchant. A line item definition carries no price; each billing session line carries
+ * its own. The merchant receives it as `lane.lineItems`, and never constructs or implements it. `startBillingSession`
+ * and `BillingSession.add` call `get` when a line names a catalog item by id, and refuse an id that `get` does not
+ * find. An archived line item does not exist for reads: `get` answers `null` for it, and `list` omits it.
  *
  * `get` answers `null` and `list` answers `[]` when nothing matches, never `undefined`; `update` and `archive` throw
- * when the product does not exist.
+ * when the line item does not exist.
  */
-export interface LaneProducts {
+export interface LaneLineItems {
   /**
-   * Stores a product and answers it. When the id exists and the input has no `version`, the engine's store stores
-   * the next version.
+   * Stores a line item definition and answers it. When the id exists and the input has no `version`, the engine's
+   * store stores the next version.
    */
-  create(input: ProductInput | Product): Promise<Product>;
-  /** Answers the product with `id`, or `null` when there is none or it is archived. */
-  get(id: string): Promise<Product | null>;
+  create(input: LineItemDefinitionInput | LineItemDefinition): Promise<LineItemDefinition>;
+  /** Answers the line item definition with `id`, or `null` when there is none or it is archived. */
+  get(id: string): Promise<LineItemDefinition | null>;
   /**
-   * Answers the products that are not archived, from the offset in `query.cursor`, cut to `query.limit`. The engine's store sorts them by id.
+   * Answers the line item definitions that are not archived, from the offset in `query.cursor`, cut to `query.limit`.
+   * The engine's store sorts them by id.
    */
-  list(query?: ListProductsQuery): Promise<Product[]>;
+  list(query?: ListLineItemsQuery): Promise<LineItemDefinition[]>;
   /**
-   * Applies `patch` to the product with `id`, stores the next version and answers it. Throws when the product does
-   * not exist.
+   * Applies `patch` to the line item definition with `id`, stores the next version and answers it. Throws when the
+   * line item does not exist.
    */
-  update(id: string, patch: Partial<ProductInput> & {appliesToProductId?: string}): Promise<Product>;
-  /** Archives the product with `id`. Throws when it does not exist or is archived. */
+  update(
+    id: string,
+    patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string},
+  ): Promise<LineItemDefinition>;
+  /** Archives the line item definition with `id`. Throws when it does not exist or is archived. */
   archive(id: string): Promise<void>;
   /**
-   * Stores each product in `products` and answers the counts of created, updated and archived products. Mode
-   * `upsert`, the default, archives nothing. Mode `replace` also archives each stored product that `products`
-   * does not name. The thin client throws `RangeError` when `products` names one id twice.
+   * Stores each line item definition in `items` and answers the counts of created, updated and archived items. Mode
+   * `upsert`, the default, archives nothing. Mode `replace` also archives each stored item that `items` does not name.
+   * The thin client throws `RangeError` when `items` names one id twice.
    */
   sync(
-    products: readonly (Product | ProductInput)[],
+    items: readonly (LineItemDefinition | LineItemDefinitionInput)[],
     options?: {mode?: CatalogSyncMode},
-  ): Promise<CatalogSyncResult>;
+  ): Promise<LineItemSyncResult>;
 }
 
 /**
- * `LaneProducts` over Lane's hosted catalog: each method is one `CatalogService` call (`CreateProduct`,
- * `GetProduct`, …) over `transport`, the channel to the processor. `lane.products` of the thin client and Lane's managed
- * store answer it. A refusal or a failed request throws `LaneManagedApiError`; `get` answers `null` for `not_found`.
+ * `LaneLineItems` over Lane's hosted catalog: each method is one `CatalogService` call (`CreateProduct`,
+ * `GetProduct`, …) over `transport`, the channel to the processor. `lane.lineItems` of the thin client and Lane's
+ * managed store answer it. A refusal or a failed request throws `LaneManagedApiError`; `get` answers `null` for
+ * `not_found`.
  */
-export class HttpProducts implements LaneProducts {
+export class HttpLineItems implements LaneLineItems {
   readonly #lane: ProcessorClients['catalog'];
 
   constructor(transport: Transport) {
     this.#lane = processorClients(transport).catalog;
   }
 
-  async create(input: ProductInput | Product): Promise<Product> {
-    return productOf(answerOf((await this.#lane.createProduct(productFields(defineProduct(input)))).outcome).value);
+  async create(input: LineItemDefinitionInput | LineItemDefinition): Promise<LineItemDefinition> {
+    return lineItemOf(answerOf((await this.#lane.createProduct(lineItemFields(defineLineItem(input)))).outcome).value);
   }
 
-  async get(id: string): Promise<Product | null> {
+  async get(id: string): Promise<LineItemDefinition | null> {
     try {
-      return productOf(answerOf((await this.#lane.getProduct({productId: id})).outcome).value);
+      return lineItemOf(answerOf((await this.#lane.getProduct({productId: id})).outcome).value);
     } catch (err) {
       if (err instanceof LaneManagedApiError && err.code === 'not_found') return null;
       throw err;
     }
   }
 
-  async list(query?: ListProductsQuery): Promise<Product[]> {
+  async list(query?: ListLineItemsQuery): Promise<LineItemDefinition[]> {
     const {cursor, limit} = query ?? {};
-    return answerOf((await this.#lane.listProducts({cursor, limit})).outcome).value.products.map((p, i) => productOf(p, `products[${i}]`));
+    return answerOf((await this.#lane.listProducts({cursor, limit})).outcome).value.products.map((p, i) =>
+      lineItemOf(p, `lineItems[${i}]`),
+    );
   }
 
-  async update(id: string, patch: Partial<ProductInput> & {appliesToProductId?: string}): Promise<Product> {
-    return productOf(answerOf((await this.#lane.updateProduct({...patchFields(patch), productId: id})).outcome).value);
+  async update(
+    id: string,
+    patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string},
+  ): Promise<LineItemDefinition> {
+    return lineItemOf(answerOf((await this.#lane.updateProduct({...patchFields(patch), productId: id})).outcome).value);
   }
 
   async archive(id: string): Promise<void> {
     answerOf((await this.#lane.archiveProduct({productId: id})).outcome);
   }
 
-  async sync(products: readonly (Product | ProductInput)[], options?: {mode?: CatalogSyncMode}): Promise<CatalogSyncResult> {
+  async sync(
+    items: readonly (LineItemDefinition | LineItemDefinitionInput)[],
+    options?: {mode?: CatalogSyncMode},
+  ): Promise<LineItemSyncResult> {
     const seen = new Set<string>();
-    const records = products.map((raw) => {
-      const p = defineProduct(raw);
-      if (seen.has(p.id)) throw new RangeError(`duplicate product id in catalog sync: "${p.id}"`);
+    const records = items.map((raw) => {
+      const p = defineLineItem(raw);
+      if (seen.has(p.id)) throw new RangeError(`duplicate line item id in catalog sync: "${p.id}"`);
       seen.add(p.id);
-      return productFields(p);
+      return lineItemFields(p);
     });
-    const res = answerOf((await this.#lane.syncCatalog({mode: catalogSyncModeCodec.toProto(options?.mode ?? 'upsert'), products: records})).outcome).value;
+    const res = answerOf(
+      (await this.#lane.syncCatalog({mode: catalogSyncModeCodec.toProto(options?.mode ?? 'upsert'), products: records}))
+        .outcome,
+    ).value;
     return catalogSyncResultFromProto(res);
   }
 }

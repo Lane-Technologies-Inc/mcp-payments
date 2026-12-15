@@ -354,8 +354,8 @@ export class RecurringPrice extends BasePrice<'recurring'> {
 }
 
 /**
- * The negative price of a discount or promotion line item. May only be attached to a `DiscountProduct`. The constructor
- * throws `RangeError` for an amount that is not a strictly negative integer number of cents (`<= -1`).
+ * The negative price of a discount or promotion line item. May only be attached to a `DiscountLineItem`. The
+ * constructor throws `RangeError` for an amount that is not a strictly negative integer number of cents (`<= -1`).
  */
 export class DiscountPrice extends BasePrice<'discount'> {
   /** The negative amount of the whole discount line item for its `quantity`, in integer cents (`<= -1`); not a unit price. */
@@ -385,6 +385,86 @@ export class DiscountPrice extends BasePrice<'discount'> {
 
 /** The price of one line item; `type` names how the merchant bills it. Every amount is integer cents. */
 export type LineItemPrice = FixedPrice | VariablePrice | RecurringPrice | DiscountPrice;
+
+/** CamelCase unit rate options accepted by `price.variable`. */
+export type VariableRateOptions = {
+  /** Machine-readable billing unit (e.g. `gpu_minute`, `token`, `request`), 1 to 64 non-blank characters. */
+  unit: string;
+  /** Price in positive integer cents per `perUnits` units (`>= 1`). */
+  unitPriceCents: number;
+  /** Number of units that `unitPriceCents` covers; defaults to 1 when absent (`>= 1`). */
+  perUnits?: number;
+};
+
+/** Options accepted by `price.variable`. */
+export type VariablePriceOptions = {
+  /** Estimate of what the line item will bill in integer cents (`>= 0`); counts toward predicted budget and caps no charge. */
+  quoteCents?: number;
+  /** Optional structured unit rate (`unit`, `unitPriceCents`, optional `perUnits`) checked at charge admission. */
+  rate?: VariableRateOptions | VariableUnitRate;
+  /** Optional estimated unit quantity (positive decimal string or positive finite number) paired with `rate`. */
+  estimatedUnits?: string | number;
+};
+
+/** Options accepted by `price.recurring`. */
+export type RecurringPriceOptions = {
+  /** Estimate of what the line item will bill over its expected term in integer cents (`>= 0`); defaults to one period. */
+  quoteCents?: number;
+};
+
+/**
+ * Concise camelCase builders for the four frozen line item price classes (`FixedPrice`, `VariablePrice`,
+ * `RecurringPrice`, and `DiscountPrice`). Every method returns an instance of the corresponding price class.
+ */
+export const price = Object.freeze({
+  /** Builds a frozen `FixedPrice` for `amountCents` (non-negative integer cents). */
+  fixed(amountCents: number): FixedPrice {
+    return new FixedPrice({amount_cents: amountCents});
+  },
+  /** Builds a frozen `VariablePrice` from `billingTerms` and optional camelCase quote, rate, and estimated units. */
+  variable(billingTerms: string, options: VariablePriceOptions = {}): VariablePrice {
+    const rate =
+      options.rate === undefined
+        ? undefined
+        : 'unitPriceCents' in options.rate
+          ? {
+              unit: options.rate.unit,
+              unit_price_cents: options.rate.unitPriceCents,
+              ...(options.rate.perUnits !== undefined ? {per_units: options.rate.perUnits} : {}),
+            }
+          : options.rate;
+    const estimatedUnits =
+      typeof options.estimatedUnits === 'number'
+        ? Number.isFinite(options.estimatedUnits)
+          ? String(options.estimatedUnits)
+          : 'invalid'
+        : options.estimatedUnits;
+    return new VariablePrice({
+      billing_terms: billingTerms,
+      ...(options.quoteCents !== undefined ? {quote_cents: options.quoteCents} : {}),
+      ...(rate !== undefined ? {rate} : {}),
+      ...(estimatedUnits !== undefined ? {estimated_units: estimatedUnits} : {}),
+    });
+  },
+  /** Builds a frozen `RecurringPrice` for `amountCents` per `frequency` period and optional `quoteCents`. */
+  recurring(amountCents: number, frequency: PeriodFrequency, options: RecurringPriceOptions = {}): RecurringPrice {
+    return new RecurringPrice({
+      amount_cents: amountCents,
+      frequency,
+      ...(options.quoteCents !== undefined ? {quote_cents: options.quoteCents} : {}),
+    });
+  },
+  /**
+   * Builds a frozen `DiscountPrice`. Accepts either positive cents off (for example `price.discount(200)` for -$2.00)
+   * or a negative integer (`price.discount(-200)`), and throws `RangeError` for `0` or non-integers.
+   */
+  discount(amountCents: number): DiscountPrice {
+    if (!Number.isSafeInteger(amountCents) || amountCents === 0) {
+      throw new RangeError('discount amountCents must be a non-zero integer');
+    }
+    return new DiscountPrice({amount_cents: amountCents > 0 ? -amountCents : amountCents});
+  },
+});
 
 /**
  * Immutable buyer-facing line item snapshot embedded inside AP2 `CartMandate.line_items` (a catalog product, service

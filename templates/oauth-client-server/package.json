@@ -1,0 +1,26 @@
+{
+  "name": "lane-oauth-mcp-client-server-template",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:server": "node --import tsx src/server.ts",
+    "dev:client": "node --import tsx src/client.ts",
+    "start": "node --import tsx src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@getonlane/mcp-payments": "^0.2.0",
+    "@modelcontextprotocol/client": "^2.3.1",
+    "jose": "^6.1.3",
+    "mcp-use": "~2.8.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

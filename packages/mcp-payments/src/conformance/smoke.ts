@@ -4,14 +4,14 @@
  * helpers, binary protobuf round-trips, and the `./conformance` surface.
  */
 
-import type {Cart} from '../catalog/cart.js';
+import type {BillingSessionSnapshot} from '../catalog/cart.js';
 import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type VariableUnitRate} from '../catalog/prices.js';
-import {DiscountProduct, defineProduct, type LaneProducts} from '../catalog/products.js';
+import {DiscountLineItem, defineLineItem, type LaneLineItems} from '../catalog/products.js';
 import {extractBuyerId} from '../checkout/buyer-id.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {LaneIdentities} from '../checkout/identities.js';
 import {createLanePayments} from '../client/create-lane-payments.js';
-import type {SessionCart} from '../client/session-cart.js';
+import type {BillingSession} from '../client/session-cart.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import {generateLaneKeyPair} from '../lib/crypto.js';
 import {refusalCodeCodec, roundTripCreateSessionRequest} from '../lib/proto.js';
@@ -53,6 +53,7 @@ const REMOVED_EXPORTS: readonly string[] = [
   'BaseProducts',
   'BaseIdentities',
   'LaneProducts',
+  'LaneLineItems',
   'LaneIdentities',
   'LaneSigner',
   'SelfManagedSigner',
@@ -61,6 +62,9 @@ const REMOVED_EXPORTS: readonly string[] = [
   'CheckoutState',
   'CartMandate',
   'productHash',
+  'lineItemHash',
+  'defineProduct',
+  'DiscountProduct',
   'defineProviderRegistry',
   'verifyCartMandateJws',
   'verifyOtlpLogsWebhook',
@@ -171,11 +175,11 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const resource = new URL('https://shop.example/mcp');
       const lane = createLanePayments({apiKey, resource, fetchImpl: refuseFetch});
       expectThat(
-        Object.keys(lane).sort().join(',') === 'disputes,identities,merchant,paymentMethods,products,webhooks',
+        Object.keys(lane).sort().join(',') === 'disputes,identities,lineItems,merchant,paymentMethods,webhooks',
         `unexpected LanePayments keys: ${Object.keys(lane).sort().join(',')}`,
       );
-      const members: [LaneProducts, LaneIdentities] = [lane.products, lane.identities];
-      expectThat(typeof members[0].list === 'function', 'lane.products.list is not a function');
+      const members: [LaneLineItems, LaneIdentities] = [lane.lineItems, lane.identities];
+      expectThat(typeof members[0].list === 'function', 'lane.lineItems.list is not a function');
       expectThat(typeof members[1].list === 'function', 'lane.identities.list is not a function');
       expectThat(lane.capability().signing_mode === 'managed', 'default signing_mode was not managed');
       expectThrows(() => lane.capability.call({...lane} as typeof lane), TypeError, 'detached capability() did not throw TypeError');
@@ -186,7 +190,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const signingKeys = await generateLaneKeyPair();
       const inProcess = createLanePayments({apiKey, resource, signingKeys, fetchImpl: refuseFetch});
       expectThat(inProcess.capability().signing_mode === 'self_managed', 'signingKeys did not enable self_managed mode');
-      expectThat(typeof inProcess.products.get === 'function', 'inProcess.products.get is not a function');
+      expectThat(typeof inProcess.lineItems.get === 'function', 'inProcess.lineItems.get is not a function');
       expectThat(typeof inProcess.identities.get === 'function', 'inProcess.identities.get is not a function');
       expectThat(!('store' in inProcess), 'inProcess exposed a store member');
 
@@ -215,8 +219,8 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       );
       expectThrows(() => createLanePayments({apiKey, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
       expectThat(lane.capability().version === '1.0', `unexpected capability version: ${lane.capability().version}`);
-      expectThat(typeof lane.as(null).requirePayment === 'function', 'lane.as(null).requirePayment is not a function');
-      expectThat(!('requirePayment' in lane.asMerchant()), 'lane.asMerchant() exposed requirePayment');
+      expectThat(typeof lane.as(null).startBillingSession === 'function', 'lane.as(null).startBillingSession is not a function');
+      expectThat(!('startBillingSession' in lane.asMerchant()), 'lane.asMerchant() exposed startBillingSession');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: `whsec_${'A'.repeat(32)}`}), /webhook-id/, 'verifyWebhook did not require webhook-id');
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
       await expectRejects(lane.webhooks.handle({rawBody: '{}', headers: {}}), TypeError, 'webhooks.handle without secret did not reject with TypeError');
@@ -235,10 +239,10 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
 
   checks.push(
     await runSmokeCheck('smoke.catalog_and_pricing', () => {
-      const product = defineProduct({id: 'smoke', title: 'Smoke check'});
-      expectThat(product.id === 'smoke', 'defineProduct did not preserve id');
-      const promo = new DiscountProduct({id: 'promo-smoke', title: '$1 off', appliesToProductId: 'smoke'});
-      expectThat(promo.appliesToProductId === 'smoke', 'DiscountProduct did not preserve appliesToProductId');
+      const lineItem = defineLineItem({id: 'smoke', title: 'Smoke check'});
+      expectThat(lineItem.id === 'smoke', 'defineLineItem did not preserve id');
+      const promo = new DiscountLineItem({id: 'promo-smoke', title: '$1 off', appliesToLineItemId: 'smoke'});
+      expectThat(promo.appliesToLineItemId === 'smoke', 'DiscountLineItem did not preserve appliesToLineItemId');
       expectThat(
         JSON.stringify(new DiscountPrice({amount_cents: -100})) === '{"type":"discount","amount_cents":-100}',
         'DiscountPrice JSON serialization mismatch',
@@ -278,8 +282,13 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         'variable settlement receipt types mismatch',
       );
       expectThrows(() => new VariablePrice({billing_terms: ' '}), RangeError, 'VariablePrice accepted blank billing_terms');
-      const cartAnswers: [Awaited<ReturnType<SessionCart['add']>>, Awaited<ReturnType<SessionCart['items']>>] extends [Cart, Cart] ? true : never = true;
-      expectThat(cartAnswers, 'SessionCart return type mismatch');
+      const sessionAnswers: [Awaited<ReturnType<BillingSession['add']>>, Awaited<ReturnType<BillingSession['items']>>] extends [
+        BillingSessionSnapshot,
+        BillingSessionSnapshot,
+      ]
+        ? true
+        : never = true;
+      expectThat(sessionAnswers, 'BillingSession return type mismatch');
       expectThrows(() => new RecurringPrice({amount_cents: 0, frequency: 'MONTHLY'}), RangeError, 'RecurringPrice accepted zero');
       expectThat(computeProofHash({b: 1, a: 2}) === computeProofHash('{"a":2,"b":1}'), 'computeProofHash JSON canonicalization mismatch');
       expectThat(computeProofHash(new TextEncoder().encode('1Z999')) === computeProofHash('1Z999'), 'computeProofHash bytes/string mismatch');

@@ -151,24 +151,24 @@ function tamperingServer(tamper: Tamper) {
 type Rpc = 'requirePayment' | 'emitCharge' | 'emitChargeOnCart' | 'emitCharges' | 'closeCheckout' | 'updateCheckoutReceipt';
 
 const CALLS: Record<Rpc, (actor: ReturnType<ReturnType<typeof createLanePayments>['as']>) => Promise<unknown>> = {
-  requirePayment: (a) => a.requirePayment({tool: 'buy_widget', cartId: 'cart_prep', args: {sku: 'w1'}, productId: 'p_1', price: new FixedPrice({amount_cents: 500})}),
+  requirePayment: (a) => a.startBillingSession({tool: 'buy_widget', sessionId: 'sess_prep', args: {sku: 'w1'}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}),
   emitCharge: (a) => a.emitCharge({checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 250, idempotencyKey: 'k_one'}),
   emitChargeOnCart: (a) =>
     a.emitCharge({
-      cartId: 'cart_prep',
+      sessionId: 'sess_prep',
       lineItemId: 'p_1',
       idempotencyKey: 'k_cart',
       tool: 'buy_widget',
       args: {sku: 'w1'},
-      lineItems: [{productId: 'p_1', price: new FixedPrice({amount_cents: 500})}],
+      lineItems: [{lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}],
     }),
   emitCharges: (a) =>
     a.emitCharges([
       {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 100, idempotencyKey: 'k_b1'},
       {checkoutId: CHECKOUT, lineItemId: 'p_1', amountCents: 150, idempotencyKey: 'k_b2'},
     ]),
-  closeCheckout: (a) => a.closeCheckout({checkoutId: CHECKOUT, orderId: 'ord_1', proofHash: PROOF}),
-  updateCheckoutReceipt: (a) => a.updateCheckoutReceipt({checkoutId: CHECKOUT, proofHash: PROOF}),
+  closeCheckout: (a) => a.close({checkoutId: CHECKOUT, orderId: 'ord_1', proofHash: PROOF}),
+  updateCheckoutReceipt: (a) => a.updateReceipt({checkoutId: CHECKOUT, proofHash: PROOF}),
 };
 
 const first =
@@ -317,22 +317,22 @@ describe('the client signs a prepared mandate only when it describes the call', 
     const server = tamperingServer((a) => a);
     const lane = createLanePayments({apiKey: 'sk_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
     await expect(
-      lane.as(CALLER).requirePayment({
+      lane.as(CALLER).startBillingSession({
         tool: 'buy_widget',
-        cartId: 'cart_buyer_fields',
+        sessionId: 'sess_buyer_fields',
         args: {sku: 'w1'},
-        productId: 'p_1',
+        lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
         requiredBuyerFields: ['email'],
       }),
     ).rejects.toMatchObject({status: 502, code: 'internal', message: expect.stringContaining('requested_buyer_fields')});
 
     await expect(
-      lane.as(CALLER).requirePayment({
+      lane.as(CALLER).startBillingSession({
         tool: 'buy_widget',
-        cartId: 'cart_ttl',
+        sessionId: 'sess_ttl',
         args: {sku: 'w1'},
-        productId: 'p_1',
+        lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
         expiresInSeconds: 300,
       }),

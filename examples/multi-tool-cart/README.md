@@ -1,7 +1,6 @@
-# Multi-Tool Cart & Metered Billing Example
+# Billing Session & Tool Wrapper Example
 
-Shows how `lane.tool` and `lane.paidTool` compose on one MCP server without complicating simple paid tools:
+Shows how `lane.paidTool` (simple fixed-price tools) and `lane.tool` (flexible billing sessions) compose on one stateless MCP server:
 
-1. **Simple fixed-price tool (`quick_quote`)** — one `lane.paidTool({ price: new FixedPrice(...) })` call; auto-authorizes, auto-bills, and auto-closes.
-2. **Multi-tool cart -> single checkout (`add_flight` + `add_hotel` -> `checkout_trip`)** — free `lane.tool` handlers emit products onto a shared `cart_id` via `ctx.emitProduct(...)`, and one `lane.paidTool({ cart, autoClose: true })` authorizes the frozen cart, bills every fixed line, and closes with delivery proof.
-3. **Authorized budget -> multiple metered tools (`start_research` -> `run_query` -> `finish_research`)** — `lane.paidTool({ cart, budgetCents })` authorizes the budget once, downstream `lane.tool` handlers emit billing events via `ctx.charge(...)` (never opening or freezing a cart), and `finish_research` closes the checkout via `ctx.closeCheckout(...)`.
+1. **Fixed-price paid tool (`quick_quote`)** — one `lane.paidTool({ price: 100 })` call; authorizes, bills, wraps the plain string return, and closes with delivery proof.
+2. **Staged billing session -> flexible checkout (`add_flight` + `add_hotel` -> `checkout_trip`)** — `lane.tool` handlers emit line items onto the caller's `BillingSession` via `ctx.emitLineItem(...)`, `view_billing_session` inspects status via `ctx.sessionStatus()`, and `checkout_trip` calls `ctx.startBillingSession({ autoClose: true })` to authorize, bill every fixed line item, and close with delivery proof.

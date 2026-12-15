@@ -95,17 +95,3 @@ export function savedCardToWire(card: SavedCard): WireSavedCard {
  */
 export const outboundSavedCard = (raw: WireSavedCard | undefined): SavedCard | undefined =>
   raw && typeof raw.card_id === 'string' && raw.card_id.trim() ? savedCardFromWire(raw) : undefined;
-
-/**
- * Merges local and wire saved cards into one wire list with one entry for each card id. A wire card replaces a local
- * card with the same id.
- */
-export const mergeSavedCards = (
-  cards?: readonly SavedCard[],
-  wire?: readonly WireSavedCard[],
-): WireSavedCard[] => {
-  const byId = new Map<string, WireSavedCard>();
-  for (const c of cards ?? []) byId.set(c.cardId, savedCardToWire(c));
-  for (const c of wire ?? []) byId.set(c.card_id, c);
-  return [...byId.values()];
-};

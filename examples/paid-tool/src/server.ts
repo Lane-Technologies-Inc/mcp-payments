@@ -3,8 +3,7 @@ import {McpServer, createMcpHandler} from '@modelcontextprotocol/server';
 import {
   createLanePayments,
   exportPublicJwks,
-  FixedPrice,
-  VariablePrice,
+  price,
   type CallerIdentity,
   type LaneKeyPair,
   type ProofEvidence,
@@ -84,8 +83,8 @@ function callerFromExtra(extra: unknown): CallerIdentity | null {
  * Reference Paid-Tool MCP server powered by `@getonlane/mcp-payments`:
  * - `generate_report` and `book_seat` sell a fixed price per call through `lane.paidTool`; their handlers hold no
  *   payment code
- * - `screen_tickers` bills 25 cents per ticker to a session cart through `lane.paidTool`; its handler only calls
- *   `paid.charge`
+ * - `screen_tickers` bills 25 cents per ticker to a billing session through `lane.tool` using `ctx.startBillingSession`
+ *   and `ctx.chargeStep`
  * - `send_printed_brief` keeps the explicit `requirePayment` guard, the escape hatch for a tool that binds its own cart id
  * - zero framework adapters and zero OAuth scopes; Lane Pay settles with the merchant's Lane API key
  */
@@ -122,7 +121,7 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
     {
       ...listed('generate_report'),
       item: (args) => (args.depth === 'deep' ? REPORT_DEEP : REPORT_SUMMARY),
-      price: (args) => new FixedPrice({amount_cents: args.depth === 'deep' ? 1500 : 500}),
+      price: (args) => (args.depth === 'deep' ? 1500 : 500),
     },
     async (args, paid) => {
       const summary = `Report rpt_${randomUUID().slice(0, 8)} for ${args.ticker} (${args.depth}) generated.`;
@@ -136,24 +135,30 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
   );
 
   const bookSeat = lane.paidTool<ToolArgs<'book_seat'>>(
-    {...listed('book_seat'), item: SEAT_BOOKING, price: (args) => new FixedPrice({amount_cents: args.cabin === 'front' ? 4500 : 2500})},
-    async (args) => ({content: [{type: 'text', text: `Seat ${args.seat} (${args.cabin}) confirmed.`}]}),
+    {...listed('book_seat'), item: SEAT_BOOKING, price: (args) => (args.cabin === 'front' ? 4500 : 2500)},
+    (args) => `Seat ${args.seat} (${args.cabin}) confirmed.`,
   );
 
-  const screenTickers = lane.paidTool<ToolArgs<'screen_tickers'>>(
+  const screenTickers = lane.tool<ToolArgs<'screen_tickers'>>(
     {
       ...listed('screen_tickers'),
-      item: SCREENED_TICKER,
-      price: new VariablePrice({billing_terms: '25 cents per screened ticker', quote_cents: 1000}),
-      cart: (args) => `screen:${args.session_id}`,
+      billingSession: (args) => `screen:${args.session_id}`,
     },
-    async (args, paid) => {
+    async (args, ctx) => {
+      await ctx.startBillingSession({
+        item: SCREENED_TICKER,
+        price: price.variable('25 cents per screened ticker', {quoteCents: 1000}),
+      });
       const screened: string[] = [];
       for (const ticker of args.tickers) {
-        await paid.charge(25, {idempotencyKey: `${args.session_id}:${ticker}`});
-        screened.push(`${ticker}: momentum ${ticker.length % 3 === 0 ? 'strong' : 'neutral'}`);
+        const {value} = await ctx.chargeStep(
+          ticker,
+          25,
+          () => `${ticker}: momentum ${ticker.length % 3 === 0 ? 'strong' : 'neutral'}`,
+        );
+        screened.push(value);
       }
-      return {content: [{type: 'text', text: screened.join('\n')}]};
+      return screened.join('\n');
     },
   );
 
@@ -173,12 +178,12 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
       'send_printed_brief',
       TOOLS.send_printed_brief,
       async (args, extra) => {
-        const payment = await lane.fromContext(extra).requirePayment({
+        const payment = await lane.fromContext(extra).startBillingSession({
           tool: 'send_printed_brief',
-          cartId: args.cart_id,
+          sessionId: args.cart_id,
           args,
           item: PRINTED_BRIEF,
-          price: new FixedPrice({amount_cents: 2000}),
+          price: price.fixed(2000),
         });
         if (!payment.paid) return payment.response;
 

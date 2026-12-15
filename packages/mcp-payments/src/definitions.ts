@@ -72,7 +72,7 @@ export const MAX_EXTENSIONS_BYTES = 64 * 1024;
 export const MAX_BILLING_TERMS_LENGTH = 280;
 /** Most characters a billing `unit` on `VariablePrice.rate` or `ChargeUsage` may hold. */
 export const MAX_BILLING_UNIT_LENGTH = 64;
-/** Status of a recorded charge or subscription: the processor answer, `emitCharge` and `emitSubscription`. */
+/** Status of a recorded charge or subscription charge: the processor answer, `emitCharge` and `Subscription.emitCharge`. */
 export const RecordStatus = {
   Recorded: 'recorded',
   ReauthorizationRequired: 'reauthorization_required',

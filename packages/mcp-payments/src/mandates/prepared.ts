@@ -3,7 +3,7 @@
  * compares the prepared claims with the call that the merchant made.
  */
 
-import {Cart} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../catalog/cart.js';
 import type {LineItemPrice} from '../catalog/prices.js';
 import {CURRENCY} from '../definitions.js';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions} from '../lib/json.js';
@@ -172,7 +172,7 @@ export function cartMandateMismatch(
       if (cart.tool_call.tool_name !== call.toolName) return 'tool_call.tool_name';
       if (cart.tool_call.args_hash !== call.argsHash) return 'tool_call.args_hash';
       if (call.contractHash !== undefined && cart.tool_call.contract_hash !== call.contractHash) return 'tool_call.contract_hash';
-      const linePredicted = new Cart(cart.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+      const linePredicted = new BillingSessionSnapshot(cart.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
       if (call.budgetCents !== undefined) {
         if (cart.maximum_total_cents !== call.budgetCents) return 'maximum_total_cents';
       } else if (cart.line_items.length > 0 && cart.maximum_total_cents !== linePredicted) {

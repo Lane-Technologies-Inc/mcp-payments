@@ -84,7 +84,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         const now = instantFromUnixSeconds(Math.floor(Date.now() / 1000));
         const checkout = new Checkout({
           checkoutId: existing.checkoutId,
-          cartId: existing.cartId,
+          sessionId: existing.cartId,
           version: 2,
           state: CheckoutState.Authorized,
           updatedAt: now,
@@ -345,7 +345,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
         const instant = instantFromUnixSeconds(now);
         const closed = new Checkout({
           checkoutId: record.checkoutId,
-          cartId: record.cartId,
+          sessionId: record.cartId,
           version: 3,
           state: CheckoutState.Closed,
           updatedAt: instant,

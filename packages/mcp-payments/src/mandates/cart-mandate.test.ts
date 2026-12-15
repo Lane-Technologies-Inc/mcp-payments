@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {defineProduct, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../index.js';
-import {Cart} from '../catalog/cart.js';
+import {defineLineItem, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../index.js';
+import {BillingSessionSnapshot} from '../catalog/cart.js';
 import {CartMandate, computeCartHash, decodeCartMandateJws, verifyCartMandateIntegrity, verifyCartMandateJws} from './cart-mandate.js';
 import {signJws} from './mandate.js';
 
@@ -56,8 +56,8 @@ describe('a cart mandate holds price class instances on every path and supports 
     new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', quote_cents: 1200}),
     new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'}),
   ];
-  const product = defineProduct({id: 'p', title: 'P'});
-  const lines = prices.map((price) => Cart.line(product, {price}));
+  const item = defineLineItem({id: 'p', title: 'P'});
+  const lines = prices.map((price) => BillingSessionSnapshot.line(item, {price}));
   const init = (lineItems: readonly LineItem[]) => ({
     iss: 'https://shop.example/mcp',
     sub: 'usr_1',
