@@ -3,67 +3,84 @@
  * thin Connect client from the merchant config. Contains no server engine or store logic.
  */
 
-import {HttpLineItems, type LaneLineItems} from '../catalog/products.js';
+import {HttpLineItems, type LaneLineItems} from '../line-items/line-items.js';
 import {disputeContestToProto, disputeReceiptFromProto, type SubmitDisputeEvidenceInput, type SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCaller} from '../checkout/identities.js';
-import {savedCardFromProto, type SavedCard} from '../checkout/payment-methods.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
-import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
+import type {PaymentMethodRail} from '../lib/proto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
 import {hookSigner, keySigner, managedSigner, type SignerConfig} from '../signer/signers.js';
-import type {RequestHeaders} from '../transport/auth.js';
+import {resolveEnvCredentials, type RequestHeaders} from '../transport/auth.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
 import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
-import {answered, bindActor, ToolContracts, type LaneClient} from './base.js';
+import {answered, bindActor, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
-import {capabilityOf, registerTools, type Ap2Capability} from './discovery.js';
-import {merchantConfigFrom, type MerchantConfig, type MerchantConfigInput} from './merchant.js';
+import {capabilityOf, listedToolContractHash, type Ap2Capability} from './discovery.js';
+import {hasExplicitResource, merchantConfigFrom, type MerchantConfig} from './merchant.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
-import type {ResolveBillingSession} from './session-cart.js';
+import type {CancelCheckoutResult, CloseCheckoutResult} from './settlement.js';
+import {
+  SharedCart,
+  mcpCallId,
+  releaseShared,
+  sharedToolOf,
+  variablePaidTool,
+  type VariableBudget,
+  type VariablePaidToolDefinition,
+  type VariablePaidToolHandler,
+} from './variable-paid-tool.js';
+import {VariablePrice} from '../line-items/prices.js';
 import {tool, type ToolDefinition, type ToolHandler} from './tool.js';
 import {webhooksThrough, type LaneWebhooks} from './webhooks.js';
 
 /**
- * The config of `createLanePayments`. It names the merchant, the processor, an optional bearer `apiKey` and custom
+ * The config of `createLanePayments`. It names the merchant, the processor, optional per-server `clientId` and
+ * `clientSecret` credentials (which automatically fall back to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`), custom
  * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
  * checkout.
  */
 export type LanePaymentsConfig<Ctx = unknown> = {
   /**
-   * Optional bearer API key sent as `authorization: Bearer <apiKey>` on every outbound processor RPC.
+   * Optional per-server client ID (`mcpc_…`) sent with `clientSecret` as HTTP Basic auth on every outbound processor
+   * RPC. Automatically reads `LANE_CLIENT_ID` from the environment when omitted.
    */
-  apiKey?: string;
+  clientId?: string;
+  /**
+   * Optional per-server client secret (`mcps_test_…` or `mcps_live_…`) sent with `clientId` as HTTP Basic auth on every
+   * outbound processor RPC. Automatically reads `LANE_CLIENT_SECRET` from the environment when omitted.
+   */
+  clientSecret?: string;
   /**
    * Optional custom HTTP headers (a static object or per-request sync/async function) sent on every outbound processor
-   * RPC — for example `{'x-lane-client-id': process.env.LANE_CLIENT_ID}` to isolate multiple servers sharing one Lane
-   * key, `{'x-api-key': ...}`, or dynamic auth headers. Entries with `undefined` values are omitted.
+   * RPC — for example `{'x-api-key': ...}` or dynamic auth headers for third-party processors. Entries with `undefined`
+   * values are omitted.
    */
   headers?: RequestHeaders;
   /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
   provider?: Provider;
   /**
    * The wallets whose approval tool a `payment_required` handoff may name: wallet entries of `defineProvider`, each
-   * with its own tool. `startBillingSession` refuses a handoff that names another tool. Default: `[LANE_WALLET]`.
+   * with its own tool. `checkout` refuses a handoff that names another tool. Default: `[LANE_WALLET]`.
    */
   wallets?: readonly Provider[];
-  /**
-   * The merchant identity and resources (`MerchantConfig.create({resource, resources?, ...})`). Declare the resource
-   * here or in `resource`; the SDK never derives it from a request header.
-   */
-  merchant?: MerchantConfig | MerchantConfigInput;
-  /** The Lane merchant id (`mch_...`), merged into `merchant`. With Lane's signer, it names the key set Lane publishes for the merchant. */
+  /** The Lane merchant id (`mch_...`). With Lane's signer, it names the key set Lane publishes for the merchant. */
   merchantId?: string;
   /**
-   * The public URL where the merchant serves `exportPublicJwks(signingKeys)`, merged into `merchant`. Only with
-   * `signingKeys`; with any other signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on
-   * the origin of the resource.
+   * The public URL where the merchant serves `exportPublicJwks(signingKeys)`. Only with `signingKeys`; with any other
+   * signer `createLanePayments` refuses it. Default: `MERCHANT_SIGNING_JWKS_PATH` on the origin of the resource.
    */
   signingJwksUri?: URL;
-  /** The canonical public MCP resource URL, merged into `merchant`. Required unless `merchant` names one. */
+  /**
+   * The canonical public MCP resource URL, sent in `x-lane-resource` on every outbound processor RPC. Optional for
+   * sandbox keys: with neither `resource` nor `resources`, the SDK uses the sandbox resource of the provider. The SDK
+   * never derives it from a request header.
+   */
   resource?: URL;
+  /** Every canonical public MCP resource URL that this server hosts, after `resource` when both are set. */
+  resources?: readonly URL[];
   /**
    * The merchant's signing key pairs; the SDK signs with them in the merchant process. Index 0 signs; every pair stays
    * published, so a rotation needs no downtime. Do not combine with `signer`.
@@ -76,33 +93,37 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   signer?: SignerConfig;
   /** Answers the authenticated caller of a tool call from the merchant's request context. */
   resolveCaller?: ResolveCaller<Ctx>;
-  /** Optional default billing session resolver (`sessionId`, `Checkout`, `BillingSession`, or `BillingSessionRef`) for `lane.tool` and `lane.paidTool`. */
-  resolveBillingSession?: ResolveBillingSession<Ctx>;
+  /**
+   * Answers the id of one tool call from the merchant's request context; a variable paid tool keys its charge by it,
+   * so a retry of the call bills once. Default: the `sessionId` and `requestId` of an MCP request handler context.
+   * Without a session id, as on a stateless transport, the default answers no id and each call bills under a random
+   * key, so a retry bills again; answer an id that the client repeats on a retry to dedupe there.
+   */
+  resolveCallId?: (ctx: Ctx) => string | undefined;
+  /**
+   * The budget of the one cart per caller that every variable-price `lane.paidTool` shares: the buyer approves it
+   * once, and each call draws on it. Default: `{maximumTotalCents: 1000}`.
+   */
+  variableBudget?: VariableBudget;
   /** A `fetch` to use in place of the global one for every request to the processor. */
   fetchImpl?: typeof fetch;
   /**
-   * The payment rails the handoff offers, sent on each `startBillingSession` that names none. Default: `['wallet',
+   * The payment rails the handoff offers, sent on each `checkout` that names none. Default: `['wallet',
    * 'hosted_card']`; `['wallet']` drops the hosted card form.
    */
   paymentMethods?: readonly PaymentMethodRail[];
-  /** Whether the hosted checkout offers to save the card, sent on each `startBillingSession` that names none. Default: `optional`. */
-  savePaymentMethod?: SavePaymentMethodMode;
   /** The signing secrets of the merchant's webhook endpoints and their handlers, for `lane.webhooks`. */
   webhooks?: WebhooksConfig;
 };
 
 /**
  * The members of a `LanePayments` that act for the merchant and take no caller: the merchant, the line item catalog,
- * the identities, the cards on file, the disputes and the webhook entry point.
+ * the identities, the disputes and the webhook entry point.
  */
 export type LaneMembers = {
   readonly merchant: MerchantConfig;
   readonly lineItems: LaneLineItems;
   readonly identities: LaneIdentities;
-  readonly paymentMethods: {
-    list(customerId: string): Promise<readonly SavedCard[]>;
-    detach(cardId: string): Promise<void>;
-  };
   readonly disputes: {
     submitEvidence(disputeId: string, input: SubmitDisputeEvidenceInput): Promise<SubmitDisputeEvidenceResult>;
     accept(disputeId: string, reason?: string): Promise<SubmitDisputeEvidenceResult>;
@@ -110,21 +131,26 @@ export type LaneMembers = {
   readonly webhooks: LaneWebhooks;
 };
 
-let open: <Ctx>(
-  members: LaneMembers,
-  client: LaneClient,
-  resolveCaller: ResolveCaller<Ctx> | undefined,
-  resolveBillingSession: ResolveBillingSession<Ctx> | undefined,
-) => LanePayments<Ctx>;
+/** What a `LanePayments` takes beside its members and internals: how it resolves the caller and the call id, and its shared cart. */
+type LaneOptions<Ctx> = {
+  resolveCaller?: ResolveCaller<Ctx>;
+  resolveCallId?: (ctx: Ctx) => string | undefined;
+  variableBudget?: VariableBudget;
+};
 
-const registerToolContract = (
+let open: <Ctx>(members: LaneMembers, client: LaneClient, options: LaneOptions<Ctx>) => LanePayments<Ctx>;
+
+const contractHashOf = (
   client: LaneClient,
   definition: {name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: Record<string, unknown>},
-): void => {
+): string => {
   const {name, description, inputSchema, annotations} = definition;
-  registerTools(client, [
-    {name, ...(description !== undefined ? {description} : {}), ...(inputSchema ? {inputSchema} : {}), ...(annotations ? {annotations} : {})},
-  ]);
+  return listedToolContractHash(client.merchant.resource, {
+    name,
+    ...(description !== undefined ? {description} : {}),
+    ...(inputSchema ? {inputSchema} : {}),
+    ...(annotations ? {annotations} : {}),
+  });
 };
 
 const WithMembers = class {} as new () => LaneMembers;
@@ -137,30 +163,27 @@ const WithMembers = class {} as new () => LaneMembers;
 export class LanePayments<Ctx = unknown> extends WithMembers {
   #client!: LaneClient;
   #resolveCaller?: ResolveCaller<Ctx>;
-  #resolveBillingSession?: ResolveBillingSession<Ctx>;
+  #callIdOf!: (ctx: Ctx) => string | undefined;
+  #cart!: SharedCart;
 
   private constructor() {
     super();
   }
 
   static {
-    open = <C>(
-      members: LaneMembers,
-      client: LaneClient,
-      resolveCaller: ResolveCaller<C> | undefined,
-      resolveBillingSession: ResolveBillingSession<C> | undefined,
-    ) => {
+    open = <C>(members: LaneMembers, client: LaneClient, options: LaneOptions<C>) => {
       const lane = Object.assign(new LanePayments<C>(), members);
       lane.#client = client;
-      lane.#resolveCaller = resolveCaller;
-      lane.#resolveBillingSession = resolveBillingSession;
+      lane.#resolveCaller = options.resolveCaller;
+      lane.#callIdOf = options.resolveCallId ?? mcpCallId;
+      lane.#cart = new SharedCart(options.variableBudget);
       return lane;
     };
   }
 
   /**
    * Answers the client of `caller`. A missing or invalid caller is no error here: each operation answers
-   * `ap2_caller_unauthenticated`.
+   * `caller_unauthenticated`.
    */
   as(caller: CallerIdentity | null | undefined): CallerClient {
     return bindActor(new CallerClient(), this.#client, () => caller);
@@ -189,37 +212,57 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
   }
 
   /**
-   * Registers the contract hash of each tool the server lists in `tools/list`. A paid call refuses with
-   * `ap2_tool_revision_changed` when its mandate names a contract that differs from the registered one. Call again
-   * when the tools change.
+   * Wraps a paid tool, and answers the handler `(args, extra) => Promise<McpToolResult>` to pass to any MCP server
+   * library. Binds the contract hash of the tool and normalizes plain string/JSON returns to `McpToolResult`.
+   *
+   * A fixed price (integer cents or `price.fixed`) freezes one cart per call, whose quote id derives from the tool
+   * name and the arguments: it authorizes the price before running `handler`, bills the fixed line, and closes with
+   * delivery proof (or cancels on error).
+   *
+   * A `price.metered` or `price.variable` price adds one line (and one more for a `callFee`), bound to the contract
+   * hash of this tool, to the one cart per caller that every such paid tool of this `LanePayments` shares under
+   * `variableBudget`. The buyer approves the cart once; each call then draws its units or what the handler reports with
+   * `call.charge` on the lines of its tool, each charge with the proof hash of the call output (or `call.evidence`), and
+   * the checkout stays open until the budget cannot pay for the least call or `lane.release(caller)` closes it. Each
+   * close attests the charge proof list of the checkout. Register every such paid tool before the first call. For recurring subscriptions, budget-only envelopes or custom quotes, use
+   * `lane.tool` or a `Quote` handle.
    */
-  registerTools(tools: readonly ({name: string} & Record<string, unknown>)[]): void {
-    registerTools(this.#client, tools);
+  paidTool<Args>(definition: VariablePaidToolDefinition, handler: VariablePaidToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult>;
+  paidTool<Args>(definition: PaidToolDefinition<Args>, handler: PaidToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult>;
+  paidTool<Args>(
+    definition: PaidToolDefinition<Args> | VariablePaidToolDefinition,
+    handler: PaidToolHandler<Args> | VariablePaidToolHandler<Args>,
+  ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
+    const contractHash = contractHashOf(this.#client, definition);
+    const clientOf = (extra: Ctx) => this.fromContext(extra);
+    if (definition.price instanceof VariablePrice) {
+      const tool = sharedToolOf(definition as VariablePaidToolDefinition, contractHash);
+      this.#cart.add(tool);
+      return variablePaidTool(clientOf, this.#callIdOf, this.#cart, tool, handler as VariablePaidToolHandler<Args>);
+    }
+    return paidTool(clientOf, definition as PaidToolDefinition<Args>, handler as PaidToolHandler<Args>, contractHash);
   }
 
   /**
-   * Wraps a fixed-price paid tool, and answers the handler `(args, extra) => Promise<McpToolResult>` to pass to any
-   * MCP server library. Registers the contract hash of the tool, authorizes the fixed price before running `handler`,
-   * normalizes plain string/JSON returns to `McpToolResult`, bills the fixed line, and closes with delivery proof (or
-   * cancels on error). For variable pricing, recurring subscriptions, budget-only envelopes, or multi-tool billing
-   * sessions, use `lane.tool` with `ctx.startBillingSession`.
+   * Closes the shared checkout of the variable paid tools of `caller` with a receipt, or cancels it while it awaits
+   * approval; the next call of a variable paid tool freezes a new cart, which needs a new approval. Answers
+   * `checkout_not_approved` when the caller has no open shared checkout.
    */
-  paidTool<Args>(definition: PaidToolDefinition<Args, Ctx>, handler: PaidToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
-    registerToolContract(this.#client, definition);
-    return paidTool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveBillingSession);
+  async release(caller: CallerIdentity): Promise<CloseCheckoutResult | CancelCheckoutResult> {
+    return releaseShared(this.as(caller), this.#cart);
   }
 
   /**
-   * Wraps a flexible MCP tool and registers its contract hash. The handler runs immediately with a unified
-   * `BillingSession` handle and can stage line items (`ctx.emitLineItem`), inspect status (`ctx.sessionStatus`),
-   * start or resume buyer authorization on demand (`ctx.startBillingSession`), run metered steps (`ctx.chargeStep`),
+   * Wraps a flexible MCP tool and binds its contract hash to each `ctx.quote(id).freeze` that names this tool. The
+   * handler runs at once and names its quote with `ctx.quote(id)`; it can inspect status (`ctx.quoteStatus`), freeze
+   * the quote and start or resume buyer authorization on it (`.freeze`, `.checkout`), run metered steps (`ctx.chargeStep`),
    * emit charges or recurring subscriptions (`ctx.emitCharge` / `ctx.emitCharges` / `ctx.billFixedLines`), adjust
    * variable pricing (`ctx.updatePricing`), or settle (`ctx.close`, `ctx.cancel`, `ctx.reverse`, `ctx.updateReceipt`,
    * `ctx.cancelSubscription`). Plain string and JSON returns are wrapped into `McpToolResult`.
    */
-  tool<Args>(definition: ToolDefinition<Args, Ctx>, handler: ToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
-    registerToolContract(this.#client, definition);
-    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, this.#resolveBillingSession);
+  tool<Args>(definition: ToolDefinition, handler: ToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
+    const contractHash = contractHashOf(this.#client, definition);
+    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, contractHash);
   }
 
   /**
@@ -237,26 +280,8 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
 }
 
 /** Answers a `LanePayments` with `members` over the internals `client`. `createLanePayments` calls it. */
-export function lanePayments<Ctx>(
-  members: LaneMembers,
-  client: LaneClient,
-  resolveCaller?: ResolveCaller<Ctx>,
-  resolveBillingSession?: ResolveBillingSession<Ctx>,
-): LanePayments<Ctx> {
-  return open(members, client, resolveCaller, resolveBillingSession);
-}
-
-/** `lane.paymentMethods`: the cards on file by customer id, one service call each. */
-export function paymentMethodsThrough(rpc: ProcessorClients): LaneMembers['paymentMethods'] {
-  return {
-    async list(customerId) {
-      const res = await rpc.paymentMethod.listCustomerPaymentMethods({customerId});
-      return answered(res.outcome).value.paymentMethods.map(savedCardFromProto);
-    },
-    async detach(cardId) {
-      answered((await rpc.paymentMethod.detachPaymentMethod({cardId})).outcome);
-    },
-  };
+export function lanePayments<Ctx>(members: LaneMembers, client: LaneClient, options: LaneOptions<Ctx> = {}): LanePayments<Ctx> {
+  return open(members, client, options);
 }
 
 /** `lane.disputes`: the answer of the merchant to a dispute, one service call each. Lane hashes the evidence. */
@@ -298,43 +323,59 @@ function walletsOf(wallets: readonly Provider[]): readonly Provider[] {
  * `SigningRequired`; the client signs locally (private keys never leave the merchant process) and resubmits the
  * compact JWSs. The provider fixes the rest in both modes: the processor, its issuer keys, its hosted card form and
  * its base URL. `wallets` (default: `[LANE_WALLET]`) names the wallets whose approval tool a handoff may name.
- * `apiKey` attaches `authorization: Bearer <apiKey>`, and `headers` attaches custom static or dynamic HTTP headers on
- * every outbound RPC.
+ * `clientId` and `clientSecret` (defaulting to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET` from the environment) attach
+ * `authorization: Basic <base64(clientId:clientSecret)>`, and `headers` attaches custom static or dynamic HTTP headers
+ * on every outbound RPC.
  *
  * A merchant `signer` is a plain signing hook (`SignerConfig`); the SDK refuses one with no `sign` function, a blank
  * `kid`, an `alg` outside `ES256`, `EdDSA` and `RS256`, or a `signingJwksUri` that is not https. Also refused:
- * malformed `apiKey` or `headers`, `signingKeys` together with `signer`, `signingJwksUri`
- * without `signingKeys`, a `provider` that `channelFor` refuses (one that is not a processor too), and a `wallets`
- * entry that is not a wallet, that `checkProvider` refuses or that repeats the approval tool of another, with a
- * `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores every
- * other field.
+ * malformed or half-specified `clientId`/`clientSecret` or `headers`, `signingKeys` together with `signer`,
+ * `signingJwksUri` without `signingKeys`, a `provider` that `channelFor` refuses (one that is not a processor too), and
+ * a `wallets` entry that is not a wallet, that `checkProvider` refuses or that repeats the approval tool of another,
+ * with a `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores
+ * every other field.
  */
-export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx>): LanePayments<Ctx> {
+export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx> = {}): LanePayments<Ctx> {
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
   const {
-    apiKey,
+    clientId,
+    clientSecret,
     headers,
-    merchant,
     merchantId,
     signingJwksUri,
     resource,
+    resources,
     signingKeys,
     signer,
     resolveCaller,
-    resolveBillingSession,
+    resolveCallId,
+    variableBudget,
     fetchImpl,
     paymentMethods,
-    savePaymentMethod,
     webhooks,
   } = config;
   const provider = config.provider ?? LANE_PROCESSOR;
-  const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource});
-  const transport = channelFor(provider, {apiKey, headers, fetchImpl});
+  const explicitResource = hasExplicitResource({resource, resources});
+  const defaultResource = explicitResource ? undefined : new URL('/sandbox/mcp', checkProvider(provider, 'provider', 'processor').baseUrl);
+  const merchantConfig = merchantConfigFrom({resource, resources, merchantId, signingJwksUri}, defaultResource);
+  const credentials = resolveEnvCredentials({
+    ...(clientId !== undefined ? {clientId} : {}),
+    ...(clientSecret !== undefined ? {clientSecret} : {}),
+  });
+  const transport = channelFor(provider, {
+    ...credentials,
+    ...(explicitResource ? {resource: merchantConfig.resource} : {}),
+    headers,
+    fetchImpl,
+  });
   const wallets = walletsOf(config.wallets ?? [LANE_WALLET]);
   if (merchantConfig.signingJwksUri && !signingKeys) {
     throw new TypeError('createLanePayments takes `signingJwksUri` only with `signingKeys`: it names where the merchant serves those keys');
+  }
+  if (signingKeys && !explicitResource && !merchantConfig.signingJwksUri) {
+    throw new TypeError('createLanePayments with `signingKeys` requires `resource` or `signingJwksUri`');
   }
   if (signingKeys && signer) {
     throw new TypeError('createLanePayments takes `signingKeys` and `signer` as two sources for one signer; pass one');
@@ -351,22 +392,23 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       merchant: merchantConfig,
       lineItems: new HttpLineItems(transport),
       identities: new HttpIdentities(transport),
-      paymentMethods: paymentMethodsThrough(rpc),
       disputes: disputesThrough(rpc),
       webhooks: webhooksThrough(rpc, webhooks),
     },
     {
       merchant: merchantConfig,
+      ...(explicitResource ? {explicitResource: true} : {}),
       provider,
       wallets,
       rpc,
-      toolContracts: new ToolContracts(),
       ...(paymentMethods?.length ? {paymentMethods: [...new Set(paymentMethods)]} : {}),
-      ...(savePaymentMethod ? {savePaymentMethod} : {}),
       signer: activeSigner,
       ...(mode === 'self_managed' ? {clientSigning: true} : {}),
     },
-    resolveCaller,
-    resolveBillingSession,
+    {
+      ...(resolveCaller ? {resolveCaller} : {}),
+      ...(resolveCallId ? {resolveCallId} : {}),
+      ...(variableBudget ? {variableBudget} : {}),
+    },
   );
 }

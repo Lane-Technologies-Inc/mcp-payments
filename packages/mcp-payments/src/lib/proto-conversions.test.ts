@@ -1,26 +1,24 @@
 import {createHash} from 'node:crypto';
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
-import {ActorSchema, LineItemPriceSchema, LineItemSchema, SavedCardSchema} from '@getonlane/mcp-payments-proto/common/v1';
+import {ActorSchema, LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {
   BuyerInfoSchema,
   CheckoutSchema,
-  CheckoutSessionSchema,
   CheckoutState as ProtoCheckoutState,
-  DisputeEvidenceReceiptSchema,
   LineItemDefinitionSchema,
   LineItemInputSchema,
+  LineItemRecordSchema,
   MandateGraphSchema,
   PaymentAuthorizedSchema,
-  PaymentMethodOptionSchema,
-  PaymentRequiredSchema,
-  ProductRecordSchema,
-  ProofEvidenceSchema,
+  WalletMethodSchema,
+  ApprovalRequiredSchema,
   SubmitDisputeEvidenceRequestSchema,
-  UpdateProductRequestSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+  UpdateLineItemRequestSchema,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {CheckoutSessionSchema, DisputeEvidenceReceiptSchema, ProofEvidenceSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
-import {defineLineItem, definitionFields, definitionOf, lineItemFields, lineItemOf, lineOf, patchFields, patchOf} from '../catalog/products.js';
+import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../line-items/prices.js';
+import {defineLineItem, definitionFields, definitionOf, lineItemFields, lineItemOf, lineOf, patchFields, patchOf} from '../line-items/line-items.js';
 import {Checkout, type CheckoutData as CheckoutRecord, type CheckoutSession} from '../checkout/checkout.js';
 import {
   PROOF_EVIDENCE,
@@ -43,7 +41,6 @@ import {
   type PaymentRequiredPayload,
 } from '../checkout/handoff.js';
 import {ACTOR} from '../checkout/identities.js';
-import {savedCardFromProto, savedCardToProto, type SavedCard} from '../checkout/payment-methods.js';
 import {HandoffStatus} from '../definitions.js';
 import {generateLaneKeyPair} from './crypto.js';
 import {
@@ -88,15 +85,15 @@ describe('proof evidence', () => {
 describe('prices and line items', () => {
   it.each([
     ['fixed', new FixedPrice({amount_cents: 1500})],
-    ['variable without a quote', new VariablePrice({billing_terms: '$0.20 per GPU minute'})],
-    ['variable with a quote', new VariablePrice({billing_terms: '$0.20 per GPU minute', quote_cents: 400})],
-    ['recurring', new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', quote_cents: 2700})],
-    ['recurring without a quote', new RecurringPrice({amount_cents: 100, frequency: 'ANNUALLY'})],
+    ['variable without an expected amount', new VariablePrice({billing_terms: '$0.20 per GPU minute', open: {max_cents_per_charge: 1_000_000}})],
+    ['variable with an expected amount', new VariablePrice({billing_terms: '$0.20 per GPU minute', expected_cents: 400, open: {max_cents_per_charge: 1_000_000}})],
+    ['recurring', new RecurringPrice({amount_cents: 900, frequency: 'MONTHLY', expected_cents: 2700})],
+    ['recurring without an expected amount', new RecurringPrice({amount_cents: 100, frequency: 'ANNUALLY'})],
   ])('round trips a %s price to its own price class', (_name, price) => {
     const back = BasePrice.fromProto(wire(LineItemPriceSchema, price.toProto()), 'price');
     expect(back).toBeInstanceOf(price.constructor);
     expect(back).toEqual(price);
-    expect([back.quotedCents, back.dueNowCents]).toEqual([price.quotedCents, price.dueNowCents]);
+    expect([back.expectedCents, back.dueNowCents]).toEqual([price.expectedCents, price.dueNowCents]);
   });
 
   it('refuses a price with no member, unsafe cents and a price that its class refuses', () => {
@@ -125,10 +122,10 @@ describe('prices and line items', () => {
   it('reads a line input with a catalog id or an inline item, and refuses one with neither', () => {
     const price = {type: {case: 'fixed' as const, value: {amountCents: 10n}}};
     const read = (init: MessageInitShape<typeof LineItemInputSchema>, field: string) => lineOf(wire(LineItemInputSchema, init), field);
-    expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
+    expect(read({itemRef: {case: 'lineItemId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
     expect(read({itemRef: {case: 'item', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').item).toEqual({id: 'adhoc', title: 'Ad hoc'});
     expect(() => read({price}, 'line')).toThrow(/exactly one of line_item_id and item/);
-    expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line.price needs exactly one/);
+    expect(() => read({itemRef: {case: 'lineItemId', value: 'report'}}, 'line')).toThrow(/line needs exactly one of price and price_id/);
   });
 });
 
@@ -143,16 +140,16 @@ describe('line items', () => {
     version: 3,
   });
 
-  it('round trips a catalog record, with the hash and the metadata entries', () => {
-    const record = wire(ProductRecordSchema, lineItemFields(lineItem));
-    expect(record.productHash).toMatch(/^sha256:/);
+  it('round trips a line item record, with the hash and the metadata entries', () => {
+    const record = wire(LineItemRecordSchema, lineItemFields(lineItem));
+    expect(record.lineItemHash).toMatch(/^sha256:/);
     expect(record.metadata?.entries).toEqual({sku: 'R-1'});
     expect(lineItemOf(record)).toEqual(lineItem);
   });
 
   it('reads an empty buyer field list as no list, so the line item hashes the same on both sides', () => {
     const bare = defineLineItem({id: 'p', title: 'P'});
-    expect(lineItemOf(wire(ProductRecordSchema, lineItemFields(bare)))).toEqual(bare);
+    expect(lineItemOf(wire(LineItemRecordSchema, lineItemFields(bare)))).toEqual(bare);
   });
 
   it('round trips an inline line item definition without metadata', () => {
@@ -162,9 +159,9 @@ describe('line items', () => {
 
   it('round trips a patch with only the fields that it sets', () => {
     const patch = {title: 'New', fulfillment: {requiredBuyerFields: ['phone' as const]}, metadata: {sku: 'X'}};
-    const msg = wire(UpdateProductRequestSchema, {...patchFields(patch), productId: 'report'});
-    expect([msg.productId, patchOf(msg)]).toEqual(['report', patch]);
-    const empty = wire(UpdateProductRequestSchema, {...patchFields({}), productId: 'report'});
+    const msg = wire(UpdateLineItemRequestSchema, {...patchFields(patch), lineItemId: 'report'});
+    expect([msg.lineItemId, patchOf(msg)]).toEqual(['report', patch]);
+    const empty = wire(UpdateLineItemRequestSchema, {...patchFields({}), lineItemId: 'report'});
     expect(patchOf(empty)).toEqual({});
   });
 });
@@ -183,7 +180,7 @@ describe('a checkout', () => {
     customerId: 'cus_9',
     buyerId: `sha256:${'a'.repeat(64)}`,
     clientResource: 'https://agent.example/mcp',
-    sessionId: 'sess_7',
+    quoteId: 'sess_7',
     authorization: {paymentMandateId: 'pm_1', paymentId: 'pay_1', processorClientId: 'https://pay.example/meta.json', at: INSTANT},
     order: {orderId: 'ord_1', confirmationJws: 'eyJ.order.sig'},
     delivery: {attestationJws: 'eyJ.delivery.sig'},
@@ -196,7 +193,7 @@ describe('a checkout', () => {
   });
 
   it('round trips a checkout that awaits approval, with an approval and no url', () => {
-    const awaiting: CheckoutRecord = {checkoutId: 'chk_2', version: 1, state: CheckoutState.AwaitingApproval, updatedAt: INSTANT, cartMandateJws: 'x', approval: {}, sessionId: 'c'};
+    const awaiting: CheckoutRecord = {checkoutId: 'chk_2', version: 1, state: CheckoutState.AwaitingApproval, updatedAt: INSTANT, cartMandateJws: 'x', approval: {}, quoteId: 'c'};
     expect({...Checkout.fromProto(wire(CheckoutSchema, new Checkout(awaiting).toProto()))}).toEqual(awaiting);
   });
 
@@ -207,8 +204,6 @@ describe('a checkout', () => {
   });
 });
 
-const CARD: SavedCard = {cardId: 'card_91', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030, label: 'Work', isDefault: true, autoChargeAllowed: false};
-
 describe('sessions, handoffs and the authorized answer', () => {
   const session: CheckoutSession = {
     checkout_id: 'chk_1',
@@ -218,15 +213,12 @@ describe('sessions, handoffs and the authorized answer', () => {
     charge_count: 2,
     approval_url: 'https://pay.example/a',
     buyer_id: 'sha256:b',
-    payment_method: {card_id: 'card_91', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030, is_default: true},
+    checkout_url: 'https://pay.example/checkouts/chk_1.cap',
+    authorization: {budgetCents: 2400, recordedCents: 900, remainingCents: 1500, capturedCents: 0, expectedTotalCents: 2000, expiresAt: LATER},
     payment_mandate_jws: 'eyJ.pm',
     payment_receipt_jws: 'eyJ.receipt',
     subscriptions: [{line_item_id: 'pro-plan', status: SubscriptionStatus.Active, paid_through: LATER}, {line_item_id: 'x', status: SubscriptionStatus.Paused}],
   };
-
-  it('round trips a card on file', () => {
-    expect(savedCardFromProto(wire(SavedCardSchema, savedCardToProto(CARD)))).toEqual(CARD);
-  });
 
   it('round trips a processor session with its subscriptions', () => {
     expect(sessionOf(wire(CheckoutSessionSchema, sessionFields(session)))).toEqual(session);
@@ -243,29 +235,29 @@ describe('sessions, handoffs and the authorized answer', () => {
     merchant_mcp_url: 'https://research.acme.example/mcp',
     tool: 'buy_report',
     checkout_id: 'chk_1',
+    checkout_url: 'https://pay.example/checkouts/chk_1.cap',
     line_items: [{id: 'report', version: 1, title: 'Report', quantity: 1, price: new FixedPrice({amount_cents: 1500})}],
     maximum_total_cents: 1500,
-    predicted_budget_cents: 1500,
+    expected_total_cents: 1500,
     currency: 'USD',
     requested_buyer_fields: ['email'],
     accepted_processors: [{processor_client_id: 'https://pay.example/meta.json', name: 'Pay'}, {processor_client_id: 'https://other.example'}],
-    supported_payment_methods: [
-      {method: 'wallet', name: 'Wallet', description: 'd', tool: 'lane_wallet.approve_checkout', arguments: {checkout_id: 'chk_1'}},
-      {method: 'hosted_card', name: 'Card', description: 'd', approval_url: 'https://pay.example/h', save_card_option: 'optional'},
-      {method: 'vaulted_card', name: 'Saved', description: 'd', cards: [{card_id: 'card_91', brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030}], approval_url: 'https://pay.example/v'},
+    wallets: [
+      {wallet_id: 'lane', name: 'Lane Wallet', checkout_url: 'https://pay.example/checkouts/chk_1.cap', tool: 'lane_wallet.approve_checkout'},
+      {wallet_id: 'hosted', name: 'Card', checkout_url: 'https://pay.example/checkouts/chk_1.cap', approval_url: 'https://pay.example/h'},
     ],
     next_step: 'Ask the buyer to approve.',
   };
 
-  it('round trips the payment_required handoff with every approval option', () => {
-    expect(requiredOf(wire(PaymentRequiredSchema, requiredFields(handoff)))).toEqual(handoff);
+  it('round trips the payment_required handoff with every wallet', () => {
+    expect(requiredOf(wire(ApprovalRequiredSchema, requiredFields(handoff)))).toEqual(handoff);
   });
 
-  it('refuses an approval option with no member, and keeps the tool of any wallet for the client to judge', () => {
-    const msg = wire(PaymentRequiredSchema, requiredFields(handoff));
-    expect(() => requiredOf({...msg, supportedPaymentMethods: [create(PaymentMethodOptionSchema, {})]})).toThrow(WireError);
-    const wallet = create(PaymentMethodOptionSchema, {method: {case: 'wallet', value: {name: 'w', description: 'd', tool: 'other.tool', arguments: {checkoutId: 'chk_1'}}}});
-    expect(requiredOf({...msg, supportedPaymentMethods: [wallet]}).supported_payment_methods).toMatchObject([{method: 'wallet', tool: 'other.tool'}]);
+  it('refuses a wallet with neither a tool nor an approval_url, and keeps the tool of any wallet for the client to judge', () => {
+    const msg = wire(ApprovalRequiredSchema, requiredFields(handoff));
+    expect(() => requiredOf({...msg, wallets: [create(WalletMethodSchema, {walletId: 'x', checkoutUrl: 'https://pay.example/c'})]})).toThrow(WireError);
+    const wallet = create(WalletMethodSchema, {walletId: 'other', name: 'w', checkoutUrl: 'https://pay.example/c', approval: {case: 'tool', value: 'other.tool'}});
+    expect(requiredOf({...msg, wallets: [wallet]}).wallets).toEqual([{wallet_id: 'other', name: 'w', checkout_url: 'https://pay.example/c', tool: 'other.tool'}]);
   });
 
   it('round trips the buyer fields', () => {
@@ -280,8 +272,8 @@ describe('sessions, handoffs and the authorized answer', () => {
   });
 
   it('round trips the authorized answer, and an absent buyer as null', () => {
-    const checkout: CheckoutRecord = {checkoutId: 'chk_1', version: 2, state: CheckoutState.Authorized, updatedAt: INSTANT, cartMandateJws: 'j', sessionId: 'c'};
-    const answer = {checkout, session, lineItems: handoff.line_items!, buyer: null, customerId: 'cus_1'};
+    const checkout: CheckoutRecord = {checkoutId: 'chk_1', version: 2, state: CheckoutState.Authorized, updatedAt: INSTANT, cartMandateJws: 'j', quoteId: 'c'};
+    const answer = {checkout, session, lineItems: handoff.line_items!, buyer: null, customerId: 'cus_1', authorization: session.authorization!};
     const back = authorizedOf(wire(PaymentAuthorizedSchema, authorizedFields(answer)));
     expect({...back, checkout: {...back.checkout}}).toEqual(answer);
   });

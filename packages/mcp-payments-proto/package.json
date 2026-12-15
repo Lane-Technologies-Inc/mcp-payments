@@ -37,9 +37,17 @@
       "types": "./dist/gen/mcp_payments/common/v1/common_pb.d.ts",
       "default": "./dist/gen/mcp_payments/common/v1/common_pb.js"
     },
+    "./merchant/v1": {
+      "types": "./dist/merchant-v1.d.ts",
+      "default": "./dist/merchant-v1.js"
+    },
     "./processor/v1": {
       "types": "./dist/processor-v1.d.ts",
       "default": "./dist/processor-v1.js"
+    },
+    "./wallet/v1": {
+      "types": "./dist/wallet-v1.d.ts",
+      "default": "./dist/wallet-v1.js"
     },
     "./registry/v1": {
       "types": "./dist/gen/mcp_payments/registry/v1/registry_pb.d.ts",

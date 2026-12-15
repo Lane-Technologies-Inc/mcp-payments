@@ -1,19 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {MCPServer} from 'mcp-use';
-import {
-  computeProofHash,
-  createLanePayments,
-  exportPublicJwks,
-  FixedPrice,
-  type CallerIdentity,
-  type LaneKeyPair,
-  type RequestHeaders,
-} from '@getonlane/mcp-payments';
+import {createLanePayments, type CallerIdentity} from '@getonlane/mcp-payments';
+import {exportPublicJwks, type LaneKeyPair} from '@getonlane/mcp-payments/signing';
+import {type RequestHeaders} from '@getonlane/mcp-payments/providers';
 import {z} from 'zod';
 
 export type McpUsePaidToolOptions = {
   resource: URL;
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
   headers?: RequestHeaders;
   signingKeys: LaneKeyPair;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
@@ -44,7 +39,8 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
   };
 
   const lane = createLanePayments({
-    apiKey: opts.apiKey,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
     headers: opts.headers,
     resource: opts.resource,
     signingKeys: opts.signingKeys,
@@ -58,14 +54,9 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
     schema: z.object({
       dataset: z.string().min(1),
       model: z.enum(['fast', 'deep']).default('fast'),
-      cart_id: z.string().min(1).describe('Your id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
+      quote_id: z.string().min(1).describe('Your id for this purchase. Send the same id on the retry after approval; a changed purchase needs a new id.'),
     }),
   };
-  lane.registerTools([
-    listModels,
-    {name: runAnalysis.name, description: runAnalysis.description, inputSchema: z.toJSONSchema(runAnalysis.schema)},
-  ]);
-
   const jwksPath = new URL(lane.capability().signing_jwks_uri!).pathname;
   server.get(jwksPath, async (c) => c.json(await exportPublicJwks(opts.signingKeys)));
 
@@ -76,22 +67,15 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
 
   server.tool(
     runAnalysis,
-    async (args, ctx) => {
-      const payment = await lane.fromContext(ctx).startBillingSession({
-        tool: 'run_analysis',
-        sessionId: args.cart_id,
-        args,
-        price: new FixedPrice({amount_cents: args.model === 'deep' ? 1000 : 200}),
-      });
-      if (!payment.paid) return payment.response;
-
-      const jobId = `job_${randomUUID().slice(0, 8)}`;
-      return payment.withReceipt({
-        orderId: jobId,
-        proofHash: computeProofHash(`Analysis ${jobId} completed for ${args.dataset} (${args.model}).`),
-        content: [{type: 'text', text: `Analysis ${jobId} completed for ${args.dataset} (${args.model}).`}],
-      });
-    },
+    lane.paidTool<z.output<typeof runAnalysis.schema>>(
+      {
+        name: runAnalysis.name,
+        description: runAnalysis.description,
+        inputSchema: z.toJSONSchema(runAnalysis.schema) as Record<string, unknown>,
+        price: (args) => (args.model === 'deep' ? 1000 : 200),
+      },
+      (args) => `Analysis job_${randomUUID().slice(0, 8)} completed for ${args.dataset} (${args.model}).`,
+    ),
   );
 
   return {

@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 const srcDir = join(__dirname, '.');
 
 const LEAVES = ['lib'];
-const SHARED = ['transport', 'catalog', 'mandates', 'signer', 'checkout', 'webhooks'];
+const SHARED = ['transport', 'line-items', 'mandates', 'signer', 'checkout', 'webhooks'];
 const SIDES = ['client', 'conformance'];
 const ROOT_DATA = ['definitions.ts', 'providers.json'];
 
@@ -140,9 +140,9 @@ describe('package folder layout', () => {
     expect(clientProto).toEqual([]);
   });
 
-  it('keeps the built-in provider entries out of the codecs: only transport, client/create-lane-payments.ts and index.ts import them', () => {
+  it('keeps the built-in provider entries out of the codecs: only transport, client/create-lane-payments.ts and providers.ts import them', () => {
     const BUILT_IN = ['LANE_PROCESSOR', 'LANE_WALLET', 'PROVIDERS'];
-    const OWNERS = ['client/create-lane-payments.ts', 'index.ts'];
+    const OWNERS = ['client/create-lane-payments.ts', 'providers.ts'];
     const readers = edges.filter((e) => top(e.from) !== 'transport' && !OWNERS.includes(e.from) && e.names.some((n) => BUILT_IN.includes(n)));
     expect(readers.map((e) => show(e, 'a codec or a feature takes its providers from the client, never from the built-in entries'))).toEqual([]);
   });

@@ -1,21 +1,20 @@
 /**
  * @file `emitCharge` and `emitCharges`, which bill authorized checkouts (fixed, variable, budget-only, or recurring
- * subscription lines) and open the checkout of a billing session that no buyer approved, together with their option
- * and result types. `emitCharge` automatically derives when a line item is recurring and routes to `EmitSubscription`.
+ * subscription lines), together with their option and result types. `emitCharge` automatically derives when a line
+ * item is recurring and routes to `EmitSubscription`.
  */
 
 import {randomUUID} from 'node:crypto';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
-import type {LineItem} from '../catalog/prices.js';
-import {lineFields, type LineItemInput} from '../catalog/products.js';
+import {QuoteSnapshot} from '../line-items/quote.js';
+import type {LineItem} from '../line-items/prices.js';
 import {Checkout, authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
-import type {CheckoutHandoffPayload} from '../checkout/handoff.js';
 import {ACTOR, callerToProto} from '../checkout/identities.js';
-import {HandoffStatus, RecordStatus} from '../definitions.js';
+import {RecordStatus} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
-import {buyerFieldCodec, type BuyerField, type SignedMandate} from '../lib/proto.js';
-import {chargeReceiptMismatch} from '../mandates/prepared.js';
-import {CHARGE_USAGE, ChargeReceipt, type ChargeUsageInput} from '../mandates/receipts.js';
+import type {SignedMandate, UnsignedMandate} from '../lib/proto.js';
+import {chargeProofList, computeProofHash} from '../checkout/delivery.js';
+import {chargeListAttestationMismatch, chargeReceiptMismatch, replacedChargeReceiptMismatch} from '../mandates/prepared.js';
+import {CHARGE_USAGE, ChargeReceipt, DeliveryAttestationMandate, type ChargeUsageInput} from '../mandates/receipts.js';
 import {
   checkPreparedMandates,
   parseUnsignedMandates,
@@ -23,20 +22,19 @@ import {
   signedMandatesToProto,
   type PreparedChecks,
 } from '../signer/signing-hook.js';
-import {LaneManagedApiError, type ProcessorClients} from '../transport/connect.js';
+import {LanePaymentsError, type ProcessorClients} from '../transport/connect.js';
 import type {Provider} from '../transport/providers.js';
 import {
-  argsHash,
-  callLines,
-  cartCheckFor,
   checkedCents,
-  handoffOf,
+  mandateGraph,
+  okRefused,
   plainOutboundResult,
   reauthorizationResult,
   settled,
   statusRefused,
   withClientSigning,
   type Acting,
+  type OkRefused,
   type ReauthorizationRequiredResult,
   type StatusRefused,
 } from './base.js';
@@ -44,7 +42,7 @@ import {emitSubscriptionRpc, type SubscriptionRecordedResult} from './subscripti
 
 /** The payload of a charge: optional line item id (omitted on budget-only checkouts), amount in integer cents, optional usage and discount, idempotency key, and the key it follows. */
 type ChargeLine = {
-  /** An `id` of a line item on the checkout's frozen billing session; omit for budget-only checkouts without line items. */
+  /** An `id` of a line item on the checkout's frozen quote; omit for budget-only checkouts without line items. */
   lineItemId?: string;
   /** Required on budget-only checkouts and unrated variable lines; omitted for fixed lines, rated variable lines with `usage`, and recurring subscription lines. */
   amountCents?: number;
@@ -60,50 +58,20 @@ type ChargeLine = {
    * in the merchant's order. It never waits: Lane records the charge at once, also when that charge has not arrived.
    */
   follows?: string;
+  /** The evidence of the charge, `sha256:<64 lowercase hex>` from `computeProofHash`; the signed receipt carries it. */
+  proofHash?: string;
+  /** The tool whose call this charge bills; on a cart that binds tools to lines, a line of another tool is refused. */
+  toolName?: string;
 };
 
 /** A charge on a checkout that the merchant knows: its `checkoutId`. */
-export type CheckoutChargeOptions = ChargeLine & {checkoutId: string; sessionId?: never};
+export type CheckoutChargeOptions = ChargeLine & {checkoutId: string; quoteId?: never};
 
-/**
- * A charge on the merchant-set `sessionId` of the caller, in place of a `checkoutId`. When no buyer approved the
- * billing session, the charge opens its checkout and answers the handoff; it binds the billing session and its budget
- * always, and the tool, the hash of the arguments and the tool contract hash only when the call names `tool` and
- * `args`. Without them, a later charge with other arguments bills the same checkout.
- */
-export type SessionChargeOptions<Args = unknown> = ChargeLine & {
-  sessionId: string;
-  checkoutId?: never;
-  /** The tool that a checkout opened by this charge binds, with its registered contract hash. */
-  tool?: string;
-  /** The tool arguments whose hash a checkout opened by this charge binds; they never leave the merchant. */
-  args?: Args;
-  /** The line items of a billing session that holds no lines of its own. */
-  lineItems?: readonly LineItemInput[];
-  /** Explicit budget ceiling in integer cents (required when opening a budget-only checkout without `lineItems` or `BillingSession` lines). */
-  budgetCents?: number;
-  /** Optional initial predicted total in integer cents when opening a budget-only checkout. */
-  predictedBudgetCents?: number;
-  /** Optional buyer-facing summary when opening a checkout. */
-  description?: string;
-  requiredBuyerFields?: readonly BuyerField[];
-  /**
-   * True for a new purchase on a billing session whose checkout is closed or cancelled, or can no longer be approved:
-   * Lane opens a new checkout, which needs a new approval. Without it, Lane refuses such a session with
-   * `ap2_checkout_closed`.
-   */
-  reopenClosedSession?: boolean;
-};
+/** The options of `emitCharge`: the checkout, the optional line item id, the amount in integer cents (omitted for fixed, rated variable, and recurring subscription lines), the idempotency key, and the key of the charge it follows. */
+export type EmitChargeOptions = CheckoutChargeOptions;
 
-/**
- * The options of `emitCharge`: exactly one of `checkoutId` and `sessionId`, the optional line item id, the amount in
- * integer cents (omitted for fixed, rated variable, and recurring subscription lines), the idempotency key, and the
- * key of the charge it follows.
- */
-export type EmitChargeOptions<Args = unknown> = CheckoutChargeOptions | SessionChargeOptions<Args>;
-
-/** One item of `emitCharges`: a charge on a checkout or on a billing session with a required `idempotencyKey`. A batch opens no checkout. */
-export type EmitChargesItem = (CheckoutChargeOptions | (ChargeLine & {sessionId: string; checkoutId?: never})) & {idempotencyKey: string};
+/** One item of `emitCharges`: a charge on a checkout or on the frozen quote of the caller, with a required `idempotencyKey`. */
+export type EmitChargesItem = (CheckoutChargeOptions | (ChargeLine & {quoteId: string; checkoutId?: never})) & {idempotencyKey: string};
 
 /** Recorded one-time or metered charge receipt and authorization window state returned by `emitCharge`. */
 export type ChargeRecordedResult = {
@@ -123,20 +91,14 @@ export type ChargeRecordedResult = {
 export type BillingRecordedResult = ChargeRecordedResult | SubscriptionRecordedResult;
 
 /**
- * The answer of `emitCharge`, discriminated by `status` (and `kind` when `status === 'recorded'`): a merchant-signed
+ * The answer of one item of `emitCharges`, discriminated by `status` (and `kind` when `status === 'recorded'`): a merchant-signed
  * charge receipt (`kind: 'charge'`), a started recurring subscription (`kind: 'subscription'`), a reauthorization
- * challenge, a `payment_required` handoff when opening an unapproved billing session, or a refusal with its MCP error
- * result.
+ * challenge, or a refusal with its MCP error result.
  */
 export type EmitChargeResult =
   | ChargeRecordedResult
   | SubscriptionRecordedResult
   | ReauthorizationRequiredResult
-  | {
-      status: typeof HandoffStatus.PaymentRequired;
-      handoff: CheckoutHandoffPayload;
-      response: McpToolResult;
-    }
   | StatusRefused;
 
 /** Optional cached checkout context passed by `CheckoutHandle` so `emitCharge` derives recurring lines in one RPC. */
@@ -150,9 +112,9 @@ type ChargeOutcome = Awaited<ReturnType<ProcessorClients['billing']['emitCharge'
 
 const CHARGE_REAUTH_NEXT_STEP = {
   wallet:
-    'Reauthorization is required. Invoke the wallet tool in supported_payment_methods or ask the user to approve at approval_url, then retry the call.',
+    'Reauthorization is required. Call the tool of a wallet in wallets with the checkout_url, or share the approval_url of the hosted wallet, then retry the call.',
   hosted:
-    'Reauthorization is required. Ask the user to approve a new budget at approval_url, then retry the call.',
+    'Reauthorization is required. Share the approval_url of the hosted wallet in wallets for a new budget, then retry the call.',
 } as const;
 
 const chargeItem = (
@@ -163,7 +125,7 @@ const chargeItem = (
   signedMandates?: readonly SignedMandate[],
 ) => ({
   checkoutId: options.checkoutId ?? '',
-  ...(options.sessionId !== undefined ? {cartId: options.sessionId} : {}),
+  ...(options.quoteId !== undefined ? {quoteId: options.quoteId} : {}),
   actor: ACTOR.toProto(actor),
   idempotencyKey,
   ...(options.lineItemId !== undefined ? {lineItemId: options.lineItemId} : {}),
@@ -174,32 +136,18 @@ const chargeItem = (
     : {}),
   reason: options.reason,
   follows: options.follows,
+  ...(options.proofHash !== undefined ? {proofHash: options.proofHash} : {}),
+  ...(options.toolName !== undefined ? {toolName: options.toolName} : {}),
   ...(clientSigning ? {clientSigning: true} : {}),
   ...(signedMandates?.length ? {signedMandates: signedMandatesToProto(signedMandates)} : {}),
 });
 
-function target(options: {checkoutId?: string; sessionId?: string}, rpc: string): void {
-  const named = [options.checkoutId, options.sessionId].filter((v) => v !== undefined);
+function target(options: {checkoutId?: string; quoteId?: string}, rpc: string): void {
+  const named = [options.checkoutId, options.quoteId].filter((v) => v !== undefined);
   if (named.length !== 1 || typeof named[0] !== 'string' || named[0].trim() === '') {
-    throw new TypeError(`${rpc} needs exactly one of a non-empty checkoutId and a non-empty sessionId`);
+    throw new TypeError(`${rpc} needs exactly one of a non-empty checkoutId and a non-empty quoteId`);
   }
 }
-
-const opening = (on: Extract<Acting, {ok: true}>, options: SessionChargeOptions) => ({
-  resource: on.client.merchant.resource.href,
-  ...(options.tool !== undefined ? {tool: options.tool, contractHash: on.client.toolContracts.get(options.tool) ?? undefined} : {}),
-  ...(options.args !== undefined ? {argsHash: argsHash(options.args)} : {}),
-  ...(options.lineItems?.length ? {lineItems: options.lineItems.map(lineFields)} : {}),
-  ...(options.budgetCents !== undefined ? {budgetCents: checkedCents(options.budgetCents, 'budgetCents')} : {}),
-  ...(options.predictedBudgetCents !== undefined
-    ? {predictedBudgetCents: checkedCents(options.predictedBudgetCents, 'predictedBudgetCents')}
-    : {}),
-  ...(options.description !== undefined ? {description: options.description} : {}),
-  ...(options.requiredBuyerFields?.length
-    ? {requiredBuyerFields: options.requiredBuyerFields.map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields'))}
-    : {}),
-  ...(options.reopenClosedSession ? {reopenClosedCart: true} : {}),
-});
 
 const receiptChecks = (
   on: Extract<Acting, {ok: true}>,
@@ -218,33 +166,27 @@ const receiptChecks = (
       discountCents: options.discountCents,
       reason: options.reason,
       follows: options.follows,
+      proofHash: options.proofHash,
     }),
 });
 
 function itemOutcomes(rpc: string, results: readonly {outcome: ChargeOutcome}[], sent: number): ChargeOutcome[] {
   if (results.length !== sent) {
-    throw new LaneManagedApiError(502, `${rpc} answered ${results.length} results for ${sent} items`, undefined, {code: 'internal'});
+    throw new LanePaymentsError(502, `${rpc} answered ${results.length} results for ${sent} items`, undefined, {code: 'internal'});
   }
   return results.map((r) => r.outcome);
 }
 
-function chargeResult(
-  outcome: ChargeOutcome,
-  wallets: readonly Provider[],
-  handoff?: (o: Extract<ChargeOutcome, {case: 'paymentRequired'}>['value']) => EmitChargeResult,
-): EmitChargeResult {
+function chargeResult(outcome: ChargeOutcome, wallets: readonly Provider[]): EmitChargeResult {
   const o = settled(outcome);
   switch (o.case) {
-    case 'paymentRequired':
-      if (!handoff) throw new LaneManagedApiError(502, 'unexpected payment_required response to a charge on a checkout', undefined, {code: 'internal'});
-      return handoff(o.value);
     case 'refused':
       return statusRefused(o.errorCode, o.message);
     case 'reauthorizationRequired':
       return reauthorizationResult(o.value, wallets, CHARGE_REAUTH_NEXT_STEP);
     case 'recorded': {
       if (!o.value.chargeReceipt) {
-        throw new LaneManagedApiError(502, 'EmitCharge recorded response is missing charge_receipt', undefined, {code: 'internal'});
+        throw new LanePaymentsError(502, 'EmitCharge recorded response is missing charge_receipt', undefined, {code: 'internal'});
       }
       const receipt = ChargeReceipt.fromProto(o.value.chargeReceipt);
       return {
@@ -262,17 +204,16 @@ function chargeResult(
               amount_cents: receipt.amount_cents,
               ...(receipt.usage !== undefined ? {usage: receipt.usage} : {}),
               ...(receipt.discount_cents !== undefined ? {discount_cents: receipt.discount_cents} : {}),
+              ...(receipt.proof_hash !== undefined ? {proof_hash: receipt.proof_hash} : {}),
             },
             output,
           ),
       };
     }
     case 'signingRequired':
-      throw new LaneManagedApiError(502, 'unexpected signing_required response from EmitCharge', undefined, {code: 'internal'});
+      throw new LanePaymentsError(502, 'unexpected signing_required response from EmitCharge', undefined, {code: 'internal'});
   }
 }
-
-const SIGNING_ROUNDS = 2;
 
 const hasChargeOnlyFields = (options: EmitChargeOptions | EmitChargesItem): boolean =>
   options.amountCents !== undefined ||
@@ -320,16 +261,16 @@ async function fetchCheckoutSilent(on: Extract<Acting, {ok: true}>, checkoutId: 
   }
 }
 
-async function fetchSessionSilent(
+async function fetchQuoteSilent(
   on: Extract<Acting, {ok: true}>,
-  sessionId: string,
-): Promise<BillingSessionSnapshot | null> {
+  quoteId: string,
+): Promise<QuoteSnapshot | null> {
   if (on.actor === 'merchant') return null;
   try {
-    const res = await on.client.rpc.cart.getCart({cartId: sessionId, caller: callerToProto(on.actor)});
+    const res = await on.client.rpc.quote.getQuote({quoteId: quoteId, caller: callerToProto(on.actor)});
     const o = settled(res.outcome);
-    if (o.case !== 'cart') return null;
-    return BillingSessionSnapshot.fromProto(o.value);
+    if (o.case !== 'quote') return null;
+    return QuoteSnapshot.fromProto(o.value);
   } catch { // best-effort
     return null;
   }
@@ -341,7 +282,7 @@ async function tryDeriveSubscription(
   refusal: StatusRefused,
   context?: EmitChargeContext,
 ): Promise<EmitChargeResult | null> {
-  if (refusal.errorCode !== 'ap2_charge_invalid' || hasChargeOnlyFields(options)) {
+  if (refusal.errorCode !== 'charge_invalid' || hasChargeOnlyFields(options)) {
     return null;
   }
   const subKey = options.idempotencyKey ?? `sub_${randomUUID().replace(/-/g, '')}`;
@@ -358,26 +299,15 @@ async function tryDeriveSubscription(
     }
     return null;
   }
-  if (options.sessionId !== undefined) {
-    const session = await fetchSessionSilent(on, options.sessionId);
-    if (!session?.frozenFor) return null;
+  if (options.quoteId !== undefined) {
+    const quote = await fetchQuoteSilent(on, options.quoteId);
+    if (!quote?.frozenFor) return null;
     if (options.lineItemId !== undefined && mentionsRecurring) {
-      return emitSubscriptionRpc(on, session.frozenFor, options.lineItemId, subKey);
+      return emitSubscriptionRpc(on, quote.frozenFor, options.lineItemId, subKey);
     }
-    const inlineLines = 'lineItems' in options ? callLines(options) : undefined;
-    const inlineRecurringId = inlineLines
-      ? options.lineItemId !== undefined
-        ? inlineLines.some((l) => l.lineItemId === options.lineItemId && l.price.type === 'recurring')
-          ? options.lineItemId
-          : null
-        : inlineLines.filter((l) => l.price.type !== 'discount').length === 1 &&
-            inlineLines.filter((l) => l.price.type !== 'discount')[0]!.price.type === 'recurring'
-          ? (inlineLines.filter((l) => l.price.type !== 'discount')[0]!.lineItemId ?? null)
-          : null
-      : null;
-    const recurringLineId = inlineRecurringId ?? resolveRecurringLineItemId(session.lineItems, options.lineItemId);
+    const recurringLineId = resolveRecurringLineItemId(quote.lineItems, options.lineItemId);
     if (recurringLineId !== null) {
-      return emitSubscriptionRpc(on, session.frozenFor, recurringLineId, subKey);
+      return emitSubscriptionRpc(on, quote.frozenFor, recurringLineId, subKey);
     }
   }
   return null;
@@ -388,11 +318,7 @@ async function tryDeriveSubscription(
  * one stateless call. When the target line item is recurring (derived from the known checkout snapshot or from a
  * processor refusal on a cold handle), `emitCharge` automatically invokes `EmitSubscription` and answers
  * `{status: 'recorded', kind: 'subscription', subscription, ...}`; otherwise it invokes `EmitCharge` and answers
- * `{status: 'recorded', kind: 'charge', receipt, ...}`.
- *
- * A charge on a `sessionId` of the caller opens the checkout of a billing session that no buyer approved and answers
- * `payment_required` with the handoff. Throws `TypeError` when the options name both or neither of `checkoutId` and
- * `sessionId`.
+ * `{status: 'recorded', kind: 'charge', receipt, ...}`. Throws `TypeError` for a blank `checkoutId`.
  */
 export async function emitCharge(
   on: Acting,
@@ -401,17 +327,7 @@ export async function emitCharge(
 ): Promise<EmitChargeResult> {
   target(options, 'emitCharge');
   if (!on.ok) return statusRefused(on.errorCode, on.message);
-  if (options.sessionId !== undefined && on.actor === 'merchant') {
-    return statusRefused(
-      'ap2_caller_unauthenticated',
-      `billing session "${options.sessionId}" belongs to one caller: charge it on lane.as(caller) or lane.fromContext(ctx)`,
-    );
-  }
-  if (
-    !hasChargeOnlyFields(options) &&
-    options.checkoutId !== undefined &&
-    context?.checkout?.checkoutId === options.checkoutId
-  ) {
+  if (!hasChargeOnlyFields(options) && context?.checkout?.checkoutId === options.checkoutId) {
     const recurringLineId = recurringLineItemIdOnCheckout(context.checkout, options.lineItemId);
     if (recurringLineId !== null) {
       const subKey = options.idempotencyKey ?? `sub_${randomUUID().replace(/-/g, '')}`;
@@ -419,45 +335,14 @@ export async function emitCharge(
     }
   }
   const key = options.idempotencyKey ?? `chg_${randomUUID().replace(/-/g, '')}`;
-  const {clientSigning, merchant, wallets} = on.client;
-  const session = options.sessionId !== undefined ? options : null;
-  const open = session ? opening(on, session) : undefined;
-  const lines = session ? callLines(session) : undefined;
-  const checks = (checkoutId: string): PreparedChecks => ({
-    ...receiptChecks(on, options, key, checkoutId),
-    ...(session && open && on.actor !== 'merchant'
-      ? {
-          cart: cartCheckFor(on.client, {
-            resource: merchant.resource.href,
-            sub: on.actor.sub,
-            ...(open.tool !== undefined ? {tool: open.tool} : {}),
-            ...(open.argsHash !== undefined ? {argsHash: open.argsHash} : {}),
-            ...(open.contractHash !== undefined ? {contractHash: open.contractHash} : {}),
-            ...(lines ? {lines} : {}),
-            ...(session.budgetCents !== undefined ? {budgetCents: session.budgetCents} : {}),
-            ...(session.predictedBudgetCents !== undefined ? {predictedBudgetCents: session.predictedBudgetCents} : {}),
-            ...(session.description !== undefined ? {description: session.description} : {}),
-            ...(session.requiredBuyerFields ? {requiredBuyerFields: session.requiredBuyerFields} : {}),
-            cartExtensions: undefined,
-          }),
-        }
-      : {}),
-  });
+  const {clientSigning, wallets} = on.client;
   const outcome = await withClientSigning(
     on.client,
-    {name: 'EmitCharge', field: 'emit_charge', maxRounds: SIGNING_ROUNDS},
-    (signedMandates) => on.client.rpc.billing.emitCharge({...chargeItem(on.actor, options, key, clientSigning, signedMandates), ...open}),
-    (prepared) => {
-      const checkoutId = options.checkoutId ?? prepared.checkoutId;
-      if (!checkoutId) throw new LaneManagedApiError(502, 'EmitCharge asked to sign a mandate of no checkout', undefined, {code: 'internal'});
-      const kinds = new Set<string>(parseUnsignedMandates(prepared.mandates, 'emit_charge.signing_required').map((m) => m.kind));
-      return Object.fromEntries(Object.entries(checks(checkoutId)).filter(([kind]) => kinds.has(kind)));
-    },
+    {name: 'EmitCharge', field: 'emit_charge'},
+    (signedMandates) => on.client.rpc.billing.emitCharge(chargeItem(on.actor, options, key, clientSigning, signedMandates)),
+    () => receiptChecks(on, options, key, options.checkoutId),
   );
-  const result = chargeResult(outcome, wallets, (p) => {
-    const handoff = handoffOf(p, session?.args ?? null, wallets);
-    return {status: HandoffStatus.PaymentRequired, handoff, response: plainOutboundResult(handoff)};
-  });
+  const result = chargeResult(outcome, wallets);
   if (result.status === RecordStatus.Refused) {
     const subResult = await tryDeriveSubscription(on, options, result, context);
     if (subResult) return subResult;
@@ -469,9 +354,10 @@ export async function emitCharge(
  * Bills several charges with one `EmitCharges` call and answers one result per item, in the order of `charges`. Lane
  * records each item on its own, so the batch is not atomic: an item can be refused while the others record. Every
  * item carries an idempotency key, so a repeat of the same batch records each charge at most once. A blank key, or an
- * item that names both or neither of `checkoutId` and `sessionId`, throws `TypeError` before any call; an empty batch
- * answers `[]` without a call. A batch opens no checkout: an item on a billing session with no authorized checkout is
- * refused with `ap2_mandate_missing`, or `ap2_checkout_closed` when its checkout is closed.
+ * item that names both or neither of `checkoutId` and `quoteId`, throws `TypeError` before any call; an empty batch
+ * answers `[]` without a call. A batch opens no checkout: an item on a quote that is not frozen is refused with
+ * `quote_not_frozen`, one whose checkout is not authorized with `checkout_not_approved`, and one whose checkout is
+ * closed with `checkout_closed`.
  */
 export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[]): Promise<EmitChargeResult[]> {
   for (const c of charges) {
@@ -494,7 +380,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
   for (const [i, itemOutcome] of first.entries()) {
     if (itemOutcome.case === 'signingRequired') {
       if (!clientSigning) {
-        throw new LaneManagedApiError(502, 'unexpected signing_required response from EmitCharges when clientSigning is disabled', undefined, {code: 'internal'});
+        throw new LanePaymentsError(502, 'unexpected signing_required response from EmitCharges when clientSigning is disabled', undefined, {code: 'internal'});
       }
       pending.push({index: i, item: charges[i]!, signingRequired: itemOutcome.value});
     } else {
@@ -514,7 +400,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
   if (pending.length === 0) return resolveBatchSubscriptions();
   const checked = pending.map(({item, signingRequired}) => {
     const checkoutId = item.checkoutId ?? signingRequired.checkoutId;
-    if (!checkoutId) throw new LaneManagedApiError(502, 'EmitCharges asked to sign a charge receipt of no checkout', undefined, {code: 'internal'});
+    if (!checkoutId) throw new LanePaymentsError(502, 'EmitCharges asked to sign a charge receipt of no checkout', undefined, {code: 'internal'});
     return checkPreparedMandates('emit_charges', signingRequired, receiptChecks(on, item, item.idempotencyKey, checkoutId));
   });
   const signedItems = await Promise.all(
@@ -529,8 +415,73 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
   for (const [j, itemOutcome] of itemOutcomes('emit_charges', o2.value.results, pending.length).entries()) {
     results[pending[j]!.index] =
       itemOutcome.case === 'signingRequired'
-        ? statusRefused('ap2_charge_invalid', 'Lane asked to sign the charge receipt of this item again after the client signed it')
+        ? statusRefused('charge_invalid', 'Lane asked to sign the charge receipt of this item again after the client signed it')
         : chargeResult(itemOutcome, wallets);
   }
   return resolveBatchSubscriptions();
+}
+
+const DELIVERY_TYP = 'ap2+delivery+jwt';
+
+/** The input of `updateChargeReceipt`: the checkout, the `id` of one of its charge receipts, and the new proof hash. */
+export type UpdateChargeReceiptInput = {
+  checkoutId: string;
+  chargeReceiptId: string;
+  /** The new evidence of the charge, `sha256:<64 lowercase hex>` from `computeProofHash`. */
+  proofHash: string;
+};
+
+/**
+ * The answer of `updateChargeReceipt`: the receipt that now holds the evidence of the charge (the old proof hash at the
+ * end of `prior_proof_hashes`), and the delivery attestation of the new charge proof list when the checkout closed with
+ * one; or a refusal with its MCP error result.
+ */
+export type UpdateChargeReceiptResult = {ok: true; receipt: ChargeReceipt; delivery?: DeliveryAttestationMandate} | OkRefused;
+
+/**
+ * Replaces the proof hash of one recorded charge with one `UpdateChargeReceipt` call, for evidence that the merchant
+ * learns after the call, for example a booking reference. Lane signs a new receipt with the same `id` and keeps the
+ * old proof hash in `prior_proof_hashes`. A repeat with the current proof hash changes nothing. Throws `TypeError` for
+ * a blank `checkoutId` or `chargeReceiptId`, and for a malformed `proofHash` (`code` `invalid_request`).
+ */
+export async function updateChargeReceipt(on: Acting, input: UpdateChargeReceiptInput): Promise<UpdateChargeReceiptResult> {
+  const checkoutId = input.checkoutId?.trim();
+  const chargeReceiptId = input.chargeReceiptId?.trim();
+  if (!checkoutId || !chargeReceiptId) throw new TypeError('updateChargeReceipt requires a non-empty checkoutId and chargeReceiptId');
+  if (!on.ok) return okRefused(on.errorCode, on.message);
+  const {clientSigning} = on.client;
+  const issuers = on.client.merchant.resources.map((r) => r.href);
+  const receipts = clientSigning ? (await mandateGraph(on.client, checkoutId)).chargeReceipts : [];
+  const replaced = receipts.find((r) => r.id === chargeReceiptId)?.proof_hash;
+  const listHash = computeProofHash(
+    chargeProofList(receipts.map((r) => (r.id === chargeReceiptId ? {id: r.id, proof_hash: input.proofHash} : r))),
+  );
+  const o = settled(
+    await withClientSigning(
+      on.client,
+      {name: 'UpdateChargeReceipt', field: 'update_charge_receipt'},
+      (signedMandates) =>
+        on.client.rpc.billing.updateChargeReceipt({
+          checkoutId,
+          actor: ACTOR.toProto(on.actor),
+          chargeReceiptId,
+          proofHash: input.proofHash,
+          ...(clientSigning ? {clientSigning: true} : {}),
+          ...(signedMandates?.length ? {signedMandates: signedMandatesToProto(signedMandates)} : {}),
+        }),
+      (prepared) => ({
+        charge_receipt: (m) =>
+          replacedChargeReceiptMismatch(m, {issuers, checkoutId, chargeReceiptId, proofHash: input.proofHash, ...(replaced !== undefined ? {replaced} : {})}),
+        ...(prepared.mandates.some((m) => m.jwtType === DELIVERY_TYP)
+          ? {delivery_attestation: (m: UnsignedMandate) => chargeListAttestationMismatch(m, {issuers, checkoutId, proofHash: listHash})}
+          : {}),
+      }),
+    ),
+  );
+  if (o.case === 'refused') return okRefused(o.errorCode, o.message);
+  if (!o.value.chargeReceipt) {
+    throw new LanePaymentsError(502, 'UpdateChargeReceipt updated response is missing charge_receipt', undefined, {code: 'internal'});
+  }
+  const delivery = o.value.delivery?.deliveryAttestationJws;
+  return {ok: true, receipt: ChargeReceipt.fromProto(o.value.chargeReceipt), ...(delivery ? {delivery: DeliveryAttestationMandate.fromJws(delivery)} : {})};
 }

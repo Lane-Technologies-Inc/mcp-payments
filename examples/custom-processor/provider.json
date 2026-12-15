@@ -4,7 +4,7 @@
   "role": "ROLE_PROCESSOR",
   "baseUrl": "https://pay.acme-processor.example",
   "protocol": "PROTOCOL_CONNECT",
-  "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+  "authScheme": "AUTH_SCHEME_BASIC",
   "apiVersion": "2026-12-08",
   "apiVersionHeader": "mcp-payments-version",
   "keys": {
@@ -14,11 +14,9 @@
   "processor": {
     "hostedCheckoutUrl": "https://pay.acme-processor.example/approve",
     "services": [
-      "mcp_payments.processor.v1.ProcessorSessionService",
-      "mcp_payments.processor.v1.ProcessorBillingService",
-      "mcp_payments.processor.v1.BuyerVaultService",
-      "mcp_payments.processor.v1.ProcessorDisputeService",
-      "mcp_payments.processor.v1.WalletService"
+      "mcp_payments.processor.v1.CheckoutService",
+      "mcp_payments.processor.v1.BillingService",
+      "mcp_payments.processor.v1.DisputeService"
     ]
   }
 }

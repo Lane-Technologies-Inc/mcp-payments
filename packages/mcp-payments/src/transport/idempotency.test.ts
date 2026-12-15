@@ -1,37 +1,31 @@
 import {MethodOptions_IdempotencyLevel as Level} from '@bufbuild/protobuf/wkt';
 import {describe, expect, it} from 'vitest';
-import {PROCESSOR_SERVICES} from './services.js';
+import {SERVICES} from './services.js';
 
-const SERVICES = Object.values(PROCESSOR_SERVICES);
+const ALL = Object.values(SERVICES);
 
 const READS = [
-  'GetCart',
+  'GetQuote',
   'GetCheckout',
   'ListCheckoutMandates',
   'GetCheckoutMandateGraph',
-  'ListProducts',
-  'GetProduct',
+  'ListLineItems',
+  'GetLineItem',
   'ListIdentities',
   'GetIdentity',
   'GetIdentityHistory',
-  'ListIdentityPaymentMethods',
-  'ListCustomerPaymentMethods',
-  'GetSession',
-  'ListSessionPaymentMethods',
-  'ListBuyerPaymentMethods',
-  'GetApprovalCheckout',
 ];
-const IDEMPOTENT = ['ArchiveProduct', 'DetachPaymentMethod', 'EmitCharges', 'DetachBuyerPaymentMethod'];
+const IDEMPOTENT = ['FreezeQuote', 'OpenCheckout', 'ArchiveLineItem', 'EmitCharges'];
 
 describe('the idempotency level of each rpc', () => {
-  it('marks every read NO_SIDE_EFFECTS, the keyed batch and the deletes IDEMPOTENT, and no other rpc', () => {
-    const levels = Object.fromEntries(SERVICES.flatMap((s) => s.methods.map((m) => [m.name, m.idempotency])));
-    expect(Object.keys(levels)).toHaveLength(54);
+  it('marks every read NO_SIDE_EFFECTS, the freeze, the open, the keyed batch and the deletes IDEMPOTENT, and no other rpc', () => {
+    const levels = Object.fromEntries(ALL.flatMap((s) => s.methods.map((m) => [`${s.typeName}/${m.name}`, m.idempotency])));
+    expect(Object.keys(levels)).toHaveLength(44);
     const expected = Object.fromEntries(
-      Object.keys(levels).map((name) => [
-        name,
-        READS.includes(name) ? Level.NO_SIDE_EFFECTS : IDEMPOTENT.includes(name) ? Level.IDEMPOTENT : Level.IDEMPOTENCY_UNKNOWN,
-      ]),
+      Object.keys(levels).map((path) => {
+        const name = path.split('/')[1]!;
+        return [path, READS.includes(name) ? Level.NO_SIDE_EFFECTS : IDEMPOTENT.includes(name) ? Level.IDEMPOTENT : Level.IDEMPOTENCY_UNKNOWN];
+      }),
     );
     expect(levels).toEqual(expected);
   });

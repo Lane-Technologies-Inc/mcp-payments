@@ -1,56 +1,58 @@
 #!/usr/bin/env node
 /**
- * @file Executable service conformance CLI for `mcp_payments.processor.v1` providers across `merchant.proto`,
- * `payment_processor.proto`, and `wallet.proto`.
+ * @file Executable processor conformance CLI: it builds a merchant with `createLanePayments` on the processor under
+ * test, drives it through the merchant primitives, and plays the wallet at each `checkout_url`.
  *
  * Usage:
  *   mcp-payments-conformance --smoke [--json]
  *   mcp-payments-conformance --provider <file.json|inline-json> [options]
  *   mcp-payments-conformance --url <base-url> --service <ServiceName> [options]
- *   mcp-payments-conformance --list [--smoke] [--domain <merchant|payment_processor|wallet>] [--service <name>] [--json]
+ *   mcp-payments-conformance --list [--smoke] [--domain <merchant|payment_processor>] [--service <name>] [--json]
  */
 
 import {existsSync, readFileSync, realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {importJWK} from 'jose';
-import {generateConformanceFixtures, listConformanceChecks, runConformance, runServiceConformance, runSmokeChecks} from '../dist/conformance.js';
-import {defineProvider} from '../dist/transport/providers.js';
+import {listConformanceChecks, runConformance, runServiceConformance, runSmokeChecks} from '../dist/conformance.js';
+import {defineProvider} from '../dist/providers.js';
 
 const HELP = `Usage:
   mcp-payments-conformance --smoke [--json]
   mcp-payments-conformance --provider <path-or-json> [options]
   mcp-payments-conformance --url <base-url> [--service <name>] [--domain <domain>] [options]
   mcp-payments-conformance --list [--smoke] [--service <name>] [--domain <domain>] [--json]
-  mcp-payments-conformance --fixtures [--service <name>] [--domain <domain>]
 
-Validate the packaged @getonlane/mcp-payments SDK (--smoke) and/or any merchant,
-payment processor, or wallet service implementation against the open
-mcp_payments.processor.v1 conformance suite.
+Validate the packaged @getonlane/mcp-payments SDK (--smoke) and/or a processor.
+The suite builds a merchant with createLanePayments on the processor, drives it
+through lane.paidTool, lane.tool and quote(id), and plays the wallet at each
+checkout_url. The processor-tier services, which no merchant primitive reaches,
+get raw RPC checks.
 
 Target options (choose --smoke, --provider, or --url):
   --smoke                         Run the packaged SDK & consumer smoke checks (combinable with --provider/--url)
   --provider <path-or-json>       Path to a Provider JSON file or inline Provider JSON
   --url <base-url>                Base URL of a running Connect server (alternative to --provider)
-  --service <name[,name...]>      Filter to one or more services (repeatable; e.g. BuyerVaultService)
-  --domain <domain>               Filter to a domain: merchant, payment_processor, wallet, or all
+  --service <name[,name...]>      Filter to one or more services (repeatable; e.g. MandateSigningService)
+  --domain <domain>               Filter to a domain: merchant, payment_processor, or all
   --issuer <url>                  Processor issuer URL for --url (defaults to <base-url>/client)
-  --fixtures-file <path|json>     Run a custom JSON conformance fixture suite instead of the built-in fixtures
 
 Credentials & headers:
-  --api-key <key>                 Bearer API key (falls back to LANE_API_KEY)
+  --client-id <id>                Server client ID (falls back to LANE_CLIENT_ID)
+  --client-secret <secret>        Server client secret (falls back to LANE_CLIENT_SECRET)
   --header <Name: Value>          Custom request header (repeatable)
   --headers-json <json>           JSON object of custom request headers
-  --refused-api-key <key>         Bearer API key expected to be rejected as unauthenticated
+  --refused-client-id <id>        Server client ID expected to be rejected as unauthenticated
+  --refused-client-secret <sec>   Server client secret expected to be rejected as unauthenticated
   --refused-header <Name: Value>  Custom request header expected to be rejected (repeatable)
   --refused-headers-json <json>   JSON object of custom headers expected to be rejected
   --resource <url>                Merchant MCP resource URL
   --signing-key-jwk <path|json>   Merchant signing private key JWK file or inline JSON
-  --wallet-key-jwk <path|json>    Wallet signing private key JWK file or inline JSON
+  --wallet <path-or-json>         Provider JSON of the wallet that the suite plays (the processor accepts it)
+  --wallet-key-jwk <path|json>    Private key JWK of that wallet, file or inline JSON
 
 Output & inspection:
   --list                          List available conformance checks and exit
-  --fixtures                      Print the generated JSON conformance fixture suite and exit
   --json                          Print output as JSON
   -h, --help                      Show this help message
 `;
@@ -69,8 +71,6 @@ export function parseConformanceArgs(argv) {
   const out = {
     help: false,
     list: false,
-    fixtures: false,
-    fixturesFile: undefined,
     smoke: false,
     json: false,
     provider: undefined,
@@ -78,14 +78,17 @@ export function parseConformanceArgs(argv) {
     services: [],
     domain: undefined,
     issuer: undefined,
-    apiKey: undefined,
+    clientId: undefined,
+    clientSecret: undefined,
     headers: {},
     headersJson: undefined,
     resource: undefined,
-    refusedApiKey: undefined,
+    refusedClientId: undefined,
+    refusedClientSecret: undefined,
     refusedHeaders: {},
     refusedHeadersJson: undefined,
     signingKeyJwk: undefined,
+    wallet: undefined,
     walletKeyJwk: undefined,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -96,10 +99,6 @@ export function parseConformanceArgs(argv) {
     }
     if (arg === '--list') {
       out.list = true;
-      continue;
-    }
-    if (arg === '--fixtures') {
-      out.fixtures = true;
       continue;
     }
     if (arg === '--smoke') {
@@ -146,14 +145,14 @@ export function parseConformanceArgs(argv) {
       out.issuer = issuer;
       continue;
     }
-    const fixturesFile = readValue('--fixtures-file');
-    if (fixturesFile !== undefined) {
-      out.fixturesFile = fixturesFile;
+    const clientId = readValue('--client-id');
+    if (clientId !== undefined) {
+      out.clientId = clientId;
       continue;
     }
-    const apiKey = readValue('--api-key');
-    if (apiKey !== undefined) {
-      out.apiKey = apiKey;
+    const clientSecret = readValue('--client-secret');
+    if (clientSecret !== undefined) {
+      out.clientSecret = clientSecret;
       continue;
     }
     const header = readValue('--header');
@@ -172,9 +171,14 @@ export function parseConformanceArgs(argv) {
       out.resource = resource;
       continue;
     }
-    const refusedApiKey = readValue('--refused-api-key');
-    if (refusedApiKey !== undefined) {
-      out.refusedApiKey = refusedApiKey;
+    const refusedClientId = readValue('--refused-client-id');
+    if (refusedClientId !== undefined) {
+      out.refusedClientId = refusedClientId;
+      continue;
+    }
+    const refusedClientSecret = readValue('--refused-client-secret');
+    if (refusedClientSecret !== undefined) {
+      out.refusedClientSecret = refusedClientSecret;
       continue;
     }
     const refusedHeader = readValue('--refused-header');
@@ -191,6 +195,11 @@ export function parseConformanceArgs(argv) {
     const signingKeyJwk = readValue('--signing-key-jwk');
     if (signingKeyJwk !== undefined) {
       out.signingKeyJwk = signingKeyJwk;
+      continue;
+    }
+    const wallet = readValue('--wallet');
+    if (wallet !== undefined) {
+      out.wallet = wallet;
       continue;
     }
     const walletKeyJwk = readValue('--wallet-key-jwk');
@@ -300,21 +309,6 @@ export async function runConformanceCli(argv, deps = {}) {
     return 0;
   }
 
-  if (args.fixtures) {
-    let generated;
-    try {
-      generated = generateConformanceFixtures({
-        ...(args.services.length > 0 ? {services: args.services} : {}),
-        ...(args.domain !== undefined ? {domain: args.domain} : {}),
-      });
-    } catch (err) {
-      stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-      return 1;
-    }
-    stdout(`${JSON.stringify(generated, null, 2)}\n`);
-    return 0;
-  }
-
   if (!args.provider && !args.url && !args.smoke) {
     stderr(`Error: --provider, --url, or --smoke is required\n\n${HELP}`);
     return 1;
@@ -365,7 +359,8 @@ export async function runConformanceCli(argv, deps = {}) {
     headers = args.headers;
   }
 
-  const apiKey = args.apiKey ?? (headers === undefined ? env.LANE_API_KEY : undefined);
+  const clientId = args.clientId ?? (headers === undefined ? env.LANE_CLIENT_ID : undefined);
+  const clientSecret = args.clientSecret ?? (headers === undefined ? env.LANE_CLIENT_SECRET : undefined);
 
   let refusedHeaders;
   if (args.refusedHeadersJson !== undefined) {
@@ -409,28 +404,30 @@ export async function runConformanceCli(argv, deps = {}) {
     }
   }
 
-  let fixtures;
-  if (args.fixturesFile !== undefined) {
+  let wallet = deps.wallet;
+  if (wallet === undefined && args.wallet !== undefined) {
     try {
-      fixtures = loadJsonInput(args.fixturesFile, readFile);
+      wallet = defineProvider(loadJsonInput(args.wallet, readFile));
     } catch (err) {
-      stderr(`Error loading --fixtures-file: ${err instanceof Error ? err.message : String(err)}\n`);
+      stderr(`Error loading --wallet: ${err instanceof Error ? err.message : String(err)}\n`);
       return 1;
     }
   }
 
   const sharedOptions = {
-    ...(apiKey !== undefined ? {apiKey} : {}),
+    ...(clientId !== undefined ? {clientId} : {}),
+    ...(clientSecret !== undefined ? {clientSecret} : {}),
     ...(headers !== undefined ? {headers} : {}),
     ...(resource !== undefined ? {resource} : {}),
-    ...(args.refusedApiKey !== undefined ? {refusedApiKey: args.refusedApiKey} : {}),
+    ...(args.refusedClientId !== undefined ? {refusedClientId: args.refusedClientId} : {}),
+    ...(args.refusedClientSecret !== undefined ? {refusedClientSecret: args.refusedClientSecret} : {}),
     ...(refusedHeaders !== undefined ? {refusedHeaders} : {}),
     ...(args.services.length > 0 ? {services: args.services} : {}),
     ...(args.domain !== undefined ? {domain: args.domain} : {}),
-    ...(fixtures !== undefined ? {fixtures} : {}),
     ...(deps.fetchImpl !== undefined ? {fetchImpl: deps.fetchImpl} : {}),
     ...(signingKeys !== undefined ? {signingKeys} : {}),
     ...(walletKey !== undefined ? {walletKey} : {}),
+    ...(wallet !== undefined ? {wallet} : {}),
   };
 
   let checks;

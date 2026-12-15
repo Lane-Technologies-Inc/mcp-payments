@@ -1,33 +1,39 @@
 import {create, createRegistry, ScalarType, type DescField, type DescMessage} from '@bufbuild/protobuf';
 import {file_google_protobuf_empty, file_google_protobuf_struct, file_google_protobuf_timestamp, timestampFromMs} from '@bufbuild/protobuf/wkt';
-import {file_mcp_payments_processor_v1_billing} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_cart} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_catalog} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_checkout} from '@getonlane/mcp-payments-proto/processor/v1';
+import {
+  file_mcp_payments_merchant_v1_billing,
+  file_mcp_payments_merchant_v1_checkout,
+  file_mcp_payments_merchant_v1_dispute,
+  file_mcp_payments_merchant_v1_identity,
+  file_mcp_payments_merchant_v1_line_item,
+  file_mcp_payments_merchant_v1_mandate_signing,
+  file_mcp_payments_merchant_v1_merchant,
+  file_mcp_payments_merchant_v1_quote,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {
+  file_mcp_payments_processor_v1_checkout,
+  file_mcp_payments_processor_v1_dispute,
+  file_mcp_payments_processor_v1_payment_processor,
+} from '@getonlane/mcp-payments-proto/processor/v1';
+import {file_mcp_payments_wallet_v1_checkout} from '@getonlane/mcp-payments-proto/wallet/v1';
 import {file_mcp_payments_common_v1_common} from '@getonlane/mcp-payments-proto/common/v1';
-import {file_mcp_payments_processor_v1_dispute} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_identity} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_mandate_signing} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_merchant} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_payment_method} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_payment_processor} from '@getonlane/mcp-payments-proto/processor/v1';
-import {file_mcp_payments_processor_v1_wallet} from '@getonlane/mcp-payments-proto/processor/v1';
 import {file_mcp_payments_registry_v1_registry} from '@getonlane/mcp-payments-proto/registry/v1';
 import {file_mcp_payments_webhook_v1_webhook} from '@getonlane/mcp-payments-proto/webhook/v1';
 
 export const LANE_FILES = [
   file_mcp_payments_common_v1_common,
-  file_mcp_payments_processor_v1_cart,
-  file_mcp_payments_processor_v1_catalog,
+  file_mcp_payments_merchant_v1_quote,
+  file_mcp_payments_merchant_v1_line_item,
+  file_mcp_payments_merchant_v1_checkout,
+  file_mcp_payments_merchant_v1_billing,
+  file_mcp_payments_merchant_v1_identity,
+  file_mcp_payments_merchant_v1_dispute,
+  file_mcp_payments_merchant_v1_mandate_signing,
+  file_mcp_payments_merchant_v1_merchant,
   file_mcp_payments_processor_v1_checkout,
-  file_mcp_payments_processor_v1_billing,
-  file_mcp_payments_processor_v1_identity,
-  file_mcp_payments_processor_v1_payment_method,
   file_mcp_payments_processor_v1_dispute,
-  file_mcp_payments_processor_v1_mandate_signing,
-  file_mcp_payments_processor_v1_merchant,
   file_mcp_payments_processor_v1_payment_processor,
-  file_mcp_payments_processor_v1_wallet,
+  file_mcp_payments_wallet_v1_checkout,
   file_mcp_payments_registry_v1_registry,
   file_mcp_payments_webhook_v1_webhook,
 ];

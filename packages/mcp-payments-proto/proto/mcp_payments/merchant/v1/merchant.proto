@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package mcp_payments.merchant.v1;
+
+import "mcp_payments/merchant/v1/billing.proto";
+import "mcp_payments/merchant/v1/quote.proto";
+import "mcp_payments/merchant/v1/checkout.proto";
+import "mcp_payments/merchant/v1/dispute.proto";
+import "mcp_payments/merchant/v1/identity.proto";
+import "mcp_payments/merchant/v1/line_item.proto";
+import "mcp_payments/merchant/v1/mandate_signing.proto";
+
+// Merchant-domain RPC services called by `@getonlane/mcp-payments`.
+//
+// Each bounded microservice is declared as its own `service` block so hosts can
+// multiplex all seven on one Connect router or deploy and route individual
+// services independently behind a gateway. Every service communicates with any
+// mandate-only payment processor (`mcp_payments.processor.v1`) strictly via
+// signed AP2 mandates over the wire.
+
+// Quotes owned by one `(quote_id, caller.sub)` pair. A quote is built, then
+// frozen, then checked out.
+service QuoteService {
+  rpc AddQuoteLine(AddQuoteLineRequest) returns (AddQuoteLineResponse);
+  rpc RemoveQuoteLine(RemoveQuoteLineRequest) returns (RemoveQuoteLineResponse);
+  rpc ClearQuote(ClearQuoteRequest) returns (ClearQuoteResponse);
+  rpc GetQuote(GetQuoteRequest) returns (GetQuoteResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Freeze the quote: mint its `checkout_id`, the `jti` of the CartMandate,
+  // and sign the CartMandate. A repeat with the same lines and tool binding
+  // answers the same frozen quote with `duplicate`.
+  rpc FreezeQuote(FreezeQuoteRequest) returns (FreezeQuoteResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+// Declarative merchant line items (prices live on quote lines, not line item definitions).
+service LineItemService {
+  rpc CreateLineItem(CreateLineItemRequest) returns (CreateLineItemResponse);
+  rpc ListLineItems(ListLineItemsRequest) returns (ListLineItemsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetLineItem(GetLineItemRequest) returns (GetLineItemResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UpdateLineItem(UpdateLineItemRequest) returns (UpdateLineItemResponse);
+  rpc ArchiveLineItem(ArchiveLineItemRequest) returns (ArchiveLineItemResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc SyncLineItems(SyncLineItemsRequest) returns (SyncLineItemsResponse);
+}
+
+// Checkout lifecycle and merchant mandate ledger.
+service CheckoutService {
+  // Open the checkout of a frozen quote at the processor: answer the approval
+  // the buyer still owes, or the authorized checkout.
+  rpc OpenCheckout(OpenCheckoutRequest) returns (OpenCheckoutResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc GetCheckout(GetCheckoutRequest) returns (GetCheckoutResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListCheckoutMandates(ListCheckoutMandatesRequest) returns (ListCheckoutMandatesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetCheckoutMandateGraph(GetCheckoutMandateGraphRequest) returns (GetCheckoutMandateGraphResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse);
+  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse);
+  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse);
+  // Submit or adjust variable line item prices (or a budget-only checkout's
+  // expected total or budget ceiling) on an authorized checkout without
+  // emitting a billing event. A repeat of the idempotency key of a top-up that
+  // the wallet declined is refused with `REFUSAL_CODE_TOP_UP_DECLINED`.
+  rpc UpdateCheckoutPricing(UpdateCheckoutPricingRequest) returns (UpdateCheckoutPricingResponse);
+  rpc ReverseCheckout(ReverseCheckoutRequest) returns (ReverseCheckoutResponse);
+}
+
+// Merchant-facing metered charges and recurring subscriptions.
+service BillingService {
+  rpc EmitCharge(EmitChargeRequest) returns (EmitChargeResponse);
+  rpc EmitCharges(EmitChargesRequest) returns (EmitChargesResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc EmitSubscription(EmitSubscriptionRequest) returns (EmitSubscriptionResponse);
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse);
+  // Replace the proof hash of one recorded charge, and keep the old one.
+  rpc UpdateChargeReceipt(UpdateChargeReceiptRequest) returns (UpdateChargeReceiptResponse);
+}
+
+// Pairwise buyer identities and merchant CRM (`customer_id`) bindings.
+service IdentityService {
+  rpc ListIdentities(ListIdentitiesRequest) returns (ListIdentitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetIdentity(GetIdentityRequest) returns (GetIdentityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UpdateIdentity(UpdateIdentityRequest) returns (UpdateIdentityResponse);
+  rpc GetIdentityHistory(GetIdentityHistoryRequest) returns (GetIdentityHistoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// Merchant-facing dispute evidence submission and concession.
+service DisputeService {
+  rpc SubmitDisputeEvidence(SubmitDisputeEvidenceRequest) returns (SubmitDisputeEvidenceResponse);
+  rpc AcceptDispute(AcceptDisputeRequest) returns (AcceptDisputeResponse);
+}
+
+// Optional managed signing for merchants whose signing key the host holds.
+service MandateSigningService {
+  rpc SignMandate(SignMandateRequest) returns (SignMandateResponse);
+}

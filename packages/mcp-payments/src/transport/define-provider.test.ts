@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {AuthScheme, Protocol, Role} from '@getonlane/mcp-payments-proto/registry/v1';
 import {describe, expect, it} from 'vitest';
 import {API_VERSION} from '../definitions.js';
-import {defineProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../index.js';
+import {defineProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../providers.js';
 import {defineProviderRegistry} from './providers.js';
 import {channelFor} from './connect.js';
 
@@ -21,7 +21,7 @@ const ACME_PROCESSOR = {
     jwksUrl: 'https://acme-pay.example/keys.json',
     merchantJwksUrl: 'https://acme-pay.example/merchants/{merchant_id}/keys.json',
   },
-  processor: {hostedCheckoutUrl: 'https://checkout.acme-pay.example/ap2', services: ['mcp_payments.processor.v1.ProcessorSessionService']},
+  processor: {hostedCheckoutUrl: 'https://checkout.acme-pay.example/ap2', services: ['mcp_payments.processor.v1.CheckoutService']},
 };
 
 const ACME_WALLET = {
@@ -65,7 +65,7 @@ describe('defineProvider', () => {
     });
     expect(defineProvider(JSON.stringify(ACME_PROCESSOR))).toEqual(acme);
     expect([acme, acme.keys, acme.processor, acme.processor!.services].every(Object.isFrozen)).toBe(true);
-    expect(() => channelFor(acme, {apiKey: 'sk_test_acme'})).not.toThrow();
+    expect(() => channelFor(acme, {clientId: 'mcpc_acme', clientSecret: 'mcps_test_acme'})).not.toThrow();
   });
 
   it('reads every supported AuthScheme and optional AuthDetails metadata', () => {

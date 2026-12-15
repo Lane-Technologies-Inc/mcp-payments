@@ -47,7 +47,7 @@ describe('ActorClient resolves its actor once and shares it', () => {
     async (caller) => {
       const probe = bindActor(new Probe(), internals, () => caller);
       for (const answer of [await actingOf(probe), await callerOf(probe)]) {
-        expect(answer).toMatchObject({ok: false, client: internals, errorCode: 'ap2_caller_unauthenticated'});
+        expect(answer).toMatchObject({ok: false, client: internals, errorCode: 'caller_unauthenticated'});
       }
     },
   );
@@ -55,7 +55,7 @@ describe('ActorClient resolves its actor once and shares it', () => {
   it('acts as the merchant for the merchant source, and refuses it a caller-only operation', async () => {
     const probe = bindActor(new Probe(), internals, 'merchant');
     expect(await actingOf(probe)).toEqual({ok: true, client: internals, actor: 'merchant'});
-    expect(await callerOf(probe)).toMatchObject({ok: false, errorCode: 'ap2_caller_unauthenticated'});
+    expect(await callerOf(probe)).toMatchObject({ok: false, errorCode: 'caller_unauthenticated'});
   });
 
   it('refuses an unbound client and a spread copy with a TypeError', async () => {

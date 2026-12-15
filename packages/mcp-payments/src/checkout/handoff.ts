@@ -1,38 +1,40 @@
 /**
- * @file Checkout handoff payloads, `StartBillingSessionOptions`, and protobuf-to-SDK field mappers for
- * `PaymentRequired`, `PaymentAuthorized`, `CheckoutSession`, `BuyerInfo`, `SessionSubscription`, and
- * `RequirePaymentRequest`.
+ * @file Checkout handoff payloads, `FreezeOptions`, `CheckoutOptions`, `FrozenQuote`, and protobuf-to-SDK field
+ * mappers for `ApprovalRequired`, `PaymentAuthorized`, `CheckoutSession`, `BuyerInfo`, `SessionSubscription`,
+ * `FrozenQuote`, and `FreezeQuoteRequest`.
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {
+  ApprovalRequired as ProtoApprovalRequired,
+  ApprovalRequiredSchema,
   BuyerInfo as ProtoBuyerInfo,
   BuyerInfoSchema,
-  CheckoutSession as ProtoCheckoutSession,
-  CheckoutSessionSchema,
+  FreezeQuoteRequestSchema,
+  FrozenQuote as ProtoFrozenQuote,
   PaymentAuthorized as ProtoPaymentAuthorized,
   PaymentAuthorizedSchema,
-  PaymentMethodOption as ProtoPaymentMethodOption,
-  PaymentMethodOptionSchema,
-  PaymentRequired as ProtoPaymentRequired,
-  PaymentRequiredSchema,
+  WalletMethod as ProtoWalletMethod,
+  WalletMethodSchema,
   PostalAddress as ProtoPostalAddress,
   PostalAddressSchema,
-  RequirePaymentRequestSchema,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import type {
+  CheckoutSession as ProtoCheckoutSession,
+  CheckoutSessionSchema,
   SessionSubscription as ProtoSessionSubscription,
   SessionSubscriptionSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {DiscountPrice, LINE_ITEM, type LineItem, type LineItemPrice} from '../catalog/prices.js';
+import {DiscountPrice, LINE_ITEM, priceOf, type LineItem, type LineItemPrice} from '../line-items/prices.js';
 import {
   assertLineItemPrice,
   isDiscountLineItem,
-  itemRef,
   lineFields,
   type DiscountLineItem,
   type LineItemDefinition,
   type LineItemDefinitionInput,
   type LineItemInput,
-} from '../catalog/products.js';
+} from '../line-items/line-items.js';
 import {CURRENCY, HandoffStatus} from '../definitions.js';
 import type {BuyerInfo, PostalAddress} from '../lib/buyer-fields.js';
 import type {JsonExtensions} from '../lib/json.js';
@@ -46,52 +48,28 @@ import {
   instantToProto,
   jsonObject,
   paymentMethodRailCodec,
-  savePaymentMethodCodec,
   subscriptionStatusCodec,
-  vaultedCardChargeModeCodec,
   type BuyerField,
   type PaymentMethodRail,
-  type SavePaymentMethodMode,
   type SignedMandate,
-  type VaultedCardChargeMode,
 } from '../lib/proto.js';
+import type {Instant} from '../lib/instant.js';
 import {signedMandatesToProto} from '../signer/signing-hook.js';
-import {Checkout, type CheckoutData, type CheckoutSession, type SessionSubscription} from './checkout.js';
-import {callerToProto, type CallerIdentity} from './identities.js';
-import {savedCardFromProto, savedCardFromWire, savedCardToProto, savedCardToWire, type SavedCard, type WireSavedCard} from './payment-methods.js';
+import {Checkout, authorizationOf, authorizationToProto, type AuthorizationSummary, type CheckoutData, type CheckoutSession, type SessionSubscription} from './checkout.js';
+import {ACTOR, type CallerIdentity} from './identities.js';
 
 /**
- * One way the buyer can approve a checkout, in wire form: the approval tool of a wallet of the provider registry
- * with the checkout id, the hosted card form of the processor at `approval_url`, or the buyer's saved cards.
+ * One wallet that can approve a checkout, in wire form: its registry id, its name, the wallet URL of the checkout,
+ * and either the approval MCP tool of the wallet, which the agent calls with `{"checkout_url": checkout_url}`, or the
+ * page of the processor's hosted wallet at `approval_url`, which the buyer opens.
  */
-export type SupportedPaymentMethodDescriptor =
-  | {
-      method: 'wallet';
-      name: string;
-      description: string;
-      tool: string;
-      arguments: {
-        checkout_id: string;
-      };
-    }
-  | {
-      method: 'hosted_card';
-      name: string;
-      description: string;
-      approval_url: string;
-      save_card_option: SavePaymentMethodMode;
-    }
-  | {
-      method: 'vaulted_card';
-      name: string;
-      description: string;
-      cards: readonly WireSavedCard[];
-      approval_url?: string;
-    };
+export type WalletOption =
+  | {wallet_id: string; name: string; checkout_url: string; tool: string; approval_url?: never}
+  | {wallet_id: string; name: string; checkout_url: string; approval_url: string; tool?: never};
 
 /**
  * The `payment_required` body that the merchant returns to the agent, in wire form. `maximum_total_cents` and
- * `predicted_budget_cents` are in integer cents, `arguments` holds the arguments of the paid tool call, and
+ * `expected_total_cents` are in integer cents, `arguments` holds the arguments of the paid tool call, and
  * `next_step` is a plain-text instruction for the agent.
  */
 export type CheckoutHandoffPayload = {
@@ -99,11 +77,13 @@ export type CheckoutHandoffPayload = {
   merchant_mcp_url: string;
   tool: string;
   checkout_id: string;
+  /** The wallet URL of the checkout: the agent passes it to the wallet that approves. It holds the capability of the checkout. */
+  checkout_url: string;
   /** Authoritative list of buyer-facing line item snapshots included in this checkout (omitted for budget-only checkouts). */
   line_items?: readonly LineItem[];
   maximum_total_cents: number;
-  /** Predicted spend derived from `line_items` or explicit budget. */
-  predicted_budget_cents: number;
+  /** Expected spend derived from `line_items` or explicit budget. */
+  expected_total_cents: number;
   /** Optional buyer-facing summary of this checkout. */
   description?: string;
   currency: typeof CURRENCY;
@@ -114,7 +94,7 @@ export type CheckoutHandoffPayload = {
     processor_client_id: string;
     name?: string;
   }>;
-  supported_payment_methods: SupportedPaymentMethodDescriptor[];
+  wallets: WalletOption[];
   next_step: string;
 };
 
@@ -122,83 +102,139 @@ export type CheckoutHandoffPayload = {
 export type PaymentRequiredPayload = Omit<CheckoutHandoffPayload, 'arguments'>;
 
 /**
- * The options of `startBillingSession`. `sessionId` names the billing session of this caller. Optionally pass `tool`
- * and `args` to bind the checkout to one tool contract and argument hash (the client sends only the hash of `args`),
- * or omit them so multiple tools can bill one billing session. Supply line items via `price` (with optional
- * `lineItemId`/`item`), via `lineItems`, via the `BillingSession` of `sessionId`, OR omit line items entirely and pass
- * `budgetCents` for a budget-only checkout. Every amount is in integer cents, and `expiresInSeconds` is the lifetime
- * of the cart mandate in seconds.
+ * The options of `Quote.freeze`. The handle names the quote: with the caller it names the one checkout of this
+ * purchase. The first call freezes the quote, mints its checkout id and signs its CartMandate; a repeat with the same
+ * lines and tool binding answers the same frozen quote with `duplicate: true`. Pass `tool` and `args` to bind the
+ * CartMandate to one tool name and argument hash (the client sends only the hash of `args`), or omit them so many
+ * tools can bill one quote. The lines come from `lineItems`, from the one line of `price` (with optional
+ * `lineItemId`/`item`), from `budget` for a cart with no line items, or, when the call names none, from the lines of
+ * the quote. Every amount is in integer cents, and `expiresInSeconds` is the lifetime of the CartMandate in seconds.
  */
-export type StartBillingSessionOptions<Args = unknown> = {
-  /** Optional tool name bound on the checkout with its registered contract hash. */
-  tool?: string;
-  /** Optional tool arguments whose SHA-256 hash is bound on the checkout; they never leave the merchant. */
-  args?: Args;
-  /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `merchant.resources`. */
+export type FreezeOptions<Args = unknown> = FreezeCommon & FreezeLines & ToolBindingOptions<Args>;
+
+/** The fields of every `freeze` call. */
+type FreezeCommon = {
+  /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `resources`. */
   resource?: URL;
-  lineItemId?: string;
-  item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
-  lineItems?: readonly LineItemInput[];
-  /**
-   * Explicit budget ceiling in integer cents. Required (`>= 1`) for budget-only checkouts without `lineItems`,
-   * `price`, or `BillingSession` lines; when combined with line items, sets `maximum_total_cents` (`>= predicted` line total).
-   */
-  budgetCents?: number;
-  /**
-   * Optional initial predicted total in integer cents for a budget-only checkout (`0 <= predictedBudgetCents <= budgetCents`).
-   * Defaults to `budgetCents` when omitted. Checkouts with line items compute `predicted_budget_cents` from their line items.
-   */
-  predictedBudgetCents?: number;
-  /** Optional buyer-facing summary for this checkout. */
-  description?: string;
-  /**
-   * Merchant-set billing session id, required. With the caller it names the one checkout of this purchase: the first
-   * call freezes the billing session for a new checkout, and a call with the same id answers that checkout. The lines
-   * come from the `BillingSession` of this id or from `price` / `lineItems`, never both. A changed session needs a new
-   * `sessionId`.
-   */
-  sessionId: string;
-  quantity?: number;
   requiredBuyerFields?: readonly BuyerField[];
-  /** The price of the one line of a call that names no `lineItems` and no `BillingSession` lines. */
-  price?: LineItemPrice;
+  /** The budget ceiling that the buyer approves, in integer cents. Defaults to the expected total and must not be less. */
+  maximumTotalCents?: number;
   expiresInSeconds?: number;
+  quoteExtensions?: JsonExtensions;
+  /**
+   * True for a new purchase on a quote whose checkout is closed or cancelled, or can no longer be approved: Lane
+   * freezes the quote again with a new checkout id, which needs a new approval. Without it, Lane refuses such a quote
+   * with `checkout_closed`.
+   */
+  newCheckout?: boolean;
+};
+
+/** A cart with no line items: the expected total that the buyer approves and what it pays for. */
+export type BudgetOnly = {
+  expectedTotalCents: number;
+  description?: string;
+};
+
+/**
+ * The lines of a `freeze` call: several `lineItems`, the one line of `price` (with an optional catalog `lineItemId`
+ * or inline `item`, `quantity` and `extensions`), a `budget`, or none, for the lines of the quote.
+ */
+type FreezeLines =
+  | {
+      lineItems: readonly LineItemInput[];
+      price?: never;
+      lineItemId?: never;
+      item?: never;
+      quantity?: never;
+      extensions?: never;
+      budget?: never;
+    }
+  | {
+      lineItems?: never;
+      /**
+       * The price of the one line of the call: integer cents for a fixed price, or a `price.*` builder. It is the price
+       * of the whole line; `quantity` does not multiply it.
+       */
+      price: number | LineItemPrice;
+      lineItemId?: string;
+      item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
+      quantity?: number;
+      extensions?: JsonExtensions;
+      budget?: never;
+    }
+  | {
+      lineItems?: never;
+      price?: never;
+      lineItemId?: never;
+      item?: never;
+      quantity?: never;
+      extensions?: never;
+      budget: BudgetOnly;
+    }
+  | {
+      lineItems?: never;
+      price?: never;
+      lineItemId?: never;
+      item?: never;
+      quantity?: never;
+      extensions?: never;
+      budget?: never;
+    };
+
+/** The tool binding of a call: a tool name and the arguments whose hash it binds, or neither. */
+export type ToolBindingOptions<Args> =
+  | {
+      /** The tool name that the CartMandate binds. */
+      tool: string;
+      /** The tool arguments whose SHA-256 hash the CartMandate binds; they never leave the merchant. Defaults to `{}`. */
+      args?: Args;
+    }
+  | {
+      tool?: never;
+      args?: never;
+    };
+
+/**
+ * The options of `Quote.checkout`. The tool binding must equal the binding of the frozen CartMandate; without `tool`,
+ * the handle sends the binding of its own `freeze`.
+ */
+export type CheckoutOptions<Args = unknown> = ToolBindingOptions<Args> & {
   paymentMethods?: readonly PaymentMethodRail[];
   /**
    * The merchant's own opaque id for the user; never an email or other personal data. The first authorized purchase
    * binds it to the buyer of the approving wallet, and Lane refuses a later purchase that another buyer approves with
-   * `ap2_buyer_identity_mismatch`. Only `identities.update` moves the binding.
+   * `buyer_identity_mismatch`. Only `identities.update` moves the binding.
    */
   customerId?: string;
-  savePaymentMethod?: SavePaymentMethodMode;
-  paymentMethod?: {
-    cardId?: string;
-    mode?: VaultedCardChargeMode;
-  };
-  savedCards?: readonly SavedCard[];
-  extensions?: JsonExtensions;
-  sessionExtensions?: JsonExtensions;
-  /**
-   * True for a new purchase on a billing session whose checkout is closed or cancelled, or can no longer be approved:
-   * Lane opens a new checkout, which needs a new approval. Without it, Lane refuses such a session with
-   * `ap2_checkout_closed`.
-   */
-  reopenClosedSession?: boolean;
 };
 
-/**
- * One `startBillingSession` call as Lane receives it on `RequirePayment`: the hash of the arguments, never their
- * values, the contract hash that `registerTools` recorded for the tool, and the buyer id of a wire request that names
- * one.
- */
-export type StartBillingSessionCall = Omit<StartBillingSessionOptions<never>, 'args' | 'tool' | 'reopenClosedSession'> & {
+/** The answer of `Quote.freeze`: the checkout id that the freeze minted and the signed CartMandate. */
+export type FrozenQuote = {
+  readonly quoteId: string;
+  /** The checkout id, the `jti` of the CartMandate. */
+  readonly checkoutId: string;
+  readonly cartMandateJws: string;
+  readonly cartHash: string;
+  readonly lineItems: readonly LineItem[];
+  readonly expectedTotalCents: number;
+  readonly maximumTotalCents: number;
+  readonly expiresAt: Instant;
+  /** True when an earlier freeze with the same lines and tool binding froze the quote. */
+  readonly duplicate: boolean;
+};
+
+/** A tool binding as Lane receives it: the tool, the hash of its arguments, and the contract hash of a wrapper tool. */
+export type ToolBinding = {
   tool: string;
-  caller: CallerIdentity;
   argsHash: string;
   contractHash?: string;
-  buyerId?: string;
-  clientSigning?: boolean;
-  signedMandates?: readonly SignedMandate[];
+};
+
+/** The tool and the contract hash that one inline line of a cart pays for, in a cart that serves many calls. */
+export type LineTool = {
+  lineItemId: string;
+  tool: string;
+  contractHash: string;
 };
 
 const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
@@ -233,10 +269,12 @@ export function sessionFields(s: CheckoutSession): MessageInitShape<typeof Check
     chargeCount: s.charge_count,
     ...(s.approval_url !== undefined ? {approvalUrl: s.approval_url} : {}),
     ...(s.buyer_id !== undefined ? {buyerId: s.buyer_id} : {}),
-    ...(s.payment_method !== undefined ? {paymentMethod: savedCardToProto(savedCardFromWire(s.payment_method))} : {}),
     ...(s.payment_mandate_jws !== undefined ? {paymentMandateJws: s.payment_mandate_jws} : {}),
     ...(s.payment_receipt_jws !== undefined ? {paymentReceiptJws: s.payment_receipt_jws} : {}),
     subscriptions: (s.subscriptions ?? []).map(subscriptionFields),
+    ...(s.checkout_url !== undefined ? {checkoutUrl: s.checkout_url} : {}),
+    ...(s.rejection_receipt_jws !== undefined ? {rejectionReceiptJws: s.rejection_receipt_jws} : {}),
+    ...(s.authorization !== undefined ? {authorization: authorizationToProto(s.authorization)} : {}),
   };
 }
 
@@ -250,98 +288,59 @@ export function sessionOf(s: ProtoCheckoutSession, field = 'session'): CheckoutS
     charge_count: s.chargeCount,
     approval_url: s.approvalUrl,
     buyer_id: s.buyerId,
-    payment_method: s.paymentMethod && savedCardToWire(savedCardFromProto(s.paymentMethod)),
     payment_mandate_jws: s.paymentMandateJws,
     payment_receipt_jws: s.paymentReceiptJws,
     subscriptions: s.subscriptions.length > 0 ? s.subscriptions.map((sub, i) => subscriptionOf(sub, `${field}.subscriptions[${i}]`)) : undefined,
+    checkout_url: s.checkoutUrl,
+    rejection_receipt_jws: s.rejectionReceiptJws,
+    authorization: authorizationOf(s.authorization, `${field}.authorization`) ?? undefined,
   });
 }
 
-/** Converts a `SupportedPaymentMethodDescriptor` to a proto `PaymentMethodOption` init shape. */
-export function methodFields(m: SupportedPaymentMethodDescriptor): MessageInitShape<typeof PaymentMethodOptionSchema> {
-  switch (m.method) {
-    case 'wallet':
-      return {method: {case: 'wallet', value: {name: m.name, description: m.description, tool: m.tool, arguments: {checkoutId: m.arguments.checkout_id}}}};
-    case 'hosted_card':
-      return {
-        method: {
-          case: 'hostedCard',
-          value: {
-            name: m.name,
-            description: m.description,
-            approvalUrl: m.approval_url,
-            saveCardOption: savePaymentMethodCodec.toProto(m.save_card_option, 'hosted_card.save_card_option'),
-          },
-        },
-      };
-    case 'vaulted_card':
-      return {
-        method: {
-          case: 'vaultedCard',
-          value: {
-            name: m.name,
-            description: m.description,
-            cards: m.cards.map((c) => savedCardToProto(savedCardFromWire(c))),
-            ...(m.approval_url !== undefined ? {approvalUrl: m.approval_url} : {}),
-          },
-        },
-      };
-  }
+/** Converts a `WalletOption` to a proto `WalletMethod` init shape. */
+export function walletFields(w: WalletOption): MessageInitShape<typeof WalletMethodSchema> {
+  return {
+    walletId: w.wallet_id,
+    name: w.name,
+    checkoutUrl: w.checkout_url,
+    approval: w.tool !== undefined ? {case: 'tool', value: w.tool} : {case: 'approvalUrl', value: w.approval_url},
+  };
 }
 
-/** Reads a `SupportedPaymentMethodDescriptor` from a proto `PaymentMethodOption`. */
-export function methodOf(m: ProtoPaymentMethodOption, field: string): SupportedPaymentMethodDescriptor {
-  switch (m.method.case) {
-    case 'wallet': {
-      const w = m.method.value;
-      if (!w.arguments) throw new WireError(`${field}.wallet.arguments is required`);
-      return {method: 'wallet', name: w.name, description: w.description, tool: w.tool, arguments: {checkout_id: w.arguments.checkoutId}};
-    }
-    case 'hostedCard': {
-      const h = m.method.value;
-      return {
-        method: 'hosted_card',
-        name: h.name,
-        description: h.description,
-        approval_url: h.approvalUrl,
-        save_card_option: savePaymentMethodCodec.fromProto(h.saveCardOption, `${field}.hosted_card.save_card_option`),
-      };
-    }
-    case 'vaultedCard': {
-      const v = m.method.value;
-      return defined({
-        method: 'vaulted_card',
-        name: v.name,
-        description: v.description,
-        cards: v.cards.map((c) => savedCardToWire(savedCardFromProto(c))),
-        approval_url: v.approvalUrl,
-      });
-    }
+/** Reads a `WalletOption` from a proto `WalletMethod`. */
+export function walletOf(w: ProtoWalletMethod, field: string): WalletOption {
+  const base = {wallet_id: w.walletId, name: w.name, checkout_url: w.checkoutUrl};
+  switch (w.approval.case) {
+    case 'tool':
+      return {...base, tool: w.approval.value};
+    case 'approvalUrl':
+      return {...base, approval_url: w.approval.value};
     default:
-      throw new WireError(`${field} needs exactly one of wallet, hosted_card and vaulted_card`);
+      throw new WireError(`${field} needs exactly one of tool and approval_url`);
   }
 }
 
-/** Converts a `PaymentRequiredPayload` (without tool arguments) to a proto `PaymentRequired` init shape. */
-export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<typeof PaymentRequiredSchema> {
+/** Converts a `PaymentRequiredPayload` (without tool arguments) to a proto `ApprovalRequired` init shape. */
+export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<typeof ApprovalRequiredSchema> {
   return {
     merchantMcpUrl: h.merchant_mcp_url,
     tool: h.tool,
     checkoutId: h.checkout_id,
     lineItems: (h.line_items ?? []).map(LINE_ITEM.toProto),
     maximumTotalCents: centsToProto(h.maximum_total_cents, 'maximum_total_cents'),
-    predictedBudgetCents: centsToProto(h.predicted_budget_cents, 'predicted_budget_cents'),
+    expectedTotalCents: centsToProto(h.expected_total_cents, 'expected_total_cents'),
     ...(h.description !== undefined ? {description: h.description} : {}),
     currency: h.currency,
     requestedBuyerFields: (h.requested_buyer_fields ?? []).map((f) => buyerFieldCodec.toProto(f, 'requested_buyer_fields')),
     acceptedProcessors: h.accepted_processors.map((p) => ({processorClientId: p.processor_client_id, ...(p.name !== undefined ? {name: p.name} : {})})),
-    supportedPaymentMethods: h.supported_payment_methods.map(methodFields),
+    checkoutUrl: h.checkout_url,
+    wallets: h.wallets.map(walletFields),
     nextStep: h.next_step,
   };
 }
 
-/** Reads a `PaymentRequiredPayload` from a proto `PaymentRequired`. An empty line or buyer field list stays absent. */
-export function requiredOf(p: ProtoPaymentRequired): PaymentRequiredPayload {
+/** Reads a `PaymentRequiredPayload` from a proto `ApprovalRequired`. An empty line or buyer field list stays absent. */
+export function requiredOf(p: ProtoApprovalRequired): PaymentRequiredPayload {
   const maxTotal = centsFromProto(p.maximumTotalCents, 'maximum_total_cents');
   return defined({
     status: HandoffStatus.PaymentRequired,
@@ -350,13 +349,14 @@ export function requiredOf(p: ProtoPaymentRequired): PaymentRequiredPayload {
     checkout_id: p.checkoutId,
     line_items: p.lineItems.length > 0 ? p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `line_items[${i}]`)) : undefined,
     maximum_total_cents: maxTotal,
-    predicted_budget_cents: centsFromProto(p.predictedBudgetCents, 'predicted_budget_cents'),
+    expected_total_cents: centsFromProto(p.expectedTotalCents, 'expected_total_cents'),
     description: p.description,
     currency: currency(p.currency, 'currency'),
     requested_buyer_fields:
       p.requestedBuyerFields.length > 0 ? p.requestedBuyerFields.map((f, i) => buyerFieldCodec.fromProto(f, `requested_buyer_fields[${i}]`)) : undefined,
     accepted_processors: p.acceptedProcessors.map((a) => defined({processor_client_id: a.processorClientId, name: a.name})),
-    supported_payment_methods: p.supportedPaymentMethods.map((m, i) => methodOf(m, `supported_payment_methods[${i}]`)),
+    checkout_url: p.checkoutUrl,
+    wallets: p.wallets.map((w, i) => walletOf(w, `wallets[${i}]`)),
     next_step: p.nextStep,
   });
 }
@@ -405,13 +405,14 @@ export const buyerOf = ({shippingAddress, billingAddress, dateOfBirth, email, ph
     date_of_birth: dateOfBirth,
   });
 
-/** The `authorized` answer of `RequirePayment` in local form. */
+/** The `authorized` answer of `OpenCheckout` in local form. */
 export type PaymentAuthorizedResult = {
   checkout: CheckoutData;
   session: CheckoutSession;
   lineItems: readonly LineItem[];
   buyer: BuyerInfo | null;
   customerId?: string;
+  authorization?: AuthorizationSummary;
 };
 
 /** Converts an authorized answer to a proto `PaymentAuthorized` init shape; a `null` buyer stays absent. */
@@ -421,6 +422,7 @@ export const authorizedFields = (a: PaymentAuthorizedResult): MessageInitShape<t
   lineItems: a.lineItems.map(LINE_ITEM.toProto),
   ...(a.buyer ? {buyer: buyerFields(a.buyer)} : {}),
   ...(a.customerId !== undefined ? {customerId: a.customerId} : {}),
+  ...(a.authorization !== undefined ? {authorization: authorizationToProto(a.authorization)} : {}),
 });
 
 /** Reads an authorized answer from a proto `PaymentAuthorized`; an absent buyer becomes `null`. */
@@ -432,67 +434,108 @@ export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult
     lineItems: p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `line_items[${i}]`)),
     buyer: p.buyer ? buyerOf(p.buyer) : null,
     customerId: p.customerId,
+    authorization: authorizationOf(p.authorization) ?? undefined,
   });
 }
 
-/**
- * Converts one `startBillingSession` call for `sessionId` to a proto `RequirePaymentRequest` init shape. The resource
- * URL becomes text, an inline item object runs through `defineLineItem`, and an absent option stays absent.
- */
-export function startBillingSessionFields(
-  sessionId: string,
-  call: Omit<StartBillingSessionCall, 'sessionId'>,
-): MessageInitShape<typeof RequirePaymentRequestSchema> {
-  if (call.price !== undefined) {
-    if (
-      call.price instanceof DiscountPrice &&
-      call.lineItemId === undefined &&
-      typeof call.item !== 'string' &&
-      !isDiscountLineItem(call.item)
-    ) {
-      throw new TypeError('DiscountPrice can only be attached to a DiscountLineItem');
-    }
-    assertLineItemPrice(call.item, call.price);
+/** The lines of a `freeze` call as Lane receives them: inline lines, a budget, or the lines of the quote. */
+export type FreezeLinesInput = {lineItems: readonly LineItemInput[]} | {budget: BudgetOnly} | 'stored';
+
+/** Answers the inline lines of a `freeze` call: `lineItems`, the one line of `price`, a `budget`, or the lines of the quote. */
+export function freezeLinesOf(quoteId: string, options: FreezeOptions): FreezeLinesInput {
+  if (options.budget !== undefined) return {budget: options.budget};
+  if (options.lineItems !== undefined) return {lineItems: options.lineItems};
+  if (options.price === undefined) return 'stored';
+  const price = priceOf(options.price);
+  if (price instanceof DiscountPrice && options.lineItemId === undefined && typeof options.item !== 'string' && !isDiscountLineItem(options.item)) {
+    throw new TypeError('DiscountPrice can only be attached to a DiscountLineItem');
   }
-  const ref = itemRef(call.lineItemId, call.item);
-  return {
-    cartId: sessionId,
-    caller: callerToProto(call.caller),
-    tool: call.tool,
-    argsHash: call.argsHash,
-    ...(call.resource !== undefined ? {resource: call.resource.href} : {}),
-    ...(call.contractHash !== undefined ? {contractHash: call.contractHash} : {}),
-    ...(ref?.case === 'productId' ? {productId: ref.value} : ref ? {item: ref.value} : {}),
-    ...(call.quantity !== undefined ? {quantity: call.quantity} : {}),
-    ...(call.price !== undefined ? {price: call.price.toProto()} : {}),
-    ...(call.extensions ? {extensions: jsonObject(call.extensions, 'extensions')} : {}),
-    lineItems: (call.lineItems ?? []).map(lineFields),
-    ...(call.budgetCents !== undefined ? {budgetCents: centsToProto(call.budgetCents, 'budget_cents')} : {}),
-    ...(call.predictedBudgetCents !== undefined
-      ? {predictedBudgetCents: centsToProto(call.predictedBudgetCents, 'predicted_budget_cents')}
-      : {}),
-    ...(call.description !== undefined ? {description: call.description} : {}),
-    ...(call.expiresInSeconds !== undefined ? {expiresInSeconds: call.expiresInSeconds} : {}),
-    requiredBuyerFields: (call.requiredBuyerFields ?? []).map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields')),
-    paymentMethods: (call.paymentMethods ?? []).map((m) => paymentMethodRailCodec.toProto(m, 'payment_methods')),
-    ...(call.savePaymentMethod !== undefined
-      ? {savePaymentMethod: savePaymentMethodCodec.toProto(call.savePaymentMethod, 'save_payment_method')}
-      : {}),
-    ...(call.paymentMethod !== undefined
+  assertLineItemPrice(options.item, price);
+  const head =
+    options.lineItemId !== undefined || options.item !== undefined
       ? {
-          paymentMethod: {
-            ...(call.paymentMethod.cardId !== undefined ? {cardId: call.paymentMethod.cardId} : {}),
-            ...(call.paymentMethod.mode !== undefined
-              ? {mode: vaultedCardChargeModeCodec.toProto(call.paymentMethod.mode, 'payment_method.mode')}
-              : {}),
-          },
+          ...(options.lineItemId !== undefined ? {lineItemId: options.lineItemId} : {}),
+          ...(options.item !== undefined ? {item: options.item} : {}),
         }
-      : {}),
-    savedCards: (call.savedCards ?? []).map(savedCardToProto),
-    ...(call.customerId !== undefined ? {customerId: call.customerId} : {}),
-    ...(call.buyerId !== undefined ? {buyerId: call.buyerId} : {}),
-    ...(call.sessionExtensions ? {cartExtensions: jsonObject(call.sessionExtensions, 'session_extensions')} : {}),
+      : {id: options.tool ? `tool:${options.tool}` : `session:${quoteId}`, title: options.tool ?? quoteId};
+  return {
+    lineItems: [
+      {
+        ...head,
+        ...(options.quantity !== undefined ? {quantity: options.quantity} : {}),
+        ...(options.extensions !== undefined ? {extensions: options.extensions} : {}),
+        price: options.price,
+      },
+    ],
+  };
+}
+
+/** Converts a `ToolBinding` to a proto `ToolBinding` init shape. */
+export const toolBindingFields = (b: ToolBinding) => ({
+  tool: b.tool,
+  argsHash: b.argsHash,
+  ...(b.contractHash !== undefined ? {contractHash: b.contractHash} : {}),
+});
+
+/** Converts one `freeze` call for `quoteId` by `caller` to a proto `FreezeQuoteRequest` init shape. */
+export function freezeFields(
+  quoteId: string,
+  caller: CallerIdentity,
+  call: {
+    lines: FreezeLinesInput;
+    binding?: ToolBinding;
+    lineTools?: readonly LineTool[];
+    resource?: URL;
+    requiredBuyerFields?: readonly BuyerField[];
+    maximumTotalCents?: number;
+    expiresInSeconds?: number;
+    quoteExtensions?: JsonExtensions;
+    newCheckout?: boolean;
+    clientSigning?: boolean;
+    signedMandates?: readonly SignedMandate[];
+  },
+): MessageInitShape<typeof FreezeQuoteRequestSchema> {
+  const {lines} = call;
+  return {
+    quoteId,
+    actor: ACTOR.toProto(caller),
+    lines:
+      lines === 'stored'
+        ? {case: 'stored', value: {}}
+        : 'budget' in lines
+          ? {
+              case: 'budgetOnly',
+              value: {
+                description: lines.budget.description ?? '',
+                expectedTotalCents: centsToProto(lines.budget.expectedTotalCents, 'budget.expected_total_cents'),
+              },
+            }
+          : {case: 'inline', value: {lineItems: lines.lineItems.map(lineFields)}},
+    ...(call.binding ? {toolBinding: toolBindingFields(call.binding)} : {}),
+    ...(call.lineTools?.length ? {lineTools: call.lineTools.map((l) => ({lineItemId: l.lineItemId, tool: l.tool, contractHash: l.contractHash}))} : {}),
+    ...(call.resource ? {resource: call.resource.href} : {}),
+    requiredBuyerFields: (call.requiredBuyerFields ?? []).map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields')),
+    ...(call.maximumTotalCents !== undefined ? {maximumTotalCents: centsToProto(call.maximumTotalCents, 'maximum_total_cents')} : {}),
+    ...(call.expiresInSeconds !== undefined ? {expiresInSeconds: call.expiresInSeconds} : {}),
+    ...(call.quoteExtensions ? {quoteExtensions: jsonObject(call.quoteExtensions, 'quote_extensions')} : {}),
+    ...(call.newCheckout ? {newCheckout: true} : {}),
     ...(call.clientSigning ? {clientSigning: true} : {}),
     ...(call.signedMandates?.length ? {signedMandates: signedMandatesToProto(call.signedMandates)} : {}),
+  };
+}
+
+/** Reads a `FrozenQuote` from a proto `FrozenQuote`. */
+export function frozenOf(p: ProtoFrozenQuote): FrozenQuote {
+  if (!p.expiresAt) throw new WireError('frozen.expires_at is required');
+  return {
+    quoteId: p.quoteId,
+    checkoutId: p.checkoutId,
+    cartMandateJws: p.cartMandateJws,
+    cartHash: p.cartHash,
+    lineItems: p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `frozen.line_items[${i}]`)),
+    expectedTotalCents: centsFromProto(p.expectedTotalCents, 'frozen.expected_total_cents'),
+    maximumTotalCents: centsFromProto(p.maximumTotalCents, 'frozen.maximum_total_cents'),
+    expiresAt: instantFromProto(p.expiresAt, 'frozen.expires_at'),
+    duplicate: p.duplicate,
   };
 }

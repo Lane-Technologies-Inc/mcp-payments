@@ -39,7 +39,7 @@ message DisputeEvidenceRequestedEvent {
   // The reason code, for example `product_not_received`.
   string reason = 9;
   int64 amount_cents = 10;
-  // The ISO 4217 currency code. Every cart prices in USD only.
+  // The ISO 4217 currency code. Every quote prices in USD only.
   string currency = 11;
   // The last instant at which the processor takes an answer.
   google.protobuf.Timestamp respond_by = 12;
@@ -68,8 +68,8 @@ message HoldReauthorizationRequestedEvent {
 // checkout.
 message MandateApprovedEvent {
   string checkout_id = 1;
-  // The merchant cart id that the checkout froze.
-  string cart_id = 2;
+  // The merchant quote id that the checkout froze.
+  string quote_id = 2;
   string payment_mandate_id = 3;
   string payment_id = 4;
   // The `sha256:` hash of the signed cart mandate.
@@ -77,7 +77,7 @@ message MandateApprovedEvent {
   // The budget that the buyer approved, in integer cents. A charge over it
   // needs a new approval.
   int64 maximum_total_cents = 6;
-  // The ISO 4217 currency code. Every cart prices in USD only.
+  // The ISO 4217 currency code. Every quote prices in USD only.
   string currency = 7;
   optional string customer_id = 8;
   // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
@@ -88,7 +88,7 @@ message MandateApprovedEvent {
 // The buyer declined the checkout at the approval step.
 message MandateDeclinedEvent {
   string checkout_id = 1;
-  string cart_id = 2;
+  string quote_id = 2;
   string cart_hash = 3;
   google.protobuf.Timestamp declined_at = 4;
 }
@@ -97,7 +97,7 @@ message MandateDeclinedEvent {
 // reached its `exp`.
 message MandateExpiredEvent {
   string checkout_id = 1;
-  string cart_id = 2;
+  string quote_id = 2;
   string cart_hash = 3;
   // Present when the buyer had approved.
   optional string payment_mandate_id = 4;
@@ -108,7 +108,7 @@ message MandateExpiredEvent {
 // close. The processor bills no further charge or period on the checkout.
 message MandateCancelledEvent {
   string checkout_id = 1;
-  string cart_id = 2;
+  string quote_id = 2;
   string cart_hash = 3;
   // Absent when the cancel came before the approval.
   optional string payment_mandate_id = 4;
@@ -122,7 +122,7 @@ message MandateCancelledEvent {
 // merchant retries the refused charge with the same idempotency key.
 message MandateReauthorizedEvent {
   string checkout_id = 1;
-  string cart_id = 2;
+  string quote_id = 2;
   string cart_hash = 3;
   // The replacement mandate, now the live payment mandate of the checkout.
   string payment_mandate_id = 4;
@@ -132,6 +132,20 @@ message MandateReauthorizedEvent {
   int64 maximum_total_cents = 6;
   string currency = 7;
   google.protobuf.Timestamp reauthorized_at = 8;
+}
+
+// The wallet that issued the live payment mandate revoked it. The processor
+// records no further charge and settles what it recorded.
+message MandateRevokedEvent {
+  string checkout_id = 1;
+  string quote_id = 2;
+  string cart_hash = 3;
+  string payment_mandate_id = 4;
+  // What the processor recorded under the mandate, in integer cents.
+  int64 recorded_cents = 5;
+  string currency = 6;
+  optional string reason = 7;
+  google.protobuf.Timestamp revoked_at = 8;
 }
 
 // A period of a recurring line item passed the budget or the `exp` of the
@@ -177,7 +191,7 @@ enum TelemetryEventType {
   TELEMETRY_EVENT_TYPE_UNSPECIFIED = 0;
   // `RequirePayment` answered the handoff to the buyer.
   TELEMETRY_EVENT_TYPE_PAYMENT_HANDOFF = 1;
-  // `RequirePayment` refused with an AP2 refusal code.
+  // `RequirePayment` refused with a refusal code.
   TELEMETRY_EVENT_TYPE_PAYMENT_REFUSED = 2;
   // `RequirePayment` answered an authorized checkout.
   TELEMETRY_EVENT_TYPE_PAYMENT_AUTHORIZED = 3;
@@ -193,7 +207,7 @@ enum TelemetryEventType {
   TELEMETRY_EVENT_TYPE_PAYMENT_DELIVERED = 8;
 }
 
-// One line item of the cart of a telemetry event.
+// One line item of the quote of a telemetry event.
 message TelemetryLine {
   string line_item_id = 1;
   int32 quantity = 2;
@@ -219,18 +233,18 @@ message TelemetryEvent {
   optional string payment_mandate_id = 9;
   // The `sha256:` hash of the signed cart mandate.
   optional string cart_hash = 10;
-  // The line items of the cart, on a handoff and an authorization.
+  // The line items of the quote, on a handoff and an authorization.
   repeated TelemetryLine lines = 11;
   // The line item of a charge, when present.
   optional string line_item_id = 12;
   // The amount of a charge, or the amount that needs a new approval, in
   // integer cents.
   optional int64 amount_cents = 13;
-  // The budget of the cart, in integer cents.
+  // The budget of the quote, in integer cents.
   optional int64 maximum_total_cents = 14;
-  // The ISO 4217 currency code. Every cart prices in USD only.
+  // The ISO 4217 currency code. Every quote prices in USD only.
   optional string currency = 15;
-  // The AP2 refusal code of a refused payment.
+  // The refusal code of a refused payment.
   optional mcp_payments.common.v1.RefusalCode refusal_code = 16;
   // How long the rpc took, in milliseconds.
   uint32 duration_ms = 17;
@@ -259,7 +273,7 @@ message TelemetryEventsEvent {
 message SettlementSucceededEvent {
   string checkout_id = 1;
   string order_id = 2;
-  optional string cart_id = 3;
+  optional string quote_id = 3;
   string payment_mandate_id = 4;
   string payment_id = 5;
   string cart_hash = 6;
@@ -274,7 +288,7 @@ message SettlementSucceededEvent {
 message SettlementFailedEvent {
   string checkout_id = 1;
   string order_id = 2;
-  optional string cart_id = 3;
+  optional string quote_id = 3;
   string payment_mandate_id = 4;
   optional string payment_id = 5;
   string cart_hash = 6;
@@ -309,6 +323,7 @@ message WebhookEvent {
     MandateExpiredEvent mandate_expired = 5;
     MandateCancelledEvent mandate_cancelled = 6;
     MandateReauthorizedEvent mandate_reauthorized = 7;
+    MandateRevokedEvent mandate_revoked = 15;
     SubscriptionPausedEvent subscription_paused = 8;
     SubscriptionResumedEvent subscription_resumed = 9;
     SubscriptionCancelledEvent subscription_cancelled = 10;

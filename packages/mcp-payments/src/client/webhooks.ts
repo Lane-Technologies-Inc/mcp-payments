@@ -58,7 +58,7 @@ async function executeLaneAction(rpc: ProcessorClients, event: WebhookEvent, ans
 }
 
 /**
- * Builds `lane.webhooks`: an event-driven `WebhookHandler` backed by `webhooks.secret` and `webhooks.otlpLogs.secret`,
+ * Builds `lane.webhooks`: an event-driven `WebhookHandler` backed by `webhooks.secret`,
  * wired to submit dispute answers (`dispute.evidence_requested:<dispute_id>`) and settlement reversals
  * (`<event>:<checkout_id>`) through `rpc`.
  */

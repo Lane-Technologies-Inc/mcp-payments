@@ -5,14 +5,13 @@
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {
-  AuthorizationSummary as ProtoAuthorizationSummary,
-  AuthorizationSummarySchema,
-  CartSchema,
+  QuoteSchema,
   ChargeReceiptSchema,
   Checkout as ProtoCheckout,
   CheckoutSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import type {AuthorizationSummary as ProtoAuthorizationSummary, AuthorizationSummarySchema} from '@getonlane/mcp-payments-proto/processor/v1';
+import {QuoteSnapshot} from '../line-items/quote.js';
 import type {CURRENCY} from '../definitions.js';
 import {instantFromUnixSeconds, type Instant} from '../lib/instant.js';
 import {
@@ -27,7 +26,6 @@ import {
 } from '../lib/proto.js';
 import {decodeCartMandateJws, type CartMandate} from '../mandates/cart-mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate} from '../mandates/receipts.js';
-import type {WireSavedCard} from './payment-methods.js';
 
 /**
  * The admission state of the authorization window of a checkout at the time of the answer, in integer cents.
@@ -45,8 +43,8 @@ export type AuthorizationSummary = {
   remainingCents: number;
   /** What the processor captured on the payment method at the time of the answer. */
   capturedCents: number;
-  /** The current predicted total of the checkout, or `null` when absent. */
-  predictedBudgetCents: number | null;
+  /** The current expected total of the checkout, or `null` when absent. */
+  expectedTotalCents: number | null;
   /** The expiry of the live payment mandate. A charge at or after it answers `reauthorization_required`. */
   expiresAt: Instant;
 };
@@ -59,8 +57,8 @@ export function authorizationOf(p: ProtoAuthorizationSummary | undefined, field 
     recordedCents: centsFromProto(p.recordedCents, `${field}.recorded_cents`),
     remainingCents: centsFromProto(p.remainingCents, `${field}.remaining_cents`),
     capturedCents: centsFromProto(p.capturedCents, `${field}.captured_cents`),
-    predictedBudgetCents:
-      p.predictedBudgetCents !== undefined ? centsFromProto(p.predictedBudgetCents, `${field}.predicted_budget_cents`) : null,
+    expectedTotalCents:
+      p.expectedTotalCents !== undefined ? centsFromProto(p.expectedTotalCents, `${field}.expected_total_cents`) : null,
     expiresAt: instantFromProto(p.expiresAt, `${field}.expires_at`),
   };
 }
@@ -72,8 +70,8 @@ export function authorizationToProto(a: AuthorizationSummary): MessageInitShape<
     recordedCents: centsToProto(a.recordedCents, 'authorization.recorded_cents'),
     remainingCents: centsToProto(a.remainingCents, 'authorization.remaining_cents'),
     capturedCents: centsToProto(a.capturedCents, 'authorization.captured_cents'),
-    ...(a.predictedBudgetCents !== null
-      ? {predictedBudgetCents: centsToProto(a.predictedBudgetCents, 'authorization.predicted_budget_cents')}
+    ...(a.expectedTotalCents !== null
+      ? {expectedTotalCents: centsToProto(a.expectedTotalCents, 'authorization.expected_total_cents')}
       : {}),
     expiresAt: instantToProto(a.expiresAt, 'authorization.expires_at'),
   };
@@ -96,10 +94,15 @@ export type CheckoutSession = {
   charge_count: number;
   approval_url?: string;
   buyer_id?: string;
-  payment_method?: WireSavedCard;
   payment_mandate_jws?: string;
   payment_receipt_jws?: string;
   subscriptions?: readonly SessionSubscription[];
+  /** The wallet URL of the checkout: the Connect base URL of `mcp_payments.wallet.v1.CheckoutService`. */
+  checkout_url?: string;
+  /** The rejection receipt that the processor signed when the wallet declined. */
+  rejection_receipt_jws?: string;
+  /** The admission state of the authorization window, while the checkout is authorized. */
+  authorization?: AuthorizationSummary;
 };
 
 /**
@@ -129,8 +132,8 @@ export type CheckoutData = {
   approval?: {url?: string};
   customerId?: string;
   buyerId?: string;
-  /** The merchant-set billing session id that `startBillingSession` froze for this checkout; set at creation and never changed. */
-  sessionId: string;
+  /** The merchant-set quote id that `freeze` froze for this checkout; set at creation and never changed. */
+  quoteId: string;
   authorization?: Authorization;
   order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   delivery?: CheckoutDelivery;
@@ -171,8 +174,8 @@ export class Checkout {
   declare readonly approval?: {url?: string};
   declare readonly customerId?: string;
   declare readonly buyerId?: string;
-  /** The merchant-set billing session id that `startBillingSession` froze for this checkout; set at creation and never changed. */
-  declare readonly sessionId: string;
+  /** The merchant-set quote id that `freeze` froze for this checkout; set at creation and never changed. */
+  declare readonly quoteId: string;
   declare readonly authorization?: Authorization;
   declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
   declare readonly delivery?: CheckoutDelivery;
@@ -212,7 +215,7 @@ export class Checkout {
       ...(this.approval ? {approval: this.approval.url ? {url: this.approval.url} : {}} : {}),
       ...(this.customerId ? {customerId: this.customerId} : {}),
       ...(this.buyerId ? {buyerId: this.buyerId} : {}),
-      cartId: this.sessionId,
+      quoteId: this.quoteId,
       ...(a
         ? {
             authorization: {
@@ -252,7 +255,7 @@ export class Checkout {
       ...(p.approval ? {approval: p.approval.url ? {url: p.approval.url} : {}} : {}),
       ...(p.customerId ? {customerId: p.customerId} : {}),
       ...(p.buyerId ? {buyerId: p.buyerId} : {}),
-      sessionId: p.cartId,
+      quoteId: p.quoteId,
       ...(a
         ? {
             authorization: {
@@ -278,8 +281,8 @@ export class Checkout {
   }
 }
 
-/** Converts a `BillingSessionSnapshot` and its `sessionId` to the proto `Cart` init shape. */
-export const cartToProto = (session: BillingSessionSnapshot, sessionId: string): MessageInitShape<typeof CartSchema> => session.toProto(sessionId);
+/** Converts a `QuoteSnapshot` and its `quoteId` to the proto `Cart` init shape. */
+export const quoteToProto = (session: QuoteSnapshot, quoteId: string): MessageInitShape<typeof QuoteSchema> => session.toProto(quoteId);
 
 /** Converts a `Checkout` or `CheckoutData` to the proto `Checkout` init shape. */
 export const checkoutToProto = (checkout: Checkout | CheckoutData): MessageInitShape<typeof CheckoutSchema> =>

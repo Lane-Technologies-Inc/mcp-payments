@@ -1,6 +1,7 @@
 import {SignJWT} from 'jose';
 import {describe, expect, it} from 'vitest';
-import {AP2Mandate, generateLaneKeyPair, verifyChargeReceiptJws, type LaneKeyPair} from '../index.js';
+import {AP2Mandate, verifyChargeReceiptJws} from '../ap2.js';
+import {generateLaneKeyPair, type LaneKeyPair} from '../signing.js';
 import {CartMandate} from './cart-mandate.js';
 import {ChargeReceipt} from './receipts.js';
 import {hookSigner, keySigner, type Signer} from '../signer/signers.js';

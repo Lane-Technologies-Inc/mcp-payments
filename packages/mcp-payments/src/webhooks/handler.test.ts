@@ -1,10 +1,5 @@
-import {
-  AttributionStatus,
-  CheckoutService,
-  DisputeEvidenceStatus,
-  DisputeService,
-  ReversalStatus,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CheckoutService, DisputeService} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {AttributionStatus, DisputeEvidenceStatus, ReversalStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
 import {
   WEBHOOK_EVENT_TYPES,
@@ -22,7 +17,6 @@ import {EVENT_TIME, envelopeOf, secretOf, signed, WEBHOOK_EVENTS} from '../../fi
 
 const RESOURCE = new URL('https://shop.webhooks.example/mcp');
 const SECRET = secretOf('handler-events');
-const OTLP_SECRET = secretOf('handler-otlp');
 
 const deliverEvent = (name: (typeof WEBHOOK_EVENT_TYPES)[number], secret = SECRET) =>
   signed(envelopeOf(WEBHOOK_EVENTS[name]), secret);
@@ -31,7 +25,7 @@ describe('event-driven WebhookHandler', () => {
   it('registers typed callbacks with .on(event, cb), .on(map), wildcard *, and removes them with .off()', async () => {
     const trace: string[] = [];
     const lane = createLanePayments({
-      apiKey: 'sk_test_wh',
+      clientId: 'mcpc_wh', clientSecret: 'mcps_test_wh',
       resource: RESOURCE,
       webhooks: {secret: SECRET},
     });
@@ -128,7 +122,7 @@ describe('event-driven WebhookHandler', () => {
     });
 
     const lane = createLanePayments({
-      apiKey: 'sk_test_wh',
+      clientId: 'mcpc_wh', clientSecret: 'mcps_test_wh',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       webhooks: {secret: SECRET},
@@ -180,7 +174,7 @@ describe('event-driven WebhookHandler', () => {
     ]);
 
     const perCall = createLanePayments({
-      apiKey: 'sk_test_wh',
+      clientId: 'mcpc_wh', clientSecret: 'mcps_test_wh',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       webhooks: {secret: SECRET},
@@ -193,7 +187,7 @@ describe('event-driven WebhookHandler', () => {
 
   it('fails closed with 500 when two callbacks return answers for the same action event', async () => {
     const lane = createLanePayments({
-      apiKey: 'sk_test_wh',
+      clientId: 'mcpc_wh', clientSecret: 'mcps_test_wh',
       resource: RESOURCE,
       webhooks: {secret: SECRET},
     });
@@ -208,18 +202,13 @@ describe('event-driven WebhookHandler', () => {
     });
   });
 
-  it('supports standalone createWebhookHandler with .on(), .off(), .onOtlpLogs(), and per-call callbacks', async () => {
+  it('supports standalone createWebhookHandler with .on(), .off(), and per-call callbacks', async () => {
     const seen: string[] = [];
     const handler = createWebhookHandler({
       secret: SECRET,
-      otlpLogs: {secret: OTLP_SECRET},
-    })
-      .on('mandate.cancelled', (event) => {
-        seen.push(`cancelled:${event.cancelled_by}`);
-      })
-      .onOtlpLogs((logs) => {
-        seen.push(`otlp:${logs.id}`);
-      });
+    }).on('mandate.cancelled', (event) => {
+      seen.push(`cancelled:${event.cancelled_by}`);
+    });
 
     expect(await handler.handle(deliverEvent('mandate.cancelled'))).toEqual({status: 200});
     expect(
@@ -230,22 +219,22 @@ describe('event-driven WebhookHandler', () => {
       }),
     ).toEqual({status: 200});
 
-    const otlpDelivery = signed(WEBHOOK_EVENTS['telemetry.otlp_logs'], OTLP_SECRET);
-    expect(await handler.handleOtlpLogs(otlpDelivery)).toEqual({status: 200});
-
     expect(seen).toEqual([
       'cancelled:buyer',
       'declined:chk_plan_demo',
-      'otlp:msg_2KWPBgLlAfxdpx2AI54pPJ85f4W',
     ]);
+    expect('onOtlpLogs' in handler).toBe(false);
+    expect('offOtlpLogs' in handler).toBe(false);
+    expect('handleOtlpLogs' in handler).toBe(false);
   });
 
-  it('rejects unknown event keys and non-function callbacks with TypeError', async () => {
+  it('rejects unknown or console-only telemetry event keys and non-function callbacks with TypeError', async () => {
     const handler = createWebhookHandler({secret: SECRET});
     expect(() => handler.on('unknown.event' as never, () => undefined)).toThrow(TypeError);
+    expect(() => handler.on('telemetry.events' as never, () => undefined)).toThrow(TypeError);
+    expect(() => handler.on('telemetry.otlp_logs' as never, () => undefined)).toThrow(TypeError);
     expect(() => handler.on('mandate.approved', 'not-a-fn' as never)).toThrow(TypeError);
     expect(() => handler.off('unknown.event' as never, () => undefined)).toThrow(TypeError);
-    expect(() => handler.onOtlpLogs(null as never)).toThrow(TypeError);
     await expect(
       handler.handle(deliverEvent('mandate.approved'), {'bogus.event': () => undefined} as never),
     ).rejects.toThrow(TypeError);

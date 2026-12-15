@@ -1,42 +1,9 @@
 import {createHash, createHmac} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {create, type DescService} from '@bufbuild/protobuf';
-import {timestampFromMs} from '@bufbuild/protobuf/wkt';
-import {createConnectRouter, type ServiceImpl} from '@connectrpc/connect';
-import {createFetchHandler} from '@connectrpc/connect/protocol';
-import {
-  BuyerField,
-  RefusalCode,
-  type LineItem as ProtoLineItem,
-} from '@getonlane/mcp-payments-proto/common/v1';
-import {
-  AttributionStatus,
-  BillingService,
-  CartSchema,
-  CartService,
-  CheckoutService,
-  CheckoutSessionStatus,
-  CheckoutState,
-  CloseStatus,
-  DisputeEvidenceStatus,
-  DisputeService,
-  PaymentAuthorizedSchema,
-  PaymentRequiredSchema,
-  ReversalStatus,
-  SavePaymentMethodMode,
-  type CartEntry as ProtoCartEntry,
-} from '@getonlane/mcp-payments-proto/processor/v1';
 import {Client, StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
-import {
-  LANE_PROCESSOR,
-  computeProofHash,
-  generateLaneKeyPair,
-  type CallerIdentity,
-  type JsonValue,
-  type LaneKeyPair,
-} from '@getonlane/mcp-payments';
-import {SignJWT} from 'jose';
+import {computeProofHash, type CallerIdentity, type JsonValue} from '@getonlane/mcp-payments';
 import {describe, expect, it} from 'vitest';
+import {templateProcessor} from '../../../packages/mcp-payments/fixtures/template-processor.fixture.js';
 import {createRecCourtServer} from './app.js';
 import {BrowserUseClient, extractRecSessionFromCdp, type CdpSocketLike} from './browser-use.js';
 import {authenticateRequest, callerFromVerifiedToken} from './caller.js';
@@ -62,44 +29,6 @@ const COURT_3_SPORT_ID = '33333333-4444-4555-8666-777777777777';
 const COURT_4_ID = 'fe8a8934-5910-4ec8-923a-9fe69282936c';
 const TENNIS_SPORT_ID = 'bd745b6e-1dd6-43e2-a69f-06f094808a96';
 const PICKLEBALL_SPORT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-
-type MockSession = {
-  ownerSub: string;
-  lines: ProtoCartEntry[];
-  frozenFor?: string;
-};
-
-type MockCheckout = {
-  checkoutId: string;
-  sessionId: string;
-  ownerSub: string;
-  tool: string;
-  state: CheckoutState;
-  lineItems: ProtoLineItem[];
-  maximumTotalCents: bigint;
-  cartHash: string;
-  cartMandateJws: string;
-  paymentMandateJws?: string;
-  paymentReceiptJws?: string;
-  buyerEmail?: string;
-  orderId?: string;
-  proofHash?: string;
-  cancelledReason?: string;
-};
-
-async function signCompactJwt(
-  keyPair: LaneKeyPair,
-  typ: string,
-  claims: Record<string, unknown>,
-): Promise<string> {
-  return new SignJWT(claims)
-    .setProtectedHeader({alg: keyPair.alg ?? 'ES256', kid: keyPair.kid, typ})
-    .sign(keyPair.privateKey);
-}
-
-function fixedCentsOf(line: ProtoLineItem): bigint {
-  return line.price?.type.case === 'fixed' ? line.price.type.value.amountCents : 0n;
-}
 
 function sha256Hex(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
@@ -621,574 +550,19 @@ function createMockRecAndBrowserUse(opts: {
   };
 }
 
-/**
- * Self-contained in-process mock of Lane's `CartService`, `CheckoutService`, `BillingService`, and `DisputeService`
- * preserving `CartMandate.line_items[].extensions`.
- */
 async function createMockLaneProcessor() {
-  const [merchantKey, walletKey, processorKey] = await Promise.all([
-    generateLaneKeyPair({kid: 'rec-m-1'}),
-    generateLaneKeyPair({kid: 'rec-w-1'}),
-    generateLaneKeyPair({kid: 'rec-p-1'}),
-  ]);
-
-  const sessions = new Map<string, MockSession>();
-  const checkouts = new Map<string, MockCheckout>();
-  const charges: Array<{checkoutId: string; lineItemId?: string; amountCents: bigint; idempotencyKey: string}> = [];
-  const closes: Array<{checkoutId: string; orderId: string; proofHash?: string}> = [];
-  const cancels: Array<{checkoutId: string; reason?: string}> = [];
-  const reversals: Array<{checkoutId: string; idempotencyKey?: string; reason?: string; amountCents: bigint}> = [];
-  const disputeEvidence: Array<{disputeId: string; summary: string; canonicalJson: string | null}> = [];
-  let seq = 0;
-
-  const sessionKey = (ownerSub: string, sessionId: string) => `${ownerSub}::${sessionId}`;
-  const getOrCreateSession = (ownerSub: string, sessionId: string): MockSession => {
-    const k = sessionKey(ownerSub, sessionId);
-    let session = sessions.get(k);
-    if (!session) {
-      session = {ownerSub, lines: []};
-      sessions.set(k, session);
-    }
-    return session;
+  const processor = await templateProcessor(RESOURCE);
+  return {
+    fetchImpl: processor.fetchImpl,
+    approveCheckout: (checkoutId: string, email = 'alex@example.com') => processor.approve(checkoutId, {email}),
+    get charges() {
+      return [...processor.checkouts.values()].flatMap((c) => c.charges);
+    },
+    closes: processor.closes,
+    cancels: processor.cancels,
+    reversals: processor.reversals,
+    disputeEvidence: processor.disputeEvidence,
   };
-
-  const toProtoCart = (sessionId: string, session: MockSession) =>
-    create(CartSchema, {
-      cartId: sessionId,
-      currency: 'USD',
-      lineItems: session.lines,
-      ...(session.frozenFor ? {checkoutId: session.frozenFor} : {}),
-    });
-
-  const router = createConnectRouter();
-  const mount = <S extends DescService>(service: S, impl: Partial<ServiceImpl<S>>) => {
-    const full = Object.fromEntries(
-      service.methods.map((m) => [
-        m.localName,
-        (impl as Record<string, unknown>)[m.localName] ?? (async () => create(m.output)),
-      ]),
-    );
-    router.service(service, full as unknown as Partial<ServiceImpl<S>>);
-  };
-
-  mount(CartService, {
-    addCartLine: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getOrCreateSession(ownerSub, req.cartId);
-      if (session.frozenFor) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.AP2_CART_FROZEN, message: 'session is frozen'}}};
-      }
-      const inline = req.itemRef.case === 'item' ? req.itemRef.value : undefined;
-      if (!inline) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'inline item expected'}}};
-      }
-      const qty = req.quantity ?? 1;
-      const existingIdx = session.lines.findIndex((l) => l.lineItem?.id === inline.id);
-      if (existingIdx >= 0) {
-        const existing = session.lines[existingIdx]!.lineItem!;
-        if (!req.idempotencyKey) {
-          const prevCents = fixedCentsOf(existing);
-          const addCents = req.price?.type.case === 'fixed' ? req.price.type.value.amountCents : 0n;
-          session.lines[existingIdx] = {
-            ...session.lines[existingIdx]!,
-            lineItem: {
-              ...existing,
-              quantity: existing.quantity + qty,
-              price: {
-                $typeName: 'mcp_payments.common.v1.LineItemPrice',
-                type: {case: 'fixed', value: {$typeName: 'mcp_payments.common.v1.FixedPrice', amountCents: prevCents + addCents}},
-              },
-            },
-          };
-        }
-      } else {
-        session.lines.push({
-          $typeName: 'mcp_payments.processor.v1.CartEntry',
-          lineItem: {
-            $typeName: 'mcp_payments.common.v1.LineItem',
-            id: inline.id,
-            version: inline.version ?? 1,
-            title: inline.title ?? inline.id,
-            description: inline.description,
-            ...(inline.extensions ? {extensions: inline.extensions} : {}),
-            quantity: qty,
-            price: req.price,
-          },
-          requiredBuyerFields: [],
-        });
-      }
-      return {outcome: {case: 'cart', value: toProtoCart(req.cartId, session)}};
-    },
-    removeCartLine: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getOrCreateSession(ownerSub, req.cartId);
-      if (session.frozenFor) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.AP2_CART_FROZEN, message: 'session is frozen'}}};
-      }
-      const idx = session.lines.findIndex((l) => l.lineItem?.id === req.lineItemId);
-      if (idx >= 0) {
-        const line = session.lines[idx]!.lineItem!;
-        if (req.quantity === undefined || req.quantity >= line.quantity) {
-          session.lines.splice(idx, 1);
-        } else {
-          const nextQty = line.quantity - req.quantity;
-          const nextCents = (fixedCentsOf(line) * BigInt(nextQty)) / BigInt(line.quantity);
-          session.lines[idx] = {
-            ...session.lines[idx]!,
-            lineItem: {
-              ...line,
-              quantity: nextQty,
-              price: {
-                $typeName: 'mcp_payments.common.v1.LineItemPrice',
-                type: {case: 'fixed', value: {$typeName: 'mcp_payments.common.v1.FixedPrice', amountCents: nextCents}},
-              },
-            },
-          };
-        }
-      }
-      return {outcome: {case: 'cart', value: toProtoCart(req.cartId, session)}};
-    },
-    getCart: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getOrCreateSession(ownerSub, req.cartId);
-      return {outcome: {case: 'cart', value: toProtoCart(req.cartId, session)}};
-    },
-  });
-
-  mount(CheckoutService, {
-    openCheckout: async (req) => {
-      const ownerSub = req.caller?.sub ?? '';
-      const session = getOrCreateSession(ownerSub, req.cartId);
-      if (session.frozenFor) {
-        const existing = checkouts.get(session.frozenFor);
-        if (existing) {
-          if (existing.ownerSub !== ownerSub) {
-            return {outcome: {case: 'refusal', value: {code: RefusalCode.AP2_OWNER_MISMATCH, message: 'not owner'}}};
-          }
-          if (existing.state === CheckoutState.AUTHORIZED) {
-            const nowTs = timestampFromMs(Date.now());
-            return {
-              outcome: {
-                case: 'authorized',
-                value: create(PaymentAuthorizedSchema, {
-                  checkout: {
-                    checkoutId: existing.checkoutId,
-                    cartId: existing.sessionId,
-                    version: 2,
-                    state: CheckoutState.AUTHORIZED,
-                    updatedAt: nowTs,
-                    cartMandateJws: existing.cartMandateJws,
-                    approval: {url: `https://checkout.getonlane.com/approve/${existing.checkoutId}`},
-                    authorization: {
-                      paymentMandateId: `pm_${existing.checkoutId}`,
-                      paymentId: `pay_${existing.checkoutId}`,
-                      processorClientId: PROCESSOR_CLIENT,
-                      authorizedAt: nowTs,
-                    },
-                  },
-                  session: {
-                    checkoutId: existing.checkoutId,
-                    status: CheckoutSessionStatus.AUTHORIZED,
-                    amountCents: existing.maximumTotalCents,
-                    currency: 'USD',
-                    chargeCount: 0,
-                    approvalUrl: `https://checkout.getonlane.com/approve/${existing.checkoutId}`,
-                    paymentMandateJws: existing.paymentMandateJws,
-                    paymentReceiptJws: existing.paymentReceiptJws,
-                    subscriptions: [],
-                  },
-                  lineItems: existing.lineItems,
-                  ...(existing.buyerEmail ? {buyer: {email: existing.buyerEmail}} : {}),
-                }),
-              },
-            };
-          }
-        }
-      }
-
-      const inlineItems: ProtoLineItem[] = req.lineItems.map((l) => {
-        const def = l.itemRef.case === 'item' ? l.itemRef.value : undefined;
-        const id = def?.id ?? (l.itemRef.case === 'productId' ? l.itemRef.value : 'item');
-        return {
-          $typeName: 'mcp_payments.common.v1.LineItem',
-          id,
-          version: def?.version ?? 1,
-          title: def?.title ?? id,
-          description: def?.description,
-          ...(def?.extensions ? {extensions: def.extensions} : {}),
-          quantity: l.quantity ?? 1,
-          price: l.price,
-        };
-      });
-      const lineItems = inlineItems.length > 0 ? inlineItems : session.lines.map((l) => l.lineItem!).filter(Boolean);
-      const maxTotal = lineItems.reduce((sum, l) => sum + fixedCentsOf(l), 0n);
-      const checkoutId = `chk_rec_${++seq}`;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const cartHash = sha256Hex(`${checkoutId}:${req.cartId}:${ownerSub}`);
-      const toolName = req.tool ?? '';
-      const cartMandateJws = await signCompactJwt(merchantKey, 'ap2+cart+jwt', {
-        vct: 'mandate.cart.1',
-        iss: RESOURCE.href,
-        sub: ownerSub,
-        aud: PROCESSOR_CLIENT,
-        jti: `cm_${checkoutId}`,
-        iat: nowSec,
-        exp: nowSec + 900,
-        checkout_id: checkoutId,
-        cart_hash: cartHash,
-        environment: 'sandbox',
-        currency: 'USD',
-        maximum_total_cents: Number(maxTotal),
-        line_items: lineItems.map((l) => ({
-          id: l.id,
-          version: l.version,
-          title: l.title,
-          ...(l.description ? {description: l.description} : {}),
-          ...(l.extensions ? {extensions: l.extensions} : {}),
-          quantity: l.quantity,
-          price: {type: 'fixed', amount_cents: Number(fixedCentsOf(l))},
-        })),
-        tool_call: {tool_name: toolName, args_hash: req.argsHash ?? ''},
-        accepted_processors: [PROCESSOR_CLIENT],
-        requested_buyer_fields: ['email'],
-      });
-
-      const record: MockCheckout = {
-        checkoutId,
-        sessionId: req.cartId,
-        ownerSub,
-        tool: toolName,
-        state: CheckoutState.AWAITING_APPROVAL,
-        lineItems,
-        maximumTotalCents: maxTotal,
-        cartHash,
-        cartMandateJws,
-      };
-      checkouts.set(checkoutId, record);
-      session.frozenFor = checkoutId;
-
-      return {
-        outcome: {
-          case: 'paymentRequired',
-          value: create(PaymentRequiredSchema, {
-            merchantMcpUrl: RESOURCE.href,
-            tool: toolName,
-            checkoutId,
-            lineItems,
-            maximumTotalCents: maxTotal,
-            predictedBudgetCents: maxTotal,
-            currency: 'USD',
-            requestedBuyerFields: req.requiredBuyerFields.length ? req.requiredBuyerFields : [BuyerField.EMAIL],
-            acceptedProcessors: [{processorClientId: PROCESSOR_CLIENT, name: 'Lane Pay'}],
-            supportedPaymentMethods: [
-              {
-                method: {
-                  case: 'wallet',
-                  value: {
-                    name: 'Lane Wallet',
-                    description: 'Approve checkout in Lane Wallet',
-                    tool: 'lane_wallet.approve_checkout',
-                    arguments: {checkoutId},
-                  },
-                },
-              },
-              {
-                method: {
-                  case: 'hostedCard',
-                  value: {
-                    name: 'Card',
-                    description: 'Pay with card',
-                    approvalUrl: `https://checkout.getonlane.com/approve/${checkoutId}`,
-                    saveCardOption: SavePaymentMethodMode.OPTIONAL,
-                  },
-                },
-              },
-            ],
-            nextStep: 'Ask the user to approve payment and retry.',
-          }),
-        },
-      };
-    },
-    getCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) return {outcome: {case: 'read', value: {}}};
-      return {
-        outcome: {
-          case: 'read',
-          value: {
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.sessionId,
-              version: 2,
-              state: record.state,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-            },
-          },
-        },
-      };
-    },
-    closeCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      record.state = CheckoutState.CLOSED;
-      record.orderId = req.orderId;
-      record.proofHash = req.proofHash;
-      closes.push({checkoutId: req.checkoutId, orderId: req.orderId, proofHash: req.proofHash});
-      const nowSec = Math.floor(Date.now() / 1000);
-      const confirmationJws = await signCompactJwt(merchantKey, 'ap2+order+jwt', {
-        vct: 'mandate.order.1',
-        iss: RESOURCE.href,
-        sub: record.ownerSub,
-        aud: PROCESSOR_CLIENT,
-        jti: `ord_${record.checkoutId}`,
-        iat: nowSec,
-        exp: nowSec + 900,
-        order_id: req.orderId,
-        checkout_id: record.checkoutId,
-        cart_hash: record.cartHash,
-        payment_mandate_id: `pm_${record.checkoutId}`,
-        ...(req.proofHash ? {proof_hash: req.proofHash} : {}),
-      });
-      const attestationJws = req.proofHash
-        ? await signCompactJwt(merchantKey, 'ap2+delivery+jwt', {
-            vct: 'mandate.delivery.1',
-            iss: RESOURCE.href,
-            sub: record.ownerSub,
-            aud: PROCESSOR_CLIENT,
-            jti: `dlv_${record.checkoutId}`,
-            iat: nowSec,
-            exp: nowSec + 900,
-            order_id: req.orderId,
-            checkout_id: record.checkoutId,
-            cart_hash: record.cartHash,
-            proof_hash: req.proofHash,
-          })
-        : undefined;
-      return {
-        outcome: {
-          case: 'closed',
-          value: {
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.sessionId,
-              version: 3,
-              state: CheckoutState.CLOSED,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-              order: {orderId: req.orderId, confirmationJws},
-              ...(attestationJws ? {delivery: {attestationJws}} : {}),
-            },
-            status: req.proofHash ? CloseStatus.DELIVERED : CloseStatus.CLOSED,
-            orderId: req.orderId,
-            checkoutId: record.checkoutId,
-            cartHash: record.cartHash,
-            paymentMandateId: `pm_${record.checkoutId}`,
-            paymentId: `pay_${record.checkoutId}`,
-            confirmedAt: timestampFromMs(Date.now()),
-            ...(req.proofHash ? {proofHash: req.proofHash} : {}),
-          },
-        },
-      };
-    },
-    cancelCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      record.state = CheckoutState.CANCELLED;
-      record.cancelledReason = req.reason;
-      cancels.push({checkoutId: req.checkoutId, reason: req.reason});
-      return {
-        outcome: {
-          case: 'cancelled',
-          value: {
-            checkoutId: record.checkoutId,
-            paymentId: `pay_${record.checkoutId}`,
-            reason: req.reason,
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.sessionId,
-              version: 3,
-              state: CheckoutState.CANCELLED,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-            },
-          },
-        },
-      };
-    },
-    reverseCheckout: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      const actorSub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
-      if (actorSub && actorSub !== record.ownerSub) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.AP2_OWNER_MISMATCH, message: 'caller does not own checkout'}}};
-      }
-      const amount = req.amountCents ?? record.maximumTotalCents;
-      const existingReversal = reversals.find(
-        (r) => r.checkoutId === req.checkoutId && r.idempotencyKey === req.idempotencyKey,
-      );
-      if (!existingReversal) {
-        reversals.push({
-          checkoutId: req.checkoutId,
-          idempotencyKey: req.idempotencyKey,
-          reason: req.reason,
-          amountCents: amount,
-        });
-      }
-      return {
-        outcome: {
-          case: 'reversed',
-          value: {
-            reversalId: `rev_${record.checkoutId}`,
-            checkoutId: record.checkoutId,
-            orderId: record.orderId ?? `ord_${record.checkoutId}`,
-            status: ReversalStatus.REVERSED,
-            reversedAmountCents: amount,
-            paymentId: `pay_${record.checkoutId}`,
-            reason: req.reason,
-            reversedAt: timestampFromMs(Date.now()),
-            duplicate: Boolean(existingReversal),
-            checkout: {
-              checkoutId: record.checkoutId,
-              cartId: record.sessionId,
-              version: 4,
-              state: CheckoutState.CLOSED,
-              updatedAt: timestampFromMs(Date.now()),
-              cartMandateJws: record.cartMandateJws,
-            },
-          },
-        },
-      };
-    },
-  });
-
-  mount(BillingService, {
-    emitCharge: async (req) => {
-      const record = checkouts.get(req.checkoutId);
-      if (!record) {
-        return {outcome: {case: 'refusal', value: {code: RefusalCode.INVALID_REQUEST, message: 'unknown checkout'}}};
-      }
-      const line = record.lineItems.find((l) => l.id === req.lineItemId);
-      const amountCents = req.amountCents ?? (line ? fixedCentsOf(line) : 0n);
-      const nowSec = Math.floor(Date.now() / 1000);
-      const idempotencyKey = req.idempotencyKey ?? '';
-      const receiptJws = await signCompactJwt(merchantKey, 'ap2+charge+jwt', {
-        vct: 'mandate.charge.1',
-        iss: RESOURCE.href,
-        jti: `rcp_${idempotencyKey}`,
-        iat: nowSec,
-        checkout_id: record.checkoutId,
-        payment_mandate_id: `pm_${record.checkoutId}`,
-        idempotency_key: idempotencyKey,
-        ...(req.lineItemId ? {line_item_id: req.lineItemId} : {}),
-        amount_cents: Number(amountCents),
-      });
-      charges.push({
-        checkoutId: record.checkoutId,
-        lineItemId: req.lineItemId,
-        amountCents,
-        idempotencyKey,
-      });
-      return {
-        outcome: {
-          case: 'recorded',
-          value: {
-            duplicate: false,
-            chargeReceipt: {
-              jws: receiptJws,
-              receiptId: `rcp_${idempotencyKey}`,
-              checkoutId: record.checkoutId,
-              paymentMandateId: `pm_${record.checkoutId}`,
-              idempotencyKey,
-              ...(req.lineItemId ? {lineItemId: req.lineItemId} : {}),
-              amountCents,
-              issuedAt: timestampFromMs(Date.now()),
-            },
-          },
-        },
-      };
-    },
-  });
-
-  mount(DisputeService, {
-    submitDisputeEvidence: async (req) => {
-      disputeEvidence.push({
-        disputeId: req.disputeId,
-        summary: req.summary,
-        canonicalJson: req.evidence?.content.case === 'canonicalJson' ? req.evidence.content.value : null,
-      });
-      return {
-        outcome: {
-          case: 'receipt',
-          value: {
-            disputeId: req.disputeId,
-            status: DisputeEvidenceStatus.SUBMITTED,
-            attributionStatus: AttributionStatus.VERIFIED,
-            receivedAt: timestampFromMs(Date.now()),
-          },
-        },
-      };
-    },
-  });
-
-  const apiOrigin = new URL(LANE_PROCESSOR.baseUrl).origin;
-  const handlers = new Map(router.handlers.map((h) => [h.requestPath, createFetchHandler(h)]));
-  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-    const req = new Request(input, init);
-    const url = new URL(req.url);
-    const handler = url.origin === apiOrigin ? handlers.get(url.pathname) : undefined;
-    return handler ? handler(req) : new Response('not found', {status: 404});
-  }) as typeof fetch;
-
-  const approveCheckout = async (checkoutId: string, buyerEmail = 'alex@example.com') => {
-    const record = checkouts.get(checkoutId);
-    if (!record) throw new Error(`unknown checkout ${checkoutId}`);
-    const nowSec = Math.floor(Date.now() / 1000);
-    record.paymentMandateJws = await signCompactJwt(walletKey, 'mandate+sd-jwt', {
-      vct: 'mandate.payment.open.1',
-      iss: 'https://id.getonlane.com',
-      sub: record.ownerSub,
-      aud: PROCESSOR_CLIENT,
-      jti: `pm_${checkoutId}`,
-      iat: nowSec,
-      exp: nowSec + 3600,
-      checkout_id: checkoutId,
-      environment: 'sandbox',
-      constraints: {
-        'payment.budget': {max: Number(record.maximumTotalCents), currency: 'USD'},
-        'payment.cart_hash': record.cartHash,
-      },
-      buyer: {email: buyerEmail},
-    });
-    record.paymentReceiptJws = await signCompactJwt(processorKey, 'ap2+receipt+jwt', {
-      vct: 'mandate.receipt.1',
-      iss: PROCESSOR_CLIENT,
-      sub: record.ownerSub,
-      aud: RESOURCE.href,
-      jti: `pr_${checkoutId}`,
-      iat: nowSec,
-      payment_id: `pay_${checkoutId}`,
-      payment_mandate_id: `pm_${checkoutId}`,
-      amount: {value: Number(record.maximumTotalCents), currency: 'USD'},
-      payment_status: {state: 'authorized'},
-      payment_method_details: {
-        rail: 'card',
-        environment: 'sandbox',
-        cart_hash: record.cartHash,
-        checkout_id: checkoutId,
-      },
-    });
-    record.buyerEmail = buyerEmail;
-    record.state = CheckoutState.AUTHORIZED;
-  };
-
-  return {fetchImpl, approveCheckout, charges, closes, cancels, reversals, disputeEvidence};
 }
 
 function signWebhookHeaders(secret: string, rawBody: string, id = 'msg_rec_1'): Record<string, string> {
@@ -1235,29 +609,30 @@ function testTokenAuth(req: Request): CallerIdentity | null {
 
 describe('rec-court-mcp template', () => {
   it('validates startup config for Lane, Rec.us, and Browser Use settings', () => {
-    expect(() => readTemplateConfig({})).toThrow(/LANE_API_KEY/);
-    expect(() => readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_EMAIL: 'a@b.com'})).toThrow(
+    expect(() => readTemplateConfig({})).toThrow(/LANE_CLIENT_ID/);
+    const baseLane = {LANE_CLIENT_ID: 'lane_cid_test_1', LANE_CLIENT_SECRET: 'lane_cs_test_1'};
+    expect(() => readTemplateConfig({...baseLane, REC_EMAIL: 'a@b.com'})).toThrow(
       /REC_EMAIL and REC_PASSWORD/,
     );
     expect(() =>
       readTemplateConfig({
-        LANE_API_KEY: 'lane_org_sk_test_1',
+        ...baseLane,
         BROWSER_USE_API_KEY: 'bu_key',
         BROWSER_USE_MAX_COST_USD: '0',
       }),
     ).toThrow(/BROWSER_USE_MAX_COST_USD/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_API_BASE: 'http://api.rec.us'}),
+      readTemplateConfig({...baseLane, REC_API_BASE: 'http://api.rec.us'}),
     ).toThrow(/https/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_CDP_URL: 'http://remote.example:9222'}),
+      readTemplateConfig({...baseLane, REC_CDP_URL: 'http://remote.example:9222'}),
     ).toThrow(/REC_CDP_URL/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_CDP_URL: 'ws://remote.example:9222'}),
+      readTemplateConfig({...baseLane, REC_CDP_URL: 'ws://remote.example:9222'}),
     ).toThrow(/REC_CDP_URL/);
 
     const full = readTemplateConfig({
-      LANE_API_KEY: 'lane_org_sk_test_1',
+      ...baseLane,
       LANE_WEBHOOK_SECRET: WEBHOOK_SECRET,
       RESOURCE: 'https://courts.example.com/mcp',
       PORT: '4040',
@@ -1306,7 +681,8 @@ describe('rec-court-mcp template', () => {
     const processor = await createMockLaneProcessor();
     const recMock = createMockRecAndBrowserUse();
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backendFetchImpl: recMock.fetchImpl,
@@ -1399,7 +775,8 @@ describe('rec-court-mcp template', () => {
 
     const fallbackMock = createMockRecAndBrowserUse({useScheduleFallback: true});
     const fallbackApp = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backendFetchImpl: fallbackMock.fetchImpl,
@@ -1427,7 +804,8 @@ describe('rec-court-mcp template', () => {
     const processor = await createMockLaneProcessor();
     const recMock = createMockRecAndBrowserUse();
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       webhookSecret: WEBHOOK_SECRET,
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
@@ -1568,7 +946,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1643,7 +1022,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1723,7 +1103,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1840,7 +1221,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,

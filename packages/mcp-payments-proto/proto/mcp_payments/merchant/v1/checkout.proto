@@ -1,0 +1,488 @@
+syntax = "proto3";
+
+package mcp_payments.merchant.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+import "mcp_payments/merchant/v1/quote.proto";
+import "mcp_payments/processor/v1/checkout.proto";
+
+// Checkout ledger and mandate graph messages for the merchant
+// `CheckoutService`.
+// The state of a checkout in the merchant ledger.
+enum CheckoutState {
+  CHECKOUT_STATE_UNSPECIFIED = 0;
+  CHECKOUT_STATE_AWAITING_APPROVAL = 1;
+  CHECKOUT_STATE_AUTHORIZED = 2;
+  CHECKOUT_STATE_CLOSED = 3;
+  CHECKOUT_STATE_CANCELLED = 4;
+}
+
+enum CloseStatus {
+  CLOSE_STATUS_UNSPECIFIED = 0;
+  // The close carried no proof hash and only closed the checkout.
+  CLOSE_STATUS_CLOSED = 1;
+  // The close carried a proof hash and delivered.
+  CLOSE_STATUS_DELIVERED = 2;
+}
+
+// Where the buyer approves, while the checkout awaits approval.
+message CheckoutApproval {
+  optional string url = 1;
+}
+
+message CheckoutAuthorization {
+  string payment_mandate_id = 1;
+  optional string payment_id = 2;
+  string processor_client_id = 3;
+  google.protobuf.Timestamp authorized_at = 4;
+}
+
+message CheckoutOrder {
+  string order_id = 1;
+  string confirmation_jws = 2;
+  // Processor-signed final settlement `PaymentReceiptMandate` JWS returned by
+  // the processor `CloseCheckout`, when present.
+  optional string settlement_receipt_jws = 3;
+}
+
+message CheckoutDelivery {
+  string attestation_jws = 1;
+}
+
+// One purchase in the merchant ledger.
+message Checkout {
+  string checkout_id = 1;
+  // The version of the record; each change adds one.
+  int32 version = 2;
+  CheckoutState state = 3;
+  google.protobuf.Timestamp updated_at = 4;
+  string cart_mandate_jws = 5;
+  CheckoutApproval approval = 6;
+  optional string customer_id = 7;
+  // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
+  optional string buyer_id = 8;
+  // The merchant quote id that the checkout froze.
+  string quote_id = 9;
+  CheckoutAuthorization authorization = 10;
+  CheckoutOrder order = 11;
+  CheckoutDelivery delivery = 12;
+  // Canonical resource URL of the calling AI agent that opened this checkout,
+  // when provided on `Caller.client_resource`.
+  optional string client_resource = 13;
+}
+
+// A wallet that can approve the checkout. The wallet reads the cart and
+// submits the approval at `checkout_url` through
+// `mcp_payments.wallet.v1.CheckoutService`.
+message WalletMethod {
+  // The id of the wallet in the provider registry.
+  string wallet_id = 1;
+  // The name the agent shows.
+  string name = 2;
+  // The wallet URL of the checkout.
+  string checkout_url = 3;
+  oneof approval {
+    // The approval MCP tool of the wallet. The agent calls it with
+    // `{"checkout_url": checkout_url}`.
+    string tool = 4;
+    // A page of the processor's hosted wallet that the buyer opens.
+    string approval_url = 5;
+  }
+}
+
+message AcceptedProcessor {
+  // The OAuth client id of the processor.
+  string processor_client_id = 1;
+  optional string name = 2;
+}
+
+// The buyer must approve. It is the handoff for the agent without the tool
+// arguments: the tool arguments never leave the merchant, and the client adds
+// them back when it builds the handoff for the agent.
+message ApprovalRequired {
+  string merchant_mcp_url = 1;
+  string tool = 2;
+  string checkout_id = 3;
+  repeated mcp_payments.common.v1.LineItem line_items = 4;
+  // The budget ceiling that the buyer approves, in integer cents. A charge over
+  // it needs a new approval.
+  int64 maximum_total_cents = 5;
+  string currency = 6;
+  repeated mcp_payments.common.v1.BuyerField requested_buyer_fields = 7;
+  repeated AcceptedProcessor accepted_processors = 8;
+  reserved 9;
+  reserved "supported_payment_methods";
+  // What the agent does next, in plain language.
+  string next_step = 10;
+  // Expected total in integer cents derived from line items or
+  // explicit `expected_total_cents` / `budget_cents`.
+  int64 expected_total_cents = 11;
+  // Optional plain-language description (useful for budget-only checkouts with
+  // no line items).
+  optional string description = 12;
+  // The wallet URL of the checkout. The agent passes it to the wallet that
+  // approves.
+  string checkout_url = 13;
+  // The wallets that can approve the checkout.
+  repeated WalletMethod wallets = 14;
+}
+
+message PostalAddress {
+  optional string recipient = 1;
+  optional string line1 = 2;
+  optional string line2 = 3;
+  optional string city = 4;
+  optional string region = 5;
+  optional string postal_code = 6;
+  optional string country = 7;
+}
+
+// The buyer fields that the wallet disclosed on the verified payment mandate.
+message BuyerInfo {
+  optional string email = 1;
+  optional string phone = 2;
+  optional string name = 3;
+  PostalAddress shipping_address = 4;
+  PostalAddress billing_address = 5;
+  // The date of birth of the buyer, a calendar date `YYYY-MM-DD`.
+  optional string date_of_birth = 6;
+}
+
+// The processor verified the payment mandate and the receipt of the processor and
+// authorized the checkout: run the paid tool.
+message PaymentAuthorized {
+  Checkout checkout = 1;
+  // The authorized processor checkout, with the verified payment mandate and
+  // receipt.
+  mcp_payments.processor.v1.CheckoutSession session = 2;
+  // The line items of the signed cart (may be empty for budget-only checkouts).
+  repeated mcp_payments.common.v1.LineItem line_items = 3;
+  // The disclosed buyer fields, or absent when the cart requested none.
+  BuyerInfo buyer = 4;
+  optional string customer_id = 5;
+  // The admission state of the authorization window: the budget, what the
+  // processor recorded, and what the budget still admits. Absent when the
+  // processor does not report it.
+  mcp_payments.processor.v1.AuthorizationSummary authorization = 6;
+}
+
+// Open the checkout of a frozen quote at the processor, or read it.
+message OpenCheckoutRequest {
+  // The checkout id that `FreezeQuote` minted.
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  // The tool binding of the call. It must equal the binding of the frozen
+  // CartMandate.
+  ToolBinding tool_binding = 3;
+  // The approval rails to offer. Defaults to the rails of the merchant.
+  repeated mcp_payments.processor.v1.PaymentMethodRail payment_methods = 4;
+  // The merchant's own opaque id for the user; never an email or other
+  // personal data. The first authorized purchase binds it to the buyer of the
+  // approving wallet, and the processor refuses a later purchase that another
+  // buyer approves with `buyer_identity_mismatch`. Only `UpdateIdentity` moves
+  // the binding.
+  optional string customer_id = 5;
+}
+
+message OpenCheckoutResponse {
+  oneof outcome {
+    ApprovalRequired approval_required = 1;
+    PaymentAuthorized authorized = 2;
+    mcp_payments.common.v1.Refusal refusal = 3;
+  }
+}
+
+message GetCheckoutRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+}
+
+message CheckoutRead {
+  // The checkout, or absent when it does not exist or another subject owns it.
+  Checkout checkout = 1;
+}
+
+message GetCheckoutResponse {
+  oneof outcome {
+    CheckoutRead read = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message ListCheckoutMandatesRequest {
+  string checkout_id = 1;
+}
+
+message MandateLink {
+  // How one mandate relates to another. The processor writes `authorizes`,
+  // `receipt_for`, `settles`, `reauthorizes`, `confirms`,
+  // `attests_delivery_for` and `supersedes`; a merchant link may name its own
+  // relation.
+  string rel = 1;
+  string target_id = 2;
+  optional string target_hash = 3;
+}
+
+message MandateRecord {
+  string id = 1;
+  // The kind of a stored mandate. The processor writes `cart`, `payment`,
+  // `payment_receipt`, `order_confirmation` and `delivery_attestation`; a
+  // mandate subclass of the merchant writes its own kind.
+  string kind = 2;
+  optional string checkout_id = 3;
+  optional string jws = 4;
+  google.protobuf.Struct claims = 5;
+  repeated MandateLink links = 6;
+  // When the store received the mandate.
+  google.protobuf.Timestamp created_at = 7;
+}
+
+// The mandates of a checkout, in the order the store received them.
+message MandateList {
+  repeated MandateRecord mandates = 1;
+}
+
+message ListCheckoutMandatesResponse {
+  oneof outcome {
+    MandateList mandates = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetCheckoutMandateGraphRequest {
+  string checkout_id = 1;
+}
+
+message MandateGraphLink {
+  string rel = 1;
+  string target_id = 2;
+  optional string target_hash = 3;
+  string source_id = 4;
+}
+
+// The merchant-signed receipt of one charge. AP2 defines no billing event, so
+// a charge is not a mandate: the processor attaches its receipt to the payment mandate
+// that `payment_mandate_id` names.
+message ChargeReceipt {
+  // The `jti` of the receipt.
+  string id = 1;
+  string checkout_id = 2;
+  string payment_mandate_id = 3;
+  string idempotency_key = 4;
+  // The line item that the charge billed. Optional for budget-only checkouts
+  // that declare no line items.
+  optional string line_item_id = 5;
+  int64 amount_cents = 6;
+  optional string reason = 7;
+  optional string follows = 8;
+  // The signed receipt, a compact JWS with the `typ`
+  // `lane+charge-receipt+jwt`.
+  string jws = 9;
+  // Structured usage billed by this charge, when present.
+  mcp_payments.common.v1.ChargeUsage usage = 10;
+  // Negative discount adjustment applied to this charge (<= -1), when a
+  // discount line item reduced the charge.
+  optional int64 discount_cents = 11;
+  // The evidence of the charge: `sha256:<64 lowercase hex>`, as
+  // `computeProofHash` computes it from what the merchant keeps, for example
+  // the tool output of the call or a booking reference. The signature of
+  // `jws` covers it.
+  optional string proof_hash = 12;
+  // The proof hashes that `UpdateChargeReceipt` replaced on this receipt,
+  // oldest first. The signature of `jws` covers them.
+  repeated string prior_proof_hashes = 13;
+}
+
+message MandateGraph {
+  string root_id = 1;
+  // The reachable mandates. No charge is a mandate.
+  repeated MandateRecord mandates = 2;
+  repeated MandateGraphLink links = 3;
+  // The charge receipts of the checkout, in the processor's order: the order in which
+  // the store received them, with each charge directly after the chain of the
+  // charge it `follows`. Each one names its payment mandate.
+  repeated ChargeReceipt charge_receipts = 4;
+}
+
+message GetCheckoutMandateGraphResponse {
+  oneof outcome {
+    MandateGraph graph = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Close a checkout with an order. A close with a proof hash delivers.
+message CloseCheckoutRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  // The order id of the merchant. A repeat with the same order id answers the
+  // stored close; another order id is refused.
+  string order_id = 3;
+  // The proof of delivery: `sha256:<64 lowercase hex>`, as `computeProofHash`
+  // computes it from evidence that the merchant keeps. The evidence may be the
+  // bytes of the delivered file, the tool output, a carrier tracking number, a
+  // booking or confirmation reference, or an execution log. In a dispute, the
+  // merchant answers with that evidence. A close with it delivers, and the
+  // processor signs a delivery attestation; a close without it only closes.
+  //
+  // Absent on a checkout whose charge receipts carry a `proof_hash`, the close
+  // delivers and its proof hash is the charge proof list hash: `computeProofHash`
+  // of the JSON array of `{"charge_receipt_id": <ChargeReceipt.id>,
+  // "proof_hash": <ChargeReceipt.proof_hash>}`, one object per charge receipt
+  // that carries a proof hash, in the order of `MandateGraph.charge_receipts`.
+  // The RFC 8785 canonical text of that array is the evidence of the close.
+  optional string proof_hash = 4;
+  // Flat merchant data on a receipt: at most 50 keys, each a string, a number
+  // or a boolean.
+  google.protobuf.Struct metadata = 5;
+  optional string customer_id = 6;
+  optional bool client_signing = 7;
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 8;
+  // The idempotency key of the last charge. Until that charge is recorded on
+  // the checkout, the processor refuses the close with `store_conflict`.
+  optional string follows = 9;
+}
+
+// Final settled summary for one billable line item (or budget-only bucket) at
+// close.
+message OrderLineTotal {
+  // A non-discount line item `id` from `CartMandate.line_items`; absent for
+  // budget-only charges on a line-item-free checkout.
+  optional string line_item_id = 1;
+  // Gross billed amount before discounts, in integer cents (>= 0).
+  int64 gross_cents = 2;
+  // Total negative discount cents applied to this line (<= 0; 0 when none).
+  int64 discount_cents = 3;
+  // Final net billed amount (`gross_cents + discount_cents`, >= 0).
+  int64 amount_cents = 4;
+  // Number of `ChargeReceipt`s recorded for this line (0 for a fixed line
+  // settled implicitly at close).
+  int32 charge_count = 5;
+  // Total decimal units billed across charges for this line when all usage
+  // charges shared one `unit` (e.g. "20" or "42.5").
+  optional string total_units = 6;
+  // Billing unit for `total_units`, when present.
+  optional string unit = 7;
+  // `jti` values of the `ChargeReceipt`s for this line, in ledger order.
+  repeated string charge_receipt_ids = 8;
+}
+
+message CheckoutClosed {
+  // `delivered` when the close carries a proof hash.
+  CloseStatus status = 1;
+  // True when an earlier close with the same order id closed the checkout, and
+  // this call changed nothing.
+  bool duplicate = 2;
+  string order_id = 3;
+  string checkout_id = 4;
+  string cart_hash = 5;
+  string payment_mandate_id = 6;
+  optional string payment_id = 7;
+  optional string customer_id = 8;
+  // When the merchant signed the order confirmation.
+  google.protobuf.Timestamp confirmed_at = 9;
+  optional string proof_hash = 10;
+  google.protobuf.Struct metadata = 11;
+  Checkout checkout = 12;
+  // Final settled net total across all quote lines, in integer cents.
+  optional int64 final_total_cents = 13;
+  // Per-line settled rollup matching `OrderConfirmationMandate.line_totals`.
+  repeated OrderLineTotal line_totals = 14;
+  // Canonical `sha256:<64 hex>` digest over `final_total_cents` and
+  // `line_totals` (also committed on `OrderConfirmationMandate.charges_hash`).
+  optional string charges_hash = 15;
+  // Processor-signed final settlement `PaymentReceiptMandate` JWS returned by
+  // the processor `CloseCheckout`, when present.
+  optional string payment_receipt_jws = 16;
+}
+
+message CloseCheckoutResponse {
+  oneof outcome {
+    CheckoutClosed closed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+    mcp_payments.common.v1.SigningRequired signing_required = 3;
+  }
+}
+
+message CancelCheckoutRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  optional string reason = 3;
+}
+
+// The processor released the hold and the checkout is cancelled.
+message CheckoutCancelled {
+  string checkout_id = 1;
+  optional string payment_id = 2;
+  optional string reason = 3;
+  Checkout checkout = 4;
+}
+
+message CancelCheckoutResponse {
+  oneof outcome {
+    CheckoutCancelled cancelled = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message UpdateCheckoutReceiptRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  // The proof of delivery: `sha256:<64 lowercase hex>`.
+  string proof_hash = 3;
+  google.protobuf.Struct metadata = 4;
+  optional string customer_id = 5;
+  optional bool client_signing = 6;
+  repeated mcp_payments.common.v1.SignedMandate signed_mandates = 7;
+}
+
+message ReceiptUpdated {
+  string order_id = 1;
+  string checkout_id = 2;
+  string cart_hash = 3;
+  optional string customer_id = 4;
+  // When the merchant signed the delivery attestation.
+  google.protobuf.Timestamp delivered_at = 5;
+  string proof_hash = 6;
+  google.protobuf.Struct metadata = 7;
+  string delivery_attestation_jws = 8;
+  Checkout checkout = 9;
+}
+
+message UpdateCheckoutReceiptResponse {
+  oneof outcome {
+    ReceiptUpdated delivered = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+    mcp_payments.common.v1.SigningRequired signing_required = 3;
+  }
+}
+
+message ReverseCheckoutRequest {
+  string checkout_id = 1;
+  mcp_payments.common.v1.Actor actor = 2;
+  optional string idempotency_key = 3;
+  optional int64 amount_cents = 4;
+  optional string reason = 5;
+}
+
+message CheckoutReversed {
+  string reversal_id = 1;
+  string checkout_id = 2;
+  string order_id = 3;
+  mcp_payments.processor.v1.ReversalStatus status = 4;
+  int64 reversed_amount_cents = 5;
+  optional string payment_id = 6;
+  optional string reason = 7;
+  google.protobuf.Timestamp reversed_at = 8;
+  bool duplicate = 9;
+  Checkout checkout = 10;
+}
+
+message ReverseCheckoutResponse {
+  oneof outcome {
+    CheckoutReversed reversed = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

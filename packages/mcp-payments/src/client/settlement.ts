@@ -18,6 +18,7 @@ import {
   type ReversalStatus,
 } from '../lib/proto.js';
 import type {ReceiptMetadata} from '../mandates/mandate.js';
+import {chargeProofList, computeProofHash} from '../checkout/delivery.js';
 import {deliveryAttestationMismatch, orderConfirmationMismatch} from '../mandates/prepared.js';
 import {
   DeliveryAttestationMandate,
@@ -27,10 +28,11 @@ import {
   type OrderLineTotal,
 } from '../mandates/receipts.js';
 import {signedMandatesToProto} from '../signer/signing-hook.js';
-import {LaneManagedApiError} from '../transport/connect.js';
+import {LanePaymentsError} from '../transport/connect.js';
 import type {WebhookReversalReceipt} from '../webhooks/verify-webhook.js';
 import {
   answered,
+  mandateGraph,
   okRefused,
   plainOutboundResult,
   settled,
@@ -59,7 +61,7 @@ export type CloseCheckoutOptions = {
    * The `idempotencyKey` of the last charge of this checkout. On a merchant store, Lane refuses the close with
    * `store_conflict` until the receipt of that charge is recorded on this checkout: send that charge with its own key
    * first, then repeat the close. Lane's managed store cannot verify it, and refuses a close that names it with
-   * `ap2_charge_invalid`; await the charge and close without `follows`.
+   * `charge_invalid`; await the charge and close without `follows`.
    */
   follows?: string;
   content?: McpToolResult['content'];
@@ -168,7 +170,7 @@ export function reversalReceiptFromProto(r: ReversedWire): WebhookReversalReceip
 
 /**
  * Closes a checkout with one `CloseCheckout` call. The merchant awaits each of its `emitCharge` calls before it
- * closes: Lane refuses a charge that arrives after the close with `ap2_checkout_closed`. A close with `proofHash`
+ * closes: Lane refuses a charge that arrives after the close with `checkout_closed`. A close with `proofHash`
  * delivers. A malformed `proofHash` throws a `TypeError` with `code` `invalid_request`.
  */
 export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): Promise<CloseCheckoutResult> {
@@ -191,7 +193,8 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
     orderId,
     metadata: options.metadata,
   };
-  const {proofHash} = options;
+  const list = !options.proofHash && on.client.clientSigning ? chargeProofList((await mandateGraph(on.client, options.checkoutId)).chargeReceipts) : [];
+  const proofHash = options.proofHash || (list.length > 0 ? computeProofHash(list) : undefined);
   const o = settled(
     await withClientSigning(
       on.client,
@@ -210,7 +213,7 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
   if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const c = o.value;
   if (!c.checkout) {
-    throw new LaneManagedApiError(502, 'CloseCheckout closed response is missing checkout', undefined, {code: 'internal'});
+    throw new LanePaymentsError(502, 'CloseCheckout closed response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(c.checkout, 'checkout');
   const finalTotalCents = c.finalTotalCents !== undefined ? centsFromProto(c.finalTotalCents, 'final_total_cents') : undefined;
@@ -260,7 +263,7 @@ export async function cancelCheckout(on: Acting, options: CancelCheckoutOptions)
   if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const c = o.value;
   if (!c.checkout) {
-    throw new LaneManagedApiError(502, 'CancelCheckout cancelled response is missing checkout', undefined, {code: 'internal'});
+    throw new LanePaymentsError(502, 'CancelCheckout cancelled response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(c.checkout, 'checkout');
   return {
@@ -345,7 +348,7 @@ export async function reverseCheckout(on: Acting, options: ReverseCheckoutOption
   if (o.case === 'refused') return okRefused(o.errorCode, o.message);
   const r = o.value;
   if (!r.checkout) {
-    throw new LaneManagedApiError(502, 'ReverseCheckout reversed response is missing checkout', undefined, {code: 'internal'});
+    throw new LanePaymentsError(502, 'ReverseCheckout reversed response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(r.checkout, 'checkout');
   const receipt = reversalReceiptFromProto(r);

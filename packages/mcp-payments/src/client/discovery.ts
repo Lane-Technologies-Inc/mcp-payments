@@ -1,6 +1,6 @@
 /**
  * @file AP2 capability discovery and canonical tool contract hashing (`Ap2Capability`, `capabilityOf`,
- * `registerTools`, `listedToolContractHash`).
+ * `listedToolContractHash`).
  */
 
 import {createHash} from 'node:crypto';
@@ -227,10 +227,4 @@ export function capabilityOf(client: LaneClient): Ap2Capability {
     signingJwksUri: client.signer.signingJwksUri()?.href,
     provider: client.provider,
   });
-}
-
-/** Registers the contract hash of each listed tool in the registry of the record. */
-export function registerTools(client: LaneClient, tools: readonly ({name: string} & Record<string, unknown>)[]): void {
-  const hashes = tools.map((tool) => [tool.name, listedToolContractHash(client.merchant.resource, tool)] as const);
-  for (const [name, hash] of hashes) client.toolContracts.register(name, hash);
 }

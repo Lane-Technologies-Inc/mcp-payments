@@ -7,16 +7,14 @@ import {randomUUID} from 'node:crypto';
 import {MCPServer} from 'mcp-use';
 import {
   createLanePayments,
-  exportPublicJwks,
-  price,
   type CallerIdentity,
   type JsonValue,
-  type LaneKeyPair,
   type LanePayments,
   type McpToolResult,
-  type RequestHeaders,
   type ToolReturn,
 } from '@getonlane/mcp-payments';
+import type {RequestHeaders} from '@getonlane/mcp-payments/providers';
+import {exportPublicJwks, type LaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {z} from 'zod';
 import {BrowserUseClient} from './browser-use.js';
 import {authenticateRequest} from './caller.js';
@@ -39,7 +37,6 @@ import {MCP_APP_MIME_TYPE, REC_COURT_UI_RESOURCES, toolUiMeta, type RecCourtUiRe
 /** Options accepted by `createRecCourtServer`. */
 export type RecCourtServerOptions = {
   readonly resource: URL;
-  readonly apiKey?: string;
   readonly clientId?: string;
   readonly clientSecret?: string;
   readonly headers?: RequestHeaders;
@@ -73,7 +70,7 @@ const SESSION_ID_SCHEMA = z
   .string()
   .min(1)
   .describe(
-    'Your billing session id for this booking. Send the same session_id across add/view/checkout calls and on the paid retry after approval; start a new session_id for a different booking.',
+    'Your quote id for this booking. Send the same session_id across add/view/checkout calls and on the paid retry after approval; start a new session_id for a different booking.',
   );
 
 const SEARCH_COURTS_SCHEMA = z.object({
@@ -323,23 +320,10 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
     return opts.authenticateRequest ? opts.authenticateRequest(req) : authenticateRequest(req);
   };
 
-  const basicAuthHeader =
-    opts.clientId && opts.clientSecret
-      ? `Basic ${Buffer.from(`${opts.clientId}:${opts.clientSecret}`).toString('base64')}`
-      : undefined;
-
-  const mergedHeaders: RequestHeaders | undefined = basicAuthHeader
-    ? typeof opts.headers === 'function'
-      ? async (ctx) => ({
-          authorization: basicAuthHeader,
-          ...(await (opts.headers as Exclude<RequestHeaders, Readonly<Record<string, string | undefined>>>)(ctx)),
-        })
-      : {authorization: basicAuthHeader, ...(opts.headers ?? {})}
-    : opts.headers;
-
   const lane = createLanePayments({
-    ...(!basicAuthHeader && opts.apiKey ? {apiKey: opts.apiKey} : {}),
-    ...(mergedHeaders ? {headers: mergedHeaders} : {}),
+    ...(opts.clientId ? {clientId: opts.clientId} : {}),
+    ...(opts.clientSecret ? {clientSecret: opts.clientSecret} : {}),
+    ...(opts.headers ? {headers: opts.headers} : {}),
     resource: opts.resource,
     ...(opts.signingKeys ? {signingKeys: opts.signingKeys} : {}),
     ...(opts.fetchImpl ? {fetchImpl: opts.fetchImpl} : {}),
@@ -475,25 +459,25 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
 
   const addCourtDef = {
     name: 'add_court_slot',
-    description: 'Validate a live Rec.us court slot, quote its real price from api.rec.us, and stage it onto a booking billing session without charging.',
+    description: 'Validate a live Rec.us court slot, quote its real price from api.rec.us, and stage it onto the quote of a booking without charging.',
     inputSchema: ADD_COURT_SCHEMA,
   } as const;
 
   const addAddonDef = {
     name: 'add_booking_addon',
-    description: 'Stage optional court lighting, equipment rentals, or guest passes onto a booking billing session without charging.',
+    description: 'Stage optional court lighting, equipment rentals, or guest passes onto the quote of a booking without charging.',
     inputSchema: ADD_ADDON_SCHEMA,
   } as const;
 
   const removeItemDef = {
     name: 'remove_booking_item',
-    description: 'Remove a court slot or add-on line item from an open booking billing session.',
+    description: 'Remove a court slot or add-on line item from the open quote of a booking.',
     inputSchema: REMOVE_ITEM_SCHEMA,
   } as const;
 
   const viewSessionDef = {
     name: 'view_booking_session',
-    description: 'Inspect staged court slots, add-ons, totals, and checkout status for a booking billing session.',
+    description: 'Inspect staged court slots, add-ons, totals, and checkout status for the quote of a booking.',
     inputSchema: VIEW_SESSION_SCHEMA,
     annotations: {readOnlyHint: true},
   } as const;
@@ -530,8 +514,6 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
     inputSchema: REC_ACCOUNT_STATUS_SCHEMA,
     annotations: {readOnlyHint: true},
   } as const;
-
-  const selectSession = (args: {session_id: string}) => args.session_id;
 
   const buyDayPassHandler = lane.paidTool<z.output<typeof BUY_DAY_PASS_SCHEMA>>(
     {
@@ -571,7 +553,6 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       name: addCourtDef.name,
       description: addCourtDef.description,
       inputSchema: schemaJson(ADD_COURT_SCHEMA),
-      billingSession: selectSession,
     },
     async (args, ctx) =>
       runToolAction(async () => {
@@ -587,14 +568,15 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
         if (!quoted.ok) {
           return toolError(quoted.error, quoted.message);
         }
-        const snapshot = await ctx.emitLineItem({
+        const snapshot = await ctx.quote(args.session_id).add({
           item: quoted.lineItem,
-          price: price.fixed(quoted.slot.priceCents),
+          price: quoted.slot.priceCents,
           idempotencyKey: `stage:${quoted.slot.lineItemId}`,
           reason: `Stage ${quoted.slot.venueName} ${quoted.slot.courtNumber} on ${quoted.slot.date} ${quoted.slot.startTime}-${quoted.slot.endTime}`,
+          tool: addCourtDef.name,
         });
         return {
-          session_id: ctx.sessionId,
+          session_id: args.session_id,
           staged_line_item_id: quoted.slot.lineItemId,
           location_id: quoted.slot.locationId,
           venue_name: quoted.slot.venueName,
@@ -618,7 +600,6 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       name: addAddonDef.name,
       description: addAddonDef.description,
       inputSchema: schemaJson(ADD_ADDON_SCHEMA),
-      billingSession: selectSession,
     },
     async (args, ctx) => {
       const addon = backend.getAddon(args.addon_id);
@@ -627,14 +608,15 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       }
       const lineTotalCents = addon.unitPriceCents * args.quantity;
       return runToolAction(async () => {
-        const snapshot = await ctx.emitLineItem({
+        const snapshot = await ctx.quote(args.session_id).add({
           item: addon.lineItem,
           quantity: args.quantity,
-          price: price.fixed(lineTotalCents),
+          price: lineTotalCents,
           reason: `Add ${args.quantity}x ${addon.title}`,
+          tool: addAddonDef.name,
         });
         return {
-          session_id: ctx.sessionId,
+          session_id: args.session_id,
           staged_line_item_id: addon.lineItemId,
           quantity: args.quantity,
           price_cents: lineTotalCents,
@@ -650,17 +632,16 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       name: removeItemDef.name,
       description: removeItemDef.description,
       inputSchema: schemaJson(REMOVE_ITEM_SCHEMA),
-      billingSession: selectSession,
     },
     async (args, ctx) =>
       runToolAction(async () => {
-        const snapshot = await ctx.billingSession().remove({
+        const snapshot = await ctx.quote(args.session_id).remove({
           lineItemId: args.line_item_id,
           ...(args.quantity !== undefined ? {quantity: args.quantity} : {}),
           reason: `Remove ${args.line_item_id}`,
         });
         return {
-          session_id: ctx.sessionId,
+          session_id: args.session_id,
           removed_line_item_id: args.line_item_id,
           due_now_cents: snapshot.dueNowCents,
           line_items: snapshot.lineItems.map((line) => ({
@@ -678,19 +659,18 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       name: viewSessionDef.name,
       description: viewSessionDef.description,
       inputSchema: schemaJson(VIEW_SESSION_SCHEMA),
-      billingSession: selectSession,
     },
-    async (_args, ctx) =>
+    async (args, ctx) =>
       runToolAction(async () => {
-        const state = await ctx.sessionStatus();
+        const state = await ctx.quoteStatus(args.session_id);
         return {
-          session_id: state.sessionId,
+          session_id: state.quoteId,
           status: state.status,
           currency: 'USD',
-          due_now_cents: state.session.dueNowCents,
-          predicted_budget_cents: state.session.predictedBudgetCents,
+          due_now_cents: state.quote.dueNowCents,
+          expected_total_cents: state.quote.expectedTotalCents,
           checkout_id: state.checkout?.checkoutId ?? null,
-          line_items: state.session.lineItems.map((line) => ({
+          line_items: state.quote.lineItems.map((line) => ({
             id: line.id,
             title: line.title,
             quantity: line.quantity,
@@ -705,18 +685,16 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       name: checkoutBookingDef.name,
       description: checkoutBookingDef.description,
       inputSchema: schemaJson(CHECKOUT_BOOKING_SCHEMA),
-      billingSession: selectSession,
     },
     async (args, ctx) => {
-      const paid = await ctx.startBillingSession({
-        autoClose: true,
-        requiredBuyerFields: ['email'],
-      });
+      const quote = ctx.quote(args.session_id);
+      await quote.freeze({tool: checkoutBookingDef.name, args, requiredBuyerFields: ['email']});
+      const paid = await quote.checkout({autoClose: true});
       const slots: StagedCourtSlot[] = [];
       const addOns: BookedAddon[] = [];
       let totalCents = 0;
 
-      for (const line of paid.checkout.cart.line_items) {
+      for (const line of paid.snapshot.cart.line_items) {
         totalCents += line.price.dueNowCents;
         const parsedSlot = parseStagedCourtSlot(line);
         if (parsedSlot) {
@@ -727,7 +705,7 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
         if (addonId) {
           const addon = backend.getAddon(addonId);
           if (!addon) {
-            return toolError('addon_not_found', `Add-on "${addonId}" in billing session no longer exists.`);
+            return toolError('addon_not_found', `Add-on "${addonId}" in the quote no longer exists.`);
           }
           addOns.push({
             addonId,
@@ -742,13 +720,13 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
       if (slots.length === 0) {
         return toolError(
           'empty_court_booking',
-          'Billing session must contain at least one court time slot before checkout. Call add_court_slot first.',
+          'The quote must contain at least one court time slot before checkout. Call add_court_slot first.',
         );
       }
 
       const fulfilled = await backend.fulfillPaidBooking({
         ownerSub: paid.caller.sub,
-        sessionId: paid.sessionId,
+        sessionId: args.session_id,
         checkoutId: paid.checkoutId,
         orderId: `ord_${paid.checkoutId}`,
         playerName: args.player_name ?? null,

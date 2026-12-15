@@ -1,59 +1,41 @@
 /**
- * @file Shared client internals: `ActorClient`, `LaneClient`, `ToolContracts`, service answer handling (`settled`,
+ * @file Shared client internals: `ActorClient`, `LaneClient`, service answer handling (`settled`,
  * `answered`), client-signing orchestration (`withClientSigning`), shared refusal and reauthorization results, MCP
- * tool results (`ap2ErrorResult`, `plainOutboundResult`), and local purchase helpers (`argsHash`, `callLines`,
+ * tool results (`refusalResult`, `plainOutboundResult`), and local purchase helpers (`argsHash`, `callLines`,
  * `cartCheck`, `handoffOf`).
  */
 
 import {createHash} from 'node:crypto';
-import type {LineItemPrice} from '../catalog/prices.js';
-import type {DiscountLineItem, LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../catalog/products.js';
+import {priceOf, type LineItemPrice} from '../line-items/prices.js';
+import type {DiscountLineItem, LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../line-items/line-items.js';
 import {authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
-import {methodOf, requiredOf, type CheckoutHandoffPayload, type SupportedPaymentMethodDescriptor} from '../checkout/handoff.js';
+import {requiredOf, walletOf, type CheckoutHandoffPayload, type WalletOption} from '../checkout/handoff.js';
 import {normalizeCaller, type CallerIdentity, type CheckoutActor} from '../checkout/identities.js';
 import {RecordStatus} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
 import {
-  AP2_ERROR_CODES,
+  REFUSAL_CODES,
   WireError,
   centsFromProto,
   centsToProto,
   refusalCodeCodec,
-  type Ap2ErrorCode,
+  type RefusalCode,
   type BuyerField,
   type PaymentMethodRail,
   type RefusalCodeValue,
-  type SavePaymentMethodMode,
   type SignedMandate,
   type UnsignedMandate,
   type WireUnsignedMandate,
 } from '../lib/proto.js';
-import {cartMandateMismatch, type PreparedCartLine} from '../mandates/prepared.js';
+import {UNSIGNABLE_PRICE_ID, cartMandateMismatch, type PreparedCartLine} from '../mandates/prepared.js';
+import {graphOf, type MandateGraph} from '../mandates/receipts.js';
+import type {CartMandateLineTool} from '../mandates/cart-mandate.js';
 import type {Signer} from '../signer/signers.js';
 import {checkPreparedMandates, signMandates, type PreparedChecks} from '../signer/signing-hook.js';
-import {LaneManagedApiError, noOutcome, type Answer, type ProcessorClients} from '../transport/connect.js';
+import {LanePaymentsError, noOutcome, type Answer, type ProcessorClients} from '../transport/connect.js';
 import type {Provider} from '../transport/providers.js';
 import type {MerchantConfig} from './merchant.js';
-
-/**
- * The contract hash of each tool that `LanePayments.registerTools` registered, by tool name, in process memory.
- * Each `LaneClient` holds one; `requirePayment` reads the hash of its tool when the call passes no
- * `contractHash`. A registration with an empty name or hash changes nothing.
- */
-export class ToolContracts {
-  private readonly hashes = new Map<string, string>();
-
-  register(toolName: string, contractHash: string): void {
-    if (toolName && contractHash) {
-      this.hashes.set(toolName, contractHash);
-    }
-  }
-
-  get(toolName: string): string | null {
-    return this.hashes.get(toolName) ?? null;
-  }
-}
 
 /**
  * What the public operations run on: the merchant, the processor, the wallets whose approval tool a handoff may name,
@@ -62,12 +44,11 @@ export class ToolContracts {
  */
 export type LaneClient = {
   readonly merchant: MerchantConfig;
+  readonly explicitResource?: boolean;
   readonly provider: Provider;
   readonly wallets: readonly Provider[];
   readonly rpc: ProcessorClients;
-  readonly toolContracts: ToolContracts;
   readonly paymentMethods?: readonly PaymentMethodRail[];
-  readonly savePaymentMethod?: SavePaymentMethodMode;
   readonly signer: Signer;
   readonly clientSigning?: boolean;
 };
@@ -82,7 +63,7 @@ type GivenCaller = CallerIdentity | null | undefined;
 export type ActorSource = 'merchant' | (() => GivenCaller | Promise<GivenCaller>);
 
 /** The refusal of an operation on a client with no authenticated caller, with the internals of the client. */
-type Unauthenticated = {readonly ok: false; readonly client: LaneClient; readonly errorCode: Ap2ErrorCode; readonly message: string};
+type Unauthenticated = {readonly ok: false; readonly client: LaneClient; readonly errorCode: RefusalCode; readonly message: string};
 
 /** What an operation runs on: the internals and the actor, or the refusal of a client with no caller. */
 export type Acting = {readonly ok: true; readonly client: LaneClient; readonly actor: CheckoutActor} | Unauthenticated;
@@ -109,7 +90,7 @@ let write: (to: ActorClient, binding: Binding) => void;
  * `LanePayments` record and the source of its actor in private fields, so a merchant cannot reach the service clients and
  * a `{...client}` copy runs nothing. It resolves the actor at most once, on the first operation, and every client
  * derived from it shares the answer. An operation on a client with no authenticated caller answers
- * `ap2_caller_unauthenticated`.
+ * `caller_unauthenticated`.
  */
 export abstract class ActorClient {
   #binding: Binding | undefined;
@@ -154,7 +135,7 @@ export function deriveActor<C extends ActorClient>(from: ActorClient, to: C): C 
 export async function actingOf(from: ActorClient): Promise<Acting> {
   const {client, actor} = read(from);
   const resolved = await actor();
-  if (!resolved) return {ok: false, client, errorCode: 'ap2_caller_unauthenticated', message: UNAUTHENTICATED};
+  if (!resolved) return {ok: false, client, errorCode: 'caller_unauthenticated', message: UNAUTHENTICATED};
   return {ok: true, client, actor: resolved};
 }
 
@@ -163,30 +144,30 @@ export async function callerOf(from: ActorClient): Promise<ActingCaller> {
   const {client, actor} = read(from);
   const resolved = await actor();
   if (!resolved || resolved === 'merchant') {
-    return {ok: false, client, errorCode: 'ap2_caller_unauthenticated', message: UNAUTHENTICATED};
+    return {ok: false, client, errorCode: 'caller_unauthenticated', message: UNAUTHENTICATED};
   }
   return {ok: true, client, caller: resolved};
 }
 
-const AP2: ReadonlySet<string> = new Set(AP2_ERROR_CODES);
+const AP2: ReadonlySet<string> = new Set(REFUSAL_CODES);
 
 /** The `outcome` of a response: one member of a oneof, or none. */
 type Outcome = {case: string | undefined; value?: unknown};
 
 /** A refusal with an AP2 code, as `settled` answers it. */
-export type Refused = {readonly case: 'refused'; readonly errorCode: Ap2ErrorCode; readonly message: string};
+export type Refused = {readonly case: 'refused'; readonly errorCode: RefusalCode; readonly message: string};
 
 function ap2Refusal(value: unknown): Refused {
   const {code: rawCode, message} = value as {code: number | RefusalCodeValue; message: string};
   const code = typeof rawCode === 'number' ? refusalCodeCodec.fromProto(rawCode, 'refusal.code') : rawCode;
-  if (AP2.has(code)) return {case: 'refused', errorCode: code as Ap2ErrorCode, message};
+  if (AP2.has(code)) return {case: 'refused', errorCode: code as RefusalCode, message};
   throw Object.assign(code === 'invalid_request' ? new TypeError(message) : new Error(`${code}: ${message}`), {code});
 }
 
 /**
  * Answers the answer member of `outcome`, or the `refused` member for a refusal with an AP2 code. Throws for a
  * request refusal: a `TypeError` for `invalid_request` and an `Error` for `not_found`, each with `code`; and
- * `LaneManagedApiError` for a response with no member.
+ * `LanePaymentsError` for a response with no member.
  */
 export function settled<O extends Outcome>(outcome: O): Answer<O> | Refused {
   if (outcome.case === undefined) throw noOutcome();
@@ -200,8 +181,13 @@ export function answered<O extends Outcome>(outcome: O): Answer<O> {
   return s as Answer<O>;
 }
 
+/** Answers the mandates reachable from the checkout, their links, and the charge receipts of the checkout in Lane's order. */
+export async function mandateGraph(client: LaneClient, checkoutId: string): Promise<MandateGraph> {
+  return graphOf(answered((await client.rpc.checkout.getCheckoutMandateGraph({checkoutId})).outcome).value);
+}
+
 /** Answers an MCP error result whose text is the JSON `{error, message}` of an AP2 refusal. */
-export function ap2ErrorResult(code: Ap2ErrorCode, message: string): McpToolResult {
+export function refusalResult(code: RefusalCode, message: string): McpToolResult {
   return {
     isError: true,
     content: [{type: 'text', text: JSON.stringify({error: code, message})}],
@@ -211,33 +197,33 @@ export function ap2ErrorResult(code: Ap2ErrorCode, message: string): McpToolResu
 /** Shared `refused` branch for `status`-discriminated billing and pricing results. */
 export type StatusRefused = {
   status: typeof RecordStatus.Refused;
-  errorCode: Ap2ErrorCode;
+  errorCode: RefusalCode;
   message: string;
   response: McpToolResult;
 };
 
 /** Builds a `StatusRefused` result with its MCP error payload. */
-export const statusRefused = (errorCode: Ap2ErrorCode, message: string): StatusRefused => ({
+export const statusRefused = (errorCode: RefusalCode, message: string): StatusRefused => ({
   status: RecordStatus.Refused,
   errorCode,
   message,
-  response: ap2ErrorResult(errorCode, message),
+  response: refusalResult(errorCode, message),
 });
 
 /** Shared `ok: false` branch for settlement and cancellation results. */
 export type OkRefused = {
   ok: false;
-  errorCode: Ap2ErrorCode;
+  errorCode: RefusalCode;
   message: string;
   response: McpToolResult;
 };
 
 /** Builds an `OkRefused` result with its MCP error payload. */
-export const okRefused = (errorCode: Ap2ErrorCode, message: string): OkRefused => ({
+export const okRefused = (errorCode: RefusalCode, message: string): OkRefused => ({
   ok: false,
   errorCode,
   message,
-  response: ap2ErrorResult(errorCode, message),
+  response: refusalResult(errorCode, message),
 });
 
 /**
@@ -251,15 +237,16 @@ export type ReauthorizationRequiredResult = {
   idempotencyKey: string;
   /** Processor-issued identifier for this reauthorization challenge, when provided. */
   reauthorizationId?: string;
-  approvalUrl: URL;
+  /** The wallet URL of the checkout; the agent passes it to the wallet that approves the top-up. */
+  checkoutUrl: string;
   /** Budget ceiling requested for the replacement mandate, in integer cents, when reported. */
   requestedBudgetCents?: number;
-  /** Predicted total in integer cents that triggered reauthorization, when reported. */
-  predictedBudgetCents?: number;
+  /** Expected total in integer cents that triggered reauthorization, when reported. */
+  expectedTotalCents?: number;
   /** Merchant- or processor-supplied reason for the reauthorization, when reported. */
   reason?: string;
-  /** Wallet MCP tools and hosted approval methods the agent or user can invoke to complete reauthorization. */
-  supportedPaymentMethods: readonly SupportedPaymentMethodDescriptor[];
+  /** The wallets that can approve the top-up: an approval MCP tool, or the hosted wallet page. */
+  wallets: readonly WalletOption[];
   /** Admission state of the window that refused the operation, or `null` when absent. */
   authorization: AuthorizationSummary | null;
   response: McpToolResult;
@@ -270,11 +257,11 @@ type ReauthorizationWire = {
   readonly checkoutId: string;
   readonly idempotencyKey: string;
   readonly reauthorizationId?: string;
-  readonly approvalUrl: string;
+  readonly checkoutUrl: string;
   readonly requestedBudgetCents?: bigint;
-  readonly predictedBudgetCents?: bigint;
+  readonly expectedTotalCents?: bigint;
   readonly reason?: string;
-  readonly supportedPaymentMethods: readonly Parameters<typeof methodOf>[0][];
+  readonly wallets: readonly Parameters<typeof walletOf>[0][];
   readonly authorization?: Parameters<typeof authorizationOf>[0];
 };
 
@@ -284,40 +271,37 @@ export function reauthorizationResult(
   wallets: readonly Provider[],
   nextStep: {wallet: string; hosted: string},
 ): ReauthorizationRequiredResult {
-  const approvalUrl = new URL(value.approvalUrl);
-  const supportedPaymentMethods = value.supportedPaymentMethods.map((m, i) =>
-    methodOf(m, `reauthorization_required.supported_payment_methods[${i}]`),
-  );
-  assertWalletPaymentMethods(supportedPaymentMethods, wallets);
+  const walletOptions = value.wallets.map((w, i) => walletOf(w, `reauthorization_required.wallets[${i}]`));
+  assertWalletTools(walletOptions, wallets);
   const requestedBudgetCents =
     value.requestedBudgetCents !== undefined
       ? centsFromProto(value.requestedBudgetCents, 'reauthorization_required.requested_budget_cents')
       : undefined;
-  const predictedBudgetCents =
-    value.predictedBudgetCents !== undefined
-      ? centsFromProto(value.predictedBudgetCents, 'reauthorization_required.predicted_budget_cents')
+  const expectedTotalCents =
+    value.expectedTotalCents !== undefined
+      ? centsFromProto(value.expectedTotalCents, 'reauthorization_required.expected_total_cents')
       : undefined;
   return {
     status: RecordStatus.ReauthorizationRequired,
     checkoutId: value.checkoutId,
     idempotencyKey: value.idempotencyKey,
     ...(value.reauthorizationId ? {reauthorizationId: value.reauthorizationId} : {}),
-    approvalUrl,
+    checkoutUrl: value.checkoutUrl,
     ...(requestedBudgetCents !== undefined ? {requestedBudgetCents} : {}),
-    ...(predictedBudgetCents !== undefined ? {predictedBudgetCents} : {}),
+    ...(expectedTotalCents !== undefined ? {expectedTotalCents} : {}),
     ...(value.reason ? {reason: value.reason} : {}),
-    supportedPaymentMethods,
+    wallets: walletOptions,
     authorization: authorizationOf(value.authorization),
     response: plainOutboundResult({
       status: RecordStatus.ReauthorizationRequired,
       checkout_id: value.checkoutId,
       ...(value.reauthorizationId ? {reauthorization_id: value.reauthorizationId} : {}),
-      approval_url: approvalUrl.href,
+      checkout_url: value.checkoutUrl,
       ...(requestedBudgetCents !== undefined ? {requested_budget_cents: requestedBudgetCents} : {}),
-      ...(predictedBudgetCents !== undefined ? {predicted_budget_cents: predictedBudgetCents} : {}),
+      ...(expectedTotalCents !== undefined ? {expected_total_cents: expectedTotalCents} : {}),
       ...(value.reason ? {reason: value.reason} : {}),
-      ...(supportedPaymentMethods.length > 0 ? {supported_payment_methods: supportedPaymentMethods} : {}),
-      next_step: supportedPaymentMethods.some((m) => m.method === 'wallet') ? nextStep.wallet : nextStep.hosted,
+      ...(walletOptions.length > 0 ? {wallets: walletOptions} : {}),
+      next_step: walletOptions.some((w) => w.tool !== undefined) ? nextStep.wallet : nextStep.hosted,
     }),
   };
 }
@@ -349,7 +333,7 @@ export type SigningRequiredWire = {
 
 /**
  * Runs a signing-capable RPC, checking and locally signing prepared mandates whenever the processor answers
- * `signingRequired` (up to `maxRounds`, default 1). Fails closed with `LaneManagedApiError` 502 if `signingRequired`
+ * `signingRequired` (up to `maxRounds`, default 1). Fails closed with `LanePaymentsError` 502 if `signingRequired`
  * arrives when `clientSigning` is disabled or exceeds `maxRounds`.
  */
 export async function withClientSigning<O extends Outcome>(
@@ -363,7 +347,7 @@ export async function withClientSigning<O extends Outcome>(
   let outcome = (await send()).outcome;
   for (let round = 0; outcome.case === 'signingRequired'; round++) {
     if (!client.clientSigning) {
-      throw new LaneManagedApiError(
+      throw new LanePaymentsError(
         502,
         `unexpected signing_required response from ${rpc.name} when clientSigning is disabled`,
         undefined,
@@ -375,7 +359,7 @@ export async function withClientSigning<O extends Outcome>(
         maxRounds === 1
           ? `unexpected second signing_required response from ${rpc.name}`
           : `${rpc.name} asked to sign more rounds than a charge has`;
-      throw new LaneManagedApiError(502, msg, undefined, {code: 'internal'});
+      throw new LanePaymentsError(502, msg, undefined, {code: 'internal'});
     }
     const prepared = outcome.value as SigningRequiredWire;
     const checked = checkPreparedMandates(rpc.field, prepared, checksFor(prepared));
@@ -414,21 +398,26 @@ const lineItemIdOf = (
 /** The lines that a call names: its `lineItems`, or the one line of its `price`; `undefined` when it names none. */
 export function callLines(call: {
   lineItems?: readonly LineItemInput[];
-  price?: LineItemPrice;
+  price?: number | LineItemPrice;
   lineItemId?: string;
   item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
   quantity?: number;
 }): PreparedCartLine[] | undefined {
   if (call.lineItems?.length) {
-    return call.lineItems.map((l) => ({lineItemId: lineItemIdOf(l.lineItemId, l.item, l.id), quantity: l.quantity ?? 1, price: l.price}));
+    return call.lineItems.map((l) => ({
+      lineItemId: lineItemIdOf(l.lineItemId, l.item, l.id),
+      quantity: l.quantity ?? 1,
+      ...(l.price !== undefined ? {price: priceOf(l.price)} : {}),
+    }));
   }
   if (call.price === undefined) return undefined;
-  return [{lineItemId: lineItemIdOf(call.lineItemId, call.item), quantity: call.quantity ?? 1, price: call.price}];
+  return [{lineItemId: lineItemIdOf(call.lineItemId, call.item), quantity: call.quantity ?? 1, price: priceOf(call.price)}];
 }
 
 /**
  * Builds the `cart` prepared-mandate check for `requirePayment`, `openCheckout`, or a cart-opening `emitCharge`,
  * deriving `acceptedProcessors` from the configured provider and forwarding every explicitly passed cart constraint.
+ * Throws `TypeError` under client signing for a line that names a `priceId`.
  */
 export function cartCheckFor(
   client: LaneClient,
@@ -438,15 +427,17 @@ export function cartCheckFor(
     tool?: string;
     argsHash?: string;
     contractHash?: string;
+    lineTools?: readonly CartMandateLineTool[];
     lines?: readonly PreparedCartLine[];
     budgetCents?: number;
-    predictedBudgetCents?: number;
+    expectedTotalCents?: number;
     description?: string;
     requiredBuyerFields?: readonly BuyerField[];
-    cartExtensions?: JsonExtensions;
+    quoteExtensions?: JsonExtensions;
     expiresInSeconds?: number;
   },
 ): (mandate: UnsignedMandate) => string | undefined {
+  if (client.clientSigning && call.lines?.some((l) => l.price === undefined)) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const acceptedProcessors = client.provider.keys ? [client.provider.keys.issuer] : undefined;
   return (m) =>
     cartMandateMismatch(m, {
@@ -455,28 +446,26 @@ export function cartCheckFor(
       toolName: call.tool ?? '',
       argsHash: call.argsHash ?? '',
       ...(call.contractHash ? {contractHash: call.contractHash} : {}),
+      ...(call.lineTools ? {lineTools: call.lineTools} : {}),
       ...(call.lines ? {lines: call.lines} : {}),
       ...(call.budgetCents !== undefined ? {budgetCents: call.budgetCents} : {}),
-      ...(call.predictedBudgetCents !== undefined ? {predictedBudgetCents: call.predictedBudgetCents} : {}),
+      ...(call.expectedTotalCents !== undefined ? {expectedTotalCents: call.expectedTotalCents} : {}),
       ...(call.description !== undefined ? {description: call.description} : {}),
       ...(acceptedProcessors ? {acceptedProcessors} : {}),
       ...(call.requiredBuyerFields ? {requiredBuyerFields: call.requiredBuyerFields} : {}),
-      cartExtensions: call.cartExtensions,
+      quoteExtensions: call.quoteExtensions,
       ...(call.expiresInSeconds !== undefined ? {expiresInSeconds: call.expiresInSeconds} : {}),
     });
 }
 
 /**
- * Checks that every wallet payment method option names the approval tool of a configured wallet of the client.
- * Throws `WireError` otherwise.
+ * Checks that every wallet option with a tool names the approval tool of a configured wallet of the client. Throws
+ * `WireError` otherwise.
  */
-export function assertWalletPaymentMethods(
-  methods: readonly SupportedPaymentMethodDescriptor[],
-  wallets: readonly Provider[],
-): void {
-  for (const [i, m] of methods.entries()) {
-    if (m.method === 'wallet' && !wallets.some((w) => w.wallet?.approvalMcpTool === m.tool)) {
-      throw new WireError(`supported_payment_methods[${i}].wallet.tool is not the approval tool of a wallet of this client`);
+export function assertWalletTools(options: readonly WalletOption[], wallets: readonly Provider[]): void {
+  for (const [i, o] of options.entries()) {
+    if (o.tool !== undefined && !wallets.some((w) => w.wallet?.approvalMcpTool === o.tool)) {
+      throw new WireError(`wallets[${i}].tool is not the approval tool of a wallet of this client`);
     }
   }
 }
@@ -486,14 +475,14 @@ export function assertWalletPaymentMethods(
  * `WireError` for a wallet option that names the approval tool of no wallet of the client.
  */
 export function handoffOf(p: Parameters<typeof requiredOf>[0], args: unknown, wallets: readonly Provider[]): CheckoutHandoffPayload {
-  const {requested_buyer_fields, accepted_processors, supported_payment_methods, next_step, ...head} = requiredOf(p);
-  assertWalletPaymentMethods(supported_payment_methods, wallets);
+  const {requested_buyer_fields, accepted_processors, wallets: options, next_step, ...head} = requiredOf(p);
+  assertWalletTools(options, wallets);
   return {
     ...head,
     arguments: args,
     ...(requested_buyer_fields ? {requested_buyer_fields} : {}),
     accepted_processors,
-    supported_payment_methods,
+    wallets: options,
     next_step,
   };
 }

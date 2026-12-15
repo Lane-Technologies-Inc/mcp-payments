@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/common/v1/common.proto.
  */
 export const file_mcp_payments_common_v1_common: GenFile = /*@__PURE__*/
-  fileDesc("CiNtY3BfcGF5bWVudHMvY29tbW9uL3YxL2NvbW1vbi5wcm90bxIWbWNwX3BheW1lbnRzLmNvbW1vbi52MSJNCgdSZWZ1c2FsEjEKBGNvZGUYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlEg8KB21lc3NhZ2UYAiABKAkiXgoGQ2FsbGVyEgsKA3N1YhgBIAEoCRIVCgljbGllbnRfaWQYAiABKAlCAhgBEhwKD2NsaWVudF9yZXNvdXJjZRgDIAEoCUgAiAEBQhIKEF9jbGllbnRfcmVzb3VyY2UiDwoNTWVyY2hhbnRBY3RvciJ8CgVBY3RvchIwCgZjYWxsZXIYASABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlckgAEjkKCG1lcmNoYW50GAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5NZXJjaGFudEFjdG9ySABCBgoEdHlwZSLfAQoJU2F2ZWRDYXJkEg8KB2NhcmRfaWQYASABKAkSDQoFYnJhbmQYAiABKAkSDQoFbGFzdDQYAyABKAkSEQoJZXhwX21vbnRoGAQgASgFEhAKCGV4cF95ZWFyGAUgASgFEhIKBWxhYmVsGAYgASgJSACIAQESFwoKaXNfZGVmYXVsdBgHIAEoCEgBiAEBEiAKE2F1dG9fY2hhcmdlX2FsbG93ZWQYCCABKAhIAogBAUIICgZfbGFiZWxCDQoLX2lzX2RlZmF1bHRCFgoUX2F1dG9fY2hhcmdlX2FsbG93ZWQidQoPVW5zaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEhAKCGp3dF90eXBlGAIgASgJEh0KFWNhbm9uaWNhbF9jbGFpbXNfanNvbhgDIAEoDCJPCg1TaWduZWRNYW5kYXRlEjEKBGtpbmQYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLk1hbmRhdGVLaW5kEgsKA2p3cxgCIAEoCSJ2Cg9TaWduaW5nUmVxdWlyZWQSOQoIbWFuZGF0ZXMYASADKAsyJy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlVuc2lnbmVkTWFuZGF0ZRIYCgtjaGVja291dF9pZBgCIAEoCUgAiAEBQg4KDF9jaGVja291dF9pZCIiCgpGaXhlZFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyJYCghVbml0UmF0ZRIMCgR1bml0GAEgASgJEhgKEHVuaXRfcHJpY2VfY2VudHMYAiABKAMSFgoJcGVyX3VuaXRzGAMgASgDSACIAQFCDAoKX3Blcl91bml0cyKPAQoLQ2hhcmdlVXNhZ2USEAoIcXVhbnRpdHkYASABKAkSDAoEdW5pdBgCIAEoCRIwCgxwZXJpb2Rfc3RhcnQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnBlcmlvZF9lbmQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIrIBCg1WYXJpYWJsZVByaWNlEhUKDWJpbGxpbmdfdGVybXMYASABKAkSGAoLcXVvdGVfY2VudHMYAiABKANIAIgBARIuCgRyYXRlGAMgASgLMiAubWNwX3BheW1lbnRzLmNvbW1vbi52MS5Vbml0UmF0ZRIcCg9lc3RpbWF0ZWRfdW5pdHMYBCABKAlIAYgBAUIOCgxfcXVvdGVfY2VudHNCEgoQX2VzdGltYXRlZF91bml0cyKQAQoOUmVjdXJyaW5nUHJpY2USFAoMYW1vdW50X2NlbnRzGAEgASgDEj4KCWZyZXF1ZW5jeRgCIAEoDjIrLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVjdXJyZW5jZUZyZXF1ZW5jeRIYCgtxdW90ZV9jZW50cxgDIAEoA0gAiAEBQg4KDF9xdW90ZV9jZW50cyIlCg1EaXNjb3VudFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyL/AQoNTGluZUl0ZW1QcmljZRIzCgVmaXhlZBgBIAEoCzIiLm1jcF9wYXltZW50cy5jb21tb24udjEuRml4ZWRQcmljZUgAEjkKCHZhcmlhYmxlGAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5WYXJpYWJsZVByaWNlSAASOwoJcmVjdXJyaW5nGAMgASgLMiYubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWN1cnJpbmdQcmljZUgAEjkKCGRpc2NvdW50GAQgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5EaXNjb3VudFByaWNlSABCBgoEdHlwZSKPAgoITGluZUl0ZW0SCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRINCgV0aXRsZRgDIAEoCRIYCgtkZXNjcmlwdGlvbhgEIAEoCUgAiAEBEisKCmV4dGVuc2lvbnMYBiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCHF1YW50aXR5GAcgASgFEjQKBXByaWNlGAggASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5MaW5lSXRlbVByaWNlEhoKDWFwcGxpZXNfdG9faWQYCSABKAlIAYgBAUIOCgxfZGVzY3JpcHRpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgFEAZSBGtpbmQqmQgKC1JlZnVzYWxDb2RlEhwKGFJFRlVTQUxfQ09ERV9VTlNQRUNJRklFRBAAEisKJ1JFRlVTQUxfQ09ERV9BUDJfQ0FMTEVSX1VOQVVUSEVOVElDQVRFRBABEiMKH1JFRlVTQUxfQ09ERV9BUDJfT1dORVJfTUlTTUFUQ0gQAhIkCiBSRUZVU0FMX0NPREVfQVAyX01BTkRBVEVfTUlTU0lORxADEiwKKFJFRlVTQUxfQ09ERV9BUDJfUEFZTUVOVF9SRUNFSVBUX01JU1NJTkcQBBIsCihSRUZVU0FMX0NPREVfQVAyX1BBWU1FTlRfUkVDRUlQVF9JTlZBTElEEAUSKwonUkVGVVNBTF9DT0RFX0FQMl9QUk9DRVNTT1JfTk9UX0FDQ0VQVEVEEAYSKAokUkVGVVNBTF9DT0RFX0FQMl9QUk9EVUNUX1VOQVZBSUxBQkxFEAcSHwobUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0VNUFRZEAgSIAocUkVGVVNBTF9DT0RFX0FQMl9DQVJUX0ZST1pFThAJEigKJFJFRlVTQUxfQ09ERV9BUDJfQ0FSVF9MSU5FU19DT05GTElDVBAKEisKJ1JFRlVTQUxfQ09ERV9BUDJfRVZFTlRfQURNSVNTSU9OX0ZBSUxFRBALEicKI1JFRlVTQUxfQ09ERV9BUDJfQ0FSVF9IQVNIX01JU01BVENIEA0SKgomUkVGVVNBTF9DT0RFX0FQMl9UT09MX1JFVklTSU9OX0NIQU5HRUQQDhInCiNSRUZVU0FMX0NPREVfQVAyX0FSR1NfSEFTSF9NSVNNQVRDSBAPEiUKIVJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9SRVBMQVlFRBAQEiQKIFJFRlVTQUxfQ09ERV9BUDJfTUFOREFURV9FWFBJUkVEEBESKQolUkVGVVNBTF9DT0RFX0FQMl9FTlZJUk9OTUVOVF9NSVNNQVRDSBASEikKJVJFRlVTQUxfQ09ERV9BUDJfQlVZRVJfRklFTERTX01JU1NJTkcQExIsCihSRUZVU0FMX0NPREVfQVAyX0JVWUVSX0lERU5USVRZX01JU01BVENIEBQSJAogUkVGVVNBTF9DT0RFX0FQMl9DSEVDS09VVF9DTE9TRUQQFRIjCh9SRUZVU0FMX0NPREVfQVAyX0NIQVJHRV9JTlZBTElEEBYSHwobUkVGVVNBTF9DT0RFX1NUT1JFX0NPTkZMSUNUEBcSIAocUkVGVVNBTF9DT0RFX0lOVkFMSURfUkVRVUVTVBAYEhoKFlJFRlVTQUxfQ09ERV9OT1RfRk9VTkQQGSIECAwQDCooUkVGVVNBTF9DT0RFX0FQMl9FVkVOVF9BRE1JU1NJT05fVElNRU9VVCrPAQoKQnV5ZXJGaWVsZBIbChdCVVlFUl9GSUVMRF9VTlNQRUNJRklFRBAAEhUKEUJVWUVSX0ZJRUxEX0VNQUlMEAESFQoRQlVZRVJfRklFTERfUEhPTkUQAhIUChBCVVlFUl9GSUVMRF9OQU1FEAMSIAocQlVZRVJfRklFTERfU0hJUFBJTkdfQUREUkVTUxAEEh8KG0JVWUVSX0ZJRUxEX0JJTExJTkdfQUREUkVTUxAFEh0KGUJVWUVSX0ZJRUxEX0RBVEVfT0ZfQklSVEgQBiqvAQoLTWFuZGF0ZUtpbmQSHAoYTUFOREFURV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRTUFOREFURV9LSU5EX0NBUlQQARIfChtNQU5EQVRFX0tJTkRfQ0hBUkdFX1JFQ0VJUFQQAhIjCh9NQU5EQVRFX0tJTkRfT1JERVJfQ09ORklSTUFUSU9OEAMSJQohTUFOREFURV9LSU5EX0RFTElWRVJZX0FUVEVTVEFUSU9OEAQqiAIKE1JlY3VycmVuY2VGcmVxdWVuY3kSJAogUkVDVVJSRU5DRV9GUkVRVUVOQ1lfVU5TUEVDSUZJRUQQABIeChpSRUNVUlJFTkNFX0ZSRVFVRU5DWV9EQUlMWRABEh8KG1JFQ1VSUkVOQ0VfRlJFUVVFTkNZX1dFRUtMWRACEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0JJV0VFS0xZEAMSIAocUkVDVVJSRU5DRV9GUkVRVUVOQ1lfTU9OVEhMWRAEEiIKHlJFQ1VSUkVOQ0VfRlJFUVVFTkNZX1FVQVJURVJMWRAFEiEKHVJFQ1VSUkVOQ0VfRlJFUVVFTkNZX0FOTlVBTExZEAZiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("CiNtY3BfcGF5bWVudHMvY29tbW9uL3YxL2NvbW1vbi5wcm90bxIWbWNwX3BheW1lbnRzLmNvbW1vbi52MSJNCgdSZWZ1c2FsEjEKBGNvZGUYASABKA4yIy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxDb2RlEg8KB21lc3NhZ2UYAiABKAkiWAoGQ2FsbGVyEgsKA3N1YhgBIAEoCRIcCg9jbGllbnRfcmVzb3VyY2UYAyABKAlIAIgBAUISChBfY2xpZW50X3Jlc291cmNlSgQIAhADUgljbGllbnRfaWQiDwoNTWVyY2hhbnRBY3RvciJ8CgVBY3RvchIwCgZjYWxsZXIYASABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlckgAEjkKCG1lcmNoYW50GAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5NZXJjaGFudEFjdG9ySABCBgoEdHlwZSJ1Cg9VbnNpZ25lZE1hbmRhdGUSMQoEa2luZBgBIAEoDjIjLm1jcF9wYXltZW50cy5jb21tb24udjEuTWFuZGF0ZUtpbmQSEAoIand0X3R5cGUYAiABKAkSHQoVY2Fub25pY2FsX2NsYWltc19qc29uGAMgASgMIk8KDVNpZ25lZE1hbmRhdGUSMQoEa2luZBgBIAEoDjIjLm1jcF9wYXltZW50cy5jb21tb24udjEuTWFuZGF0ZUtpbmQSCwoDandzGAIgASgJInYKD1NpZ25pbmdSZXF1aXJlZBI5CghtYW5kYXRlcxgBIAMoCzInLm1jcF9wYXltZW50cy5jb21tb24udjEuVW5zaWduZWRNYW5kYXRlEhgKC2NoZWNrb3V0X2lkGAIgASgJSACIAQFCDgoMX2NoZWNrb3V0X2lkIiIKCkZpeGVkUHJpY2USFAoMYW1vdW50X2NlbnRzGAEgASgDIooBCghVbml0UmF0ZRIMCgR1bml0GAEgASgJEhgKEHVuaXRfcHJpY2VfY2VudHMYAiABKAMSFgoJcGVyX3VuaXRzGAMgASgDSACIAQESHAoPZXN0aW1hdGVkX3VuaXRzGAQgASgJSAGIAQFCDAoKX3Blcl91bml0c0ISChBfZXN0aW1hdGVkX3VuaXRzIioKCk9wZW5BbW91bnQSHAoUbWF4X2NlbnRzX3Blcl9jaGFyZ2UYASABKAMijwEKC0NoYXJnZVVzYWdlEhAKCHF1YW50aXR5GAEgASgJEgwKBHVuaXQYAiABKAkSMAoMcGVyaW9kX3N0YXJ0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpwZXJpb2RfZW5kGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLbAQoNVmFyaWFibGVQcmljZRIVCg1iaWxsaW5nX3Rlcm1zGAEgASgJEhsKDmV4cGVjdGVkX2NlbnRzGAIgASgDSAGIAQESMAoEcmF0ZRgDIAEoCzIgLm1jcF9wYXltZW50cy5jb21tb24udjEuVW5pdFJhdGVIABIyCgRvcGVuGAUgASgLMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5PcGVuQW1vdW50SABCBgoEa2luZEIRCg9fZXhwZWN0ZWRfY2VudHNKBAgEEAVSD2VzdGltYXRlZF91bml0cyKWAQoOUmVjdXJyaW5nUHJpY2USFAoMYW1vdW50X2NlbnRzGAEgASgDEj4KCWZyZXF1ZW5jeRgCIAEoDjIrLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVjdXJyZW5jZUZyZXF1ZW5jeRIbCg5leHBlY3RlZF9jZW50cxgDIAEoA0gAiAEBQhEKD19leHBlY3RlZF9jZW50cyIlCg1EaXNjb3VudFByaWNlEhQKDGFtb3VudF9jZW50cxgBIAEoAyL/AQoNTGluZUl0ZW1QcmljZRIzCgVmaXhlZBgBIAEoCzIiLm1jcF9wYXltZW50cy5jb21tb24udjEuRml4ZWRQcmljZUgAEjkKCHZhcmlhYmxlGAIgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5WYXJpYWJsZVByaWNlSAASOwoJcmVjdXJyaW5nGAMgASgLMiYubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWN1cnJpbmdQcmljZUgAEjkKCGRpc2NvdW50GAQgASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5EaXNjb3VudFByaWNlSABCBgoEdHlwZSKPAgoITGluZUl0ZW0SCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRINCgV0aXRsZRgDIAEoCRIYCgtkZXNjcmlwdGlvbhgEIAEoCUgAiAEBEisKCmV4dGVuc2lvbnMYBiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCHF1YW50aXR5GAcgASgFEjQKBXByaWNlGAggASgLMiUubWNwX3BheW1lbnRzLmNvbW1vbi52MS5MaW5lSXRlbVByaWNlEhoKDWFwcGxpZXNfdG9faWQYCSABKAlIAYgBAUIOCgxfZGVzY3JpcHRpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgFEAZSBGtpbmQqswkKC1JlZnVzYWxDb2RlEhwKGFJFRlVTQUxfQ09ERV9VTlNQRUNJRklFRBAAEicKI1JFRlVTQUxfQ09ERV9DQUxMRVJfVU5BVVRIRU5USUNBVEVEEAESHwobUkVGVVNBTF9DT0RFX09XTkVSX01JU01BVENIEAISJgoiUkVGVVNBTF9DT0RFX0NIRUNLT1VUX05PVF9BUFBST1ZFRBADEigKJFJFRlVTQUxfQ09ERV9QQVlNRU5UX1JFQ0VJUFRfTUlTU0lORxAEEigKJFJFRlVTQUxfQ09ERV9QQVlNRU5UX1JFQ0VJUFRfSU5WQUxJRBAFEicKI1JFRlVTQUxfQ09ERV9QUk9DRVNTT1JfTk9UX0FDQ0VQVEVEEAYSJgoiUkVGVVNBTF9DT0RFX0xJTkVfSVRFTV9VTkFWQUlMQUJMRRAHEhwKGFJFRlVTQUxfQ09ERV9RVU9URV9FTVBUWRAIEh0KGVJFRlVTQUxfQ09ERV9RVU9URV9GUk9aRU4QCRIqCiZSRUZVU0FMX0NPREVfUVVPVEVfTElORV9JVEVNU19DT05GTElDVBAKEh4KGlJFRlVTQUxfQ09ERV9RVU9URV9DSEFOR0VEEA0SJgoiUkVGVVNBTF9DT0RFX1RPT0xfQ09OVFJBQ1RfQ0hBTkdFRBAOEicKI1JFRlVTQUxfQ09ERV9UT09MX0FSR1VNRU5UU19DSEFOR0VEEA8SIgoeUkVGVVNBTF9DT0RFX0FQUFJPVkFMX1JFUExBWUVEEBASIQodUkVGVVNBTF9DT0RFX0FQUFJPVkFMX0VYUElSRUQQERIlCiFSRUZVU0FMX0NPREVfRU5WSVJPTk1FTlRfTUlTTUFUQ0gQEhIlCiFSRUZVU0FMX0NPREVfQlVZRVJfRklFTERTX01JU1NJTkcQExIoCiRSRUZVU0FMX0NPREVfQlVZRVJfSURFTlRJVFlfTUlTTUFUQ0gQFBIgChxSRUZVU0FMX0NPREVfQ0hFQ0tPVVRfQ0xPU0VEEBUSHwobUkVGVVNBTF9DT0RFX0NIQVJHRV9JTlZBTElEEBYSHwobUkVGVVNBTF9DT0RFX1NUT1JFX0NPTkZMSUNUEBcSIAocUkVGVVNBTF9DT0RFX0lOVkFMSURfUkVRVUVTVBAYEhoKFlJFRlVTQUxfQ09ERV9OT1RfRk9VTkQQGRIhCh1SRUZVU0FMX0NPREVfUVVPVEVfTk9UX0ZST1pFThAaEiQKIFJFRlVTQUxfQ09ERV9XQUxMRVRfTk9UX0FDQ0VQVEVEEBsSJAogUkVGVVNBTF9DT0RFX0lOU1RSVU1FTlRfREVDTElORUQQHBIqCiZSRUZVU0FMX0NPREVfUkVKRUNUSU9OX1JFQ0VJUFRfTUlTU0lORxAdEh0KGVJFRlVTQUxfQ09ERV9ESVNQVVRFX09QRU4QHhIgChxSRUZVU0FMX0NPREVfVE9QX1VQX0RFQ0xJTkVEEB8iBAgLEAsiBAgMEAwqKFJFRlVTQUxfQ09ERV9BUDJfRVZFTlRfQURNSVNTSU9OX1RJTUVPVVQqIlJFRlVTQUxfQ09ERV9QUk9DRVNTT1JfVU5BVkFJTEFCTEUqzwEKCkJ1eWVyRmllbGQSGwoXQlVZRVJfRklFTERfVU5TUEVDSUZJRUQQABIVChFCVVlFUl9GSUVMRF9FTUFJTBABEhUKEUJVWUVSX0ZJRUxEX1BIT05FEAISFAoQQlVZRVJfRklFTERfTkFNRRADEiAKHEJVWUVSX0ZJRUxEX1NISVBQSU5HX0FERFJFU1MQBBIfChtCVVlFUl9GSUVMRF9CSUxMSU5HX0FERFJFU1MQBRIdChlCVVlFUl9GSUVMRF9EQVRFX09GX0JJUlRIEAYqrwEKC01hbmRhdGVLaW5kEhwKGE1BTkRBVEVfS0lORF9VTlNQRUNJRklFRBAAEhUKEU1BTkRBVEVfS0lORF9DQVJUEAESHwobTUFOREFURV9LSU5EX0NIQVJHRV9SRUNFSVBUEAISIwofTUFOREFURV9LSU5EX09SREVSX0NPTkZJUk1BVElPThADEiUKIU1BTkRBVEVfS0lORF9ERUxJVkVSWV9BVFRFU1RBVElPThAEKogCChNSZWN1cnJlbmNlRnJlcXVlbmN5EiQKIFJFQ1VSUkVOQ0VfRlJFUVVFTkNZX1VOU1BFQ0lGSUVEEAASHgoaUkVDVVJSRU5DRV9GUkVRVUVOQ1lfREFJTFkQARIfChtSRUNVUlJFTkNFX0ZSRVFVRU5DWV9XRUVLTFkQAhIhCh1SRUNVUlJFTkNFX0ZSRVFVRU5DWV9CSVdFRUtMWRADEiAKHFJFQ1VSUkVOQ0VfRlJFUVVFTkNZX01PTlRITFkQBBIiCh5SRUNVUlJFTkNFX0ZSRVFVRU5DWV9RVUFSVEVSTFkQBRIhCh1SRUNVUlJFTkNFX0ZSRVFVRU5DWV9BTk5VQUxMWRAGYgZwcm90bzM", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * The refusal of a request. A business refusal is an answer, not an error:
@@ -47,27 +47,19 @@ export const RefusalSchema: GenMessage<Refusal> = /*@__PURE__*/
 /**
  * The end user and optional calling AI agent that the merchant authenticated in
  * its own middleware. The processor trusts the merchant for it and scopes the
- * cart and the checkout to `sub`.
+ * quote and the checkout to `sub`.
  *
  * @generated from message mcp_payments.common.v1.Caller
  */
 export type Caller = Message<"mcp_payments.common.v1.Caller"> & {
   /**
    * The subject of the end user, as the merchant authenticated it
-   * (`token.sub`).
+   * (`token.sub`). It is the `sub` of the CartMandate that a frozen quote of
+   * this caller signs.
    *
    * @generated from field: string sub = 1;
    */
   sub: string;
-
-  /**
-   * Deprecated: opaque per-merchant OAuth `client_id` / `azp` is no longer
-   * required. Use `client_resource` to identify the calling agent.
-   *
-   * @generated from field: string client_id = 2 [deprecated = true];
-   * @deprecated
-   */
-  clientId: string;
 
   /**
    * Optional canonical HTTPS resource URL (or CIMD URL) of the calling AI agent
@@ -137,66 +129,6 @@ export const ActorSchema: GenMessage<Actor> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 3);
 
 /**
- * A card on file for one merchant and one customer. It never carries a card
- * number or a security code.
- *
- * @generated from message mcp_payments.common.v1.SavedCard
- */
-export type SavedCard = Message<"mcp_payments.common.v1.SavedCard"> & {
-  /**
-   * The merchant-scoped id of the vaulted card.
-   *
-   * @generated from field: string card_id = 1;
-   */
-  cardId: string;
-
-  /**
-   * @generated from field: string brand = 2;
-   */
-  brand: string;
-
-  /**
-   * @generated from field: string last4 = 3;
-   */
-  last4: string;
-
-  /**
-   * @generated from field: int32 exp_month = 4;
-   */
-  expMonth: number;
-
-  /**
-   * @generated from field: int32 exp_year = 5;
-   */
-  expYear: number;
-
-  /**
-   * @generated from field: optional string label = 6;
-   */
-  label?: string | undefined;
-
-  /**
-   * @generated from field: optional bool is_default = 7;
-   */
-  isDefault?: boolean | undefined;
-
-  /**
-   * True when the buyer let the merchant charge this card without a new
-   * approval.
-   *
-   * @generated from field: optional bool auto_charge_allowed = 8;
-   */
-  autoChargeAllowed?: boolean | undefined;
-};
-
-/**
- * Describes the message mcp_payments.common.v1.SavedCard.
- * Use `create(SavedCardSchema)` to create a new message.
- */
-export const SavedCardSchema: GenMessage<SavedCard> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_common_v1_common, 4);
-
-/**
  * One unsigned mandate or charge receipt that the server prepared for the
  * merchant's client signer. The client signs `canonical_claims_json` as a
  * compact JWS with header `typ = jwt_type` and returns it in `SignedMandate`.
@@ -229,7 +161,7 @@ export type UnsignedMandate = Message<"mcp_payments.common.v1.UnsignedMandate"> 
  * Use `create(UnsignedMandateSchema)` to create a new message.
  */
 export const UnsignedMandateSchema: GenMessage<UnsignedMandate> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_common_v1_common, 5);
+  messageDesc(file_mcp_payments_common_v1_common, 4);
 
 /**
  * One compact JWS signed by the merchant's client signer in response to
@@ -254,7 +186,7 @@ export type SignedMandate = Message<"mcp_payments.common.v1.SignedMandate"> & {
  * Use `create(SignedMandateSchema)` to create a new message.
  */
 export const SignedMandateSchema: GenMessage<SignedMandate> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_common_v1_common, 6);
+  messageDesc(file_mcp_payments_common_v1_common, 5);
 
 /**
  * Server response requesting the client to sign one or more prepared artifacts
@@ -281,7 +213,7 @@ export type SigningRequired = Message<"mcp_payments.common.v1.SigningRequired"> 
  * Use `create(SigningRequiredSchema)` to create a new message.
  */
 export const SigningRequiredSchema: GenMessage<SigningRequired> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_common_v1_common, 7);
+  messageDesc(file_mcp_payments_common_v1_common, 6);
 
 /**
  * A line with one known amount.
@@ -303,17 +235,21 @@ export type FixedPrice = Message<"mcp_payments.common.v1.FixedPrice"> & {
  * Use `create(FixedPriceSchema)` to create a new message.
  */
 export const FixedPriceSchema: GenMessage<FixedPrice> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_common_v1_common, 8);
+  messageDesc(file_mcp_payments_common_v1_common, 7);
 
 /**
- * Structured unit rate for a linearly metered variable line (for example, 20
- * cents per 1 "gpu_minute", or 2 cents per 1000 "token" for sub-cent rates).
+ * The signed rate of a metered line: `unit_price_cents` for every `per_units`
+ * units of `unit`, for example 20 cents per 1 "gpu_minute", 2 cents per 1000
+ * "token", or 5 cents per 1 "call" for a fee per call. A charge on a metered
+ * line reports only `ChargeUsage`, and the processor computes its amount as
+ * `round_half_up(quantity * unit_price_cents / per_units)`, at least 1 cent,
+ * less any remaining discount on the line.
  *
  * @generated from message mcp_payments.common.v1.UnitRate
  */
 export type UnitRate = Message<"mcp_payments.common.v1.UnitRate"> & {
   /**
-   * Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
+   * Machine-readable billing unit (e.g. "gpu_minute", "token", "call"), 1
    * to 64 non-blank characters.
    *
    * @generated from field: string unit = 1;
@@ -334,6 +270,16 @@ export type UnitRate = Message<"mcp_payments.common.v1.UnitRate"> & {
    * @generated from field: optional int64 per_units = 3;
    */
   perUnits?: bigint | undefined;
+
+  /**
+   * The estimate of the merchant of the units the line will bill (positive
+   * decimal string, e.g. "10" or "2.5"). When `VariablePrice.expected_cents`
+   * is absent, the line counts `round(estimated_units * unit_price_cents /
+   * per_units)` toward `expected_total_cents`.
+   *
+   * @generated from field: optional string estimated_units = 4;
+   */
+  estimatedUnits?: string | undefined;
 };
 
 /**
@@ -341,10 +287,33 @@ export type UnitRate = Message<"mcp_payments.common.v1.UnitRate"> & {
  * Use `create(UnitRateSchema)` to create a new message.
  */
 export const UnitRateSchema: GenMessage<UnitRate> = /*@__PURE__*/
+  messageDesc(file_mcp_payments_common_v1_common, 8);
+
+/**
+ * The cap of a variable line: the merchant bills an open amount on each
+ * charge, up to `max_cents_per_charge`.
+ *
+ * @generated from message mcp_payments.common.v1.OpenAmount
+ */
+export type OpenAmount = Message<"mcp_payments.common.v1.OpenAmount"> & {
+  /**
+   * The most one charge on the line bills before discounts, in integer cents
+   * (positive integer >= 1).
+   *
+   * @generated from field: int64 max_cents_per_charge = 1;
+   */
+  maxCentsPerCharge: bigint;
+};
+
+/**
+ * Describes the message mcp_payments.common.v1.OpenAmount.
+ * Use `create(OpenAmountSchema)` to create a new message.
+ */
+export const OpenAmountSchema: GenMessage<OpenAmount> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 9);
 
 /**
- * Structured billed usage for a charge on a variable (or metered) cart line.
+ * The billed usage of a charge on a metered line.
  *
  * @generated from message mcp_payments.common.v1.ChargeUsage
  */
@@ -360,8 +329,8 @@ export type ChargeUsage = Message<"mcp_payments.common.v1.ChargeUsage"> & {
 
   /**
    * Machine-readable billing unit (e.g. "gpu_minute", "token", "request"), 1
-   * to 64 non-blank characters. Must match `VariablePrice.rate.unit` when the
-   * cart line declares a structured rate.
+   * to 64 non-blank characters. Must equal `VariablePrice.rate.unit` of the
+   * metered line it bills.
    *
    * @generated from field: string unit = 2;
    */
@@ -390,15 +359,16 @@ export const ChargeUsageSchema: GenMessage<ChargeUsage> = /*@__PURE__*/
   messageDesc(file_mcp_payments_common_v1_common, 10);
 
 /**
- * A line item whose amount the merchant learns only when it bills, for example
- * usage or a dynamic bid/fee.
+ * A line item whose amount the merchant learns only when it bills. A metered
+ * line (`rate`) bills a signed rate times the units of each charge; a variable
+ * line (`open`) bills an open amount up to a cap per charge.
  *
  * @generated from message mcp_payments.common.v1.VariablePrice
  */
 export type VariablePrice = Message<"mcp_payments.common.v1.VariablePrice"> & {
   /**
    * Plain text that the wallet shows the buyer, for example "$0.20 per GPU
-   * minute, billed as used"; 1 to 280 characters.
+   * minute, billed as used"; 1 to 280 characters. Required for both kinds.
    *
    * @generated from field: string billing_terms = 1;
    */
@@ -406,32 +376,38 @@ export type VariablePrice = Message<"mcp_payments.common.v1.VariablePrice"> & {
 
   /**
    * The estimate of the merchant of what the line item will bill, in integer
-   * cents. It counts toward the predicted budget; absent derives from
-   * `rate * estimated_units` when both are set, else 0. It caps no charge.
+   * cents. It counts toward the expected total; absent derives from
+   * `rate.unit_price_cents * rate.estimated_units` on a metered line, else 0.
+   * It caps no charge.
    *
-   * @generated from field: optional int64 quote_cents = 2;
+   * @generated from field: optional int64 expected_cents = 2;
    */
-  quoteCents?: bigint | undefined;
+  expectedCents?: bigint | undefined;
 
   /**
-   * Optional machine-checkable unit rate. When set, every charge on this line
-   * item must declare matching `ChargeUsage.unit`, and both engine and
-   * processor verify billed cents against `quantity * unit_price_cents / per_units`
-   * (after any remaining cart discount targeting this line item).
+   * Exactly one kind.
    *
-   * @generated from field: mcp_payments.common.v1.UnitRate rate = 3;
+   * @generated from oneof mcp_payments.common.v1.VariablePrice.kind
    */
-  rate?: UnitRate | undefined;
-
-  /**
-   * Optional estimated unit quantity (positive decimal string, e.g. "10" or
-   * "2.5") paired with `rate`. When `quote_cents` is absent, contributes
-   * `round(estimated_units * unit_price_cents / per_units)` to
-   * `predicted_budget_cents`.
-   *
-   * @generated from field: optional string estimated_units = 4;
-   */
-  estimatedUnits?: string | undefined;
+  kind: {
+    /**
+     * Metered: a charge reports `ChargeUsage` in `rate.unit`, and its amount
+     * is the rate times the units.
+     *
+     * @generated from field: mcp_payments.common.v1.UnitRate rate = 3;
+     */
+    value: UnitRate;
+    case: "rate";
+  } | {
+    /**
+     * Variable: a charge reports `amount_cents` of at most
+     * `open.max_cents_per_charge`.
+     *
+     * @generated from field: mcp_payments.common.v1.OpenAmount open = 5;
+     */
+    value: OpenAmount;
+    case: "open";
+  } | { case: undefined; value?: undefined };
 };
 
 /**
@@ -462,12 +438,12 @@ export type RecurringPrice = Message<"mcp_payments.common.v1.RecurringPrice"> & 
 
   /**
    * The estimate of the merchant of what the line item will bill over its
-   * expected term, in integer cents. It counts toward the predicted budget;
+   * expected term, in integer cents. It counts toward the expected total;
    * absent counts as one period, `amount_cents`. It limits no period.
    *
-   * @generated from field: optional int64 quote_cents = 3;
+   * @generated from field: optional int64 expected_cents = 3;
    */
-  quoteCents?: bigint | undefined;
+  expectedCents?: bigint | undefined;
 };
 
 /**
@@ -592,8 +568,8 @@ export type LineItem = Message<"mcp_payments.common.v1.LineItem"> & {
   price?: LineItemPrice | undefined;
 
   /**
-   * Set exclusively on discount line items (`DiscountProduct` +
-   * `DiscountPrice`): the `id` of the target line item in the cart that this
+   * Set exclusively on discount line items (`DiscountLineItem` +
+   * `DiscountPrice`): the `id` of the target line item in the quote that this
    * discount applies to.
    *
    * @generated from field: optional string applies_to_id = 9;
@@ -610,8 +586,8 @@ export const LineItemSchema: GenMessage<LineItem> = /*@__PURE__*/
 
 /**
  * Why the processor refused the request. An authentication failure (a missing or
- * unknown API key) is the RPC error UNAUTHENTICATED, so this enum has no
- * value for it.
+ * unknown API key) is the RPC error UNAUTHENTICATED, and a processor that does
+ * not answer is the RPC error UNAVAILABLE, so this enum has no value for them.
  *
  * @generated from enum mcp_payments.common.v1.RefusalCode
  */
@@ -622,109 +598,104 @@ export enum RefusalCode {
   UNSPECIFIED = 0,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CALLER_UNAUTHENTICATED = 1;
+   * @generated from enum value: REFUSAL_CODE_CALLER_UNAUTHENTICATED = 1;
    */
-  AP2_CALLER_UNAUTHENTICATED = 1,
+  CALLER_UNAUTHENTICATED = 1,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_OWNER_MISMATCH = 2;
+   * @generated from enum value: REFUSAL_CODE_OWNER_MISMATCH = 2;
    */
-  AP2_OWNER_MISMATCH = 2,
+  OWNER_MISMATCH = 2,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_MANDATE_MISSING = 3;
+   * @generated from enum value: REFUSAL_CODE_CHECKOUT_NOT_APPROVED = 3;
    */
-  AP2_MANDATE_MISSING = 3,
+  CHECKOUT_NOT_APPROVED = 3,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_PAYMENT_RECEIPT_MISSING = 4;
+   * @generated from enum value: REFUSAL_CODE_PAYMENT_RECEIPT_MISSING = 4;
    */
-  AP2_PAYMENT_RECEIPT_MISSING = 4,
+  PAYMENT_RECEIPT_MISSING = 4,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_PAYMENT_RECEIPT_INVALID = 5;
+   * @generated from enum value: REFUSAL_CODE_PAYMENT_RECEIPT_INVALID = 5;
    */
-  AP2_PAYMENT_RECEIPT_INVALID = 5,
+  PAYMENT_RECEIPT_INVALID = 5,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_PROCESSOR_NOT_ACCEPTED = 6;
+   * @generated from enum value: REFUSAL_CODE_PROCESSOR_NOT_ACCEPTED = 6;
    */
-  AP2_PROCESSOR_NOT_ACCEPTED = 6,
+  PROCESSOR_NOT_ACCEPTED = 6,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_PRODUCT_UNAVAILABLE = 7;
+   * @generated from enum value: REFUSAL_CODE_LINE_ITEM_UNAVAILABLE = 7;
    */
-  AP2_PRODUCT_UNAVAILABLE = 7,
+  LINE_ITEM_UNAVAILABLE = 7,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CART_EMPTY = 8;
+   * @generated from enum value: REFUSAL_CODE_QUOTE_EMPTY = 8;
    */
-  AP2_CART_EMPTY = 8,
+  QUOTE_EMPTY = 8,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CART_FROZEN = 9;
+   * @generated from enum value: REFUSAL_CODE_QUOTE_FROZEN = 9;
    */
-  AP2_CART_FROZEN = 9,
+  QUOTE_FROZEN = 9,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CART_LINES_CONFLICT = 10;
+   * @generated from enum value: REFUSAL_CODE_QUOTE_LINE_ITEMS_CONFLICT = 10;
    */
-  AP2_CART_LINES_CONFLICT = 10,
+  QUOTE_LINE_ITEMS_CONFLICT = 10,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_EVENT_ADMISSION_FAILED = 11;
+   * @generated from enum value: REFUSAL_CODE_QUOTE_CHANGED = 13;
    */
-  AP2_EVENT_ADMISSION_FAILED = 11,
+  QUOTE_CHANGED = 13,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CART_HASH_MISMATCH = 13;
+   * @generated from enum value: REFUSAL_CODE_TOOL_CONTRACT_CHANGED = 14;
    */
-  AP2_CART_HASH_MISMATCH = 13,
+  TOOL_CONTRACT_CHANGED = 14,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_TOOL_REVISION_CHANGED = 14;
+   * @generated from enum value: REFUSAL_CODE_TOOL_ARGUMENTS_CHANGED = 15;
    */
-  AP2_TOOL_REVISION_CHANGED = 14,
+  TOOL_ARGUMENTS_CHANGED = 15,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_ARGS_HASH_MISMATCH = 15;
+   * @generated from enum value: REFUSAL_CODE_APPROVAL_REPLAYED = 16;
    */
-  AP2_ARGS_HASH_MISMATCH = 15,
+  APPROVAL_REPLAYED = 16,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_MANDATE_REPLAYED = 16;
+   * @generated from enum value: REFUSAL_CODE_APPROVAL_EXPIRED = 17;
    */
-  AP2_MANDATE_REPLAYED = 16,
+  APPROVAL_EXPIRED = 17,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_MANDATE_EXPIRED = 17;
+   * @generated from enum value: REFUSAL_CODE_ENVIRONMENT_MISMATCH = 18;
    */
-  AP2_MANDATE_EXPIRED = 17,
+  ENVIRONMENT_MISMATCH = 18,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_ENVIRONMENT_MISMATCH = 18;
+   * @generated from enum value: REFUSAL_CODE_BUYER_FIELDS_MISSING = 19;
    */
-  AP2_ENVIRONMENT_MISMATCH = 18,
+  BUYER_FIELDS_MISSING = 19,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_BUYER_FIELDS_MISSING = 19;
+   * @generated from enum value: REFUSAL_CODE_BUYER_IDENTITY_MISMATCH = 20;
    */
-  AP2_BUYER_FIELDS_MISSING = 19,
+  BUYER_IDENTITY_MISMATCH = 20,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_BUYER_IDENTITY_MISMATCH = 20;
+   * @generated from enum value: REFUSAL_CODE_CHECKOUT_CLOSED = 21;
    */
-  AP2_BUYER_IDENTITY_MISMATCH = 20,
+  CHECKOUT_CLOSED = 21,
 
   /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CHECKOUT_CLOSED = 21;
+   * @generated from enum value: REFUSAL_CODE_CHARGE_INVALID = 22;
    */
-  AP2_CHECKOUT_CLOSED = 21,
-
-  /**
-   * @generated from enum value: REFUSAL_CODE_AP2_CHARGE_INVALID = 22;
-   */
-  AP2_CHARGE_INVALID = 22,
+  CHARGE_INVALID = 22,
 
   /**
    * @generated from enum value: REFUSAL_CODE_STORE_CONFLICT = 23;
@@ -740,6 +711,53 @@ export enum RefusalCode {
    * @generated from enum value: REFUSAL_CODE_NOT_FOUND = 25;
    */
   NOT_FOUND = 25,
+
+  /**
+   * The quote has no frozen checkout: freeze it before the checkout.
+   *
+   * @generated from enum value: REFUSAL_CODE_QUOTE_NOT_FROZEN = 26;
+   */
+  QUOTE_NOT_FROZEN = 26,
+
+  /**
+   * The cart does not accept the wallet that signed the payment mandate, or
+   * the processor has no key for its issuer.
+   *
+   * @generated from enum value: REFUSAL_CODE_WALLET_NOT_ACCEPTED = 27;
+   */
+  WALLET_NOT_ACCEPTED = 27,
+
+  /**
+   * The card rail declined the payment instrument of the approval.
+   *
+   * @generated from enum value: REFUSAL_CODE_INSTRUMENT_DECLINED = 28;
+   */
+  INSTRUMENT_DECLINED = 28,
+
+  /**
+   * The processor reports a declined checkout without the rejection receipt
+   * that it signed.
+   *
+   * @generated from enum value: REFUSAL_CODE_REJECTION_RECEIPT_MISSING = 29;
+   */
+  REJECTION_RECEIPT_MISSING = 29,
+
+  /**
+   * A dispute on the checkout is open, so its evidence cannot change.
+   *
+   * @generated from enum value: REFUSAL_CODE_DISPUTE_OPEN = 30;
+   */
+  DISPUTE_OPEN = 30,
+
+  /**
+   * The wallet declined the top-up that this idempotency key asked for. The
+   * checkout stays authorized under its live payment mandate, and a repeat of
+   * the key on a charge, a subscription or a pricing update opens no new
+   * top-up.
+   *
+   * @generated from enum value: REFUSAL_CODE_TOP_UP_DECLINED = 31;
+   */
+  TOP_UP_DECLINED = 31,
 }
 
 /**
@@ -749,7 +767,7 @@ export const RefusalCodeSchema: GenEnum<RefusalCode> = /*@__PURE__*/
   enumDesc(file_mcp_payments_common_v1_common, 0);
 
 /**
- * A buyer field that a cart may request and a wallet may disclose.
+ * A buyer field that a quote may request and a wallet may disclose.
  *
  * @generated from enum mcp_payments.common.v1.BuyerField
  */

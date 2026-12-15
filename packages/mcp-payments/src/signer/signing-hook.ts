@@ -6,12 +6,12 @@
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {SignedMandateSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {mandateKindCodec, type SignableMandateKind, type SignedMandate, type UnsignedMandate, type WireUnsignedMandate} from '../lib/proto.js';
-import {LaneManagedApiError} from '../transport/connect.js';
+import {LanePaymentsError} from '../transport/connect.js';
 import type {Signer} from './signers.js';
 
 const TEXT_DECODER = new TextDecoder('utf-8', {fatal: true});
 
-const badAnswer = (message: string) => new LaneManagedApiError(502, message, undefined, {code: 'internal'});
+const badAnswer = (message: string) => new LanePaymentsError(502, message, undefined, {code: 'internal'});
 
 /**
  * Answers, for each mandate kind that one rpc signs, the check of a prepared mandate against the call: the name of
@@ -20,7 +20,7 @@ const badAnswer = (message: string) => new LaneManagedApiError(502, message, und
 export type PreparedChecks = Partial<Record<SignableMandateKind, (mandate: UnsignedMandate) => string | undefined>>;
 
 /**
- * Decodes the unsigned mandates of a `SigningRequired` answer. Throws `LaneManagedApiError` with status 502 and code
+ * Decodes the unsigned mandates of a `SigningRequired` answer. Throws `LanePaymentsError` with status 502 and code
  * `internal` for an empty list, a blank `jwt_type`, or claims that are not UTF-8 JSON of an object.
  */
 export function parseUnsignedMandates(mandates: readonly WireUnsignedMandate[], field = 'signing_required'): UnsignedMandate[] {
@@ -51,7 +51,7 @@ export function signedMandatesToProto(mandates: readonly SignedMandate[]): Messa
 /**
  * Answers the mandates of the `SigningRequired` answer of `rpc` after it checks every one against the call: each kind
  * in `checks` comes exactly once and no other kind comes, each check passes, and each `checkout_id` claim equals the
- * `checkout_id` of the answer when the answer sets one. A failed check throws `LaneManagedApiError` with status 502
+ * `checkout_id` of the answer when the answer sets one. A failed check throws `LanePaymentsError` with status 502
  * and code `internal` that names the field and no claim value.
  */
 export function checkPreparedMandates(

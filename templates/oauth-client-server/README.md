@@ -41,8 +41,7 @@ Keep secrets in `.env` (ignored by `.gitignore` along with `.env.*` and `.oauth-
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `LANE_API_KEY` | Yes* | Lane merchant API key (`lane_org_sk_test_...` or `lane_org_sk_live_...`); required unless `LANE_CLIENT_ID` + `LANE_CLIENT_SECRET` are set |
-| `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET` | Yes* | Alternative HTTP Basic server credentials |
+| `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET` | Yes | Per-server Lane merchant credentials (`lane_cid_...` and `lane_cs_...`) |
 | `RESOURCE` | Deploy | Canonical public HTTPS MCP endpoint URL (defaults to `http://127.0.0.1:${PORT}/mcp`) |
 | `PORT` | No | Listening port (default `3001`) |
 | `OAUTH_ISSUER` | Production | OAuth 2.1 / OIDC issuer URL (for example `https://auth.getonlane.com` or your IdP); omit on localhost to use the built-in dev AS |
@@ -68,7 +67,7 @@ Terminal 1 (start server with built-in local dev OAuth 2.1 AS):
 
 ```bash
 pnpm install
-LANE_API_KEY=lane_org_sk_test_... pnpm dev:server
+LANE_CLIENT_ID=lane_cid_test_... LANE_CLIENT_SECRET=lane_cs_test_... pnpm dev:server
 ```
 
 Terminal 2 (connect with the OAuth 2.1 CLI client via DCR + PKCE):

@@ -1,15 +1,15 @@
 /**
  * @file `updatePricing`, which submits or adjusts variable line item prices (or a budget-only checkout's
- * predicted total or budget ceiling) on an authorized checkout without emitting a billing event. The processor updates
+ * expected total or budget ceiling) on an authorized checkout without emitting a billing event. The processor updates
  * its internal authorization silently when the live payment mandate covers the updated pricing, or returns a
  * wallet/card reauthorization handoff when buyer approval is required.
  */
 
-import type {VariablePriceAdjustment} from '../catalog/cart.js';
+import type {VariablePriceAdjustment} from '../line-items/quote.js';
 import {authorizationOf, Checkout, type AuthorizationSummary} from '../checkout/checkout.js';
 import {ACTOR} from '../checkout/identities.js';
 import {centsFromProto} from '../lib/proto.js';
-import {LaneManagedApiError} from '../transport/connect.js';
+import {LanePaymentsError} from '../transport/connect.js';
 import {
   checkedCents,
   reauthorizationResult,
@@ -27,7 +27,7 @@ export type UpdatePricingOptions = {
   /** Submissions or adjustments to variable line item prices or estimated units (for checkouts with line items). */
   lineItems?: readonly VariablePriceAdjustment[];
   /** Updated expected total in integer cents (`>= 0`) for a budget-only checkout with no line items. */
-  predictedBudgetCents?: number;
+  expectedTotalCents?: number;
   /** Optional new total budget ceiling in integer cents (`>= 1`). */
   budgetCents?: number;
   /** Optional buyer-facing reason displayed by the wallet when buyer reauthorization is required. */
@@ -44,8 +44,8 @@ export type PricingUpdatedResult = {
   checkoutId: string;
   paymentMandateId: string;
   paymentId?: string;
-  /** Updated predicted total of the checkout in integer cents. */
-  predictedBudgetCents: number;
+  /** Updated expected total of the checkout in integer cents. */
+  expectedTotalCents: number;
   /** `true` when a replacement buyer payment mandate completed for this update; `false` when the existing live mandate covered it. */
   reauthorized: boolean;
   checkout: Checkout;
@@ -60,16 +60,16 @@ export type UpdatePricingResult =
 
 const PRICING_REAUTH_NEXT_STEP = {
   wallet:
-    'Reauthorization is required. Invoke the wallet tool in supported_payment_methods or ask the user to approve at approval_url, then retry the call.',
+    'Reauthorization is required. Call the tool of a wallet in wallets with the checkout_url, or share the approval_url of the hosted wallet, then retry the call.',
   hosted:
-    'Reauthorization is required. Ask the user to approve the updated authorization at approval_url, then retry the call.',
+    'Reauthorization is required. Share the approval_url of the hosted wallet in wallets for the updated authorization, then retry the call.',
 } as const;
 
 /**
- * Submits or adjusts variable line item prices (or a budget-only checkout's predicted total or budget ceiling) on an
+ * Submits or adjusts variable line item prices (or a budget-only checkout's expected total or budget ceiling) on an
  * authorized checkout without emitting a billing event. When the live payment mandate covers the updated pricing and
  * `forceApproval` is not set, the processor handles any internal authorization refresh transparently and answers
- * `'updated'`; otherwise it returns `'reauthorization_required'` with wallet MCP tools and `approvalUrl`.
+ * `'updated'`; otherwise it returns `'reauthorization_required'` with the `checkoutUrl` and the `wallets` that can approve.
  */
 export async function updatePricing(
   on: Acting,
@@ -78,16 +78,16 @@ export async function updatePricing(
   if (typeof options.checkoutId !== 'string' || options.checkoutId.trim() === '') {
     throw new TypeError('updatePricing requires a non-empty checkoutId');
   }
-  const predictedBudgetCents = checkedCents(options.predictedBudgetCents, 'predictedBudgetCents', {min: 0});
+  const expectedTotalCents = checkedCents(options.expectedTotalCents, 'expectedTotalCents', {min: 0});
   const budgetCents = checkedCents(options.budgetCents, 'budgetCents', {min: 1});
   const lineItemPrices = (options.lineItems ?? []).map((item, i) => {
     if (typeof item.lineItemId !== 'string' || item.lineItemId.trim() === '') {
       throw Object.assign(new TypeError(`lineItems[${i}].lineItemId must be a non-empty string`), {code: 'invalid_request'});
     }
-    const quoteCents = checkedCents(item.quoteCents, `lineItems[${i}].quoteCents`, {min: 0});
+    const expectedCents = checkedCents(item.expectedCents, `lineItems[${i}].expectedCents`, {min: 0});
     return {
       lineItemId: item.lineItemId,
-      ...(quoteCents !== undefined ? {quoteCents} : {}),
+      ...(expectedCents !== undefined ? {expectedCents} : {}),
       ...(item.estimatedUnits !== undefined ? {estimatedUnits: item.estimatedUnits} : {}),
     };
   });
@@ -97,7 +97,7 @@ export async function updatePricing(
     checkoutId: options.checkoutId,
     actor: ACTOR.toProto(on.actor),
     ...(lineItemPrices.length > 0 ? {lineItemPrices} : {}),
-    ...(predictedBudgetCents !== undefined ? {predictedBudgetCents} : {}),
+    ...(expectedTotalCents !== undefined ? {expectedTotalCents} : {}),
     ...(budgetCents !== undefined ? {budgetCents} : {}),
     ...(options.reason !== undefined ? {reason: options.reason} : {}),
     ...(options.forceApproval ? {forceApproval: true} : {}),
@@ -110,14 +110,14 @@ export async function updatePricing(
       return statusRefused(o.errorCode, o.message);
     case 'updated': {
       if (!o.value.checkout) {
-        throw new LaneManagedApiError(502, 'UpdateCheckoutPricing updated response is missing checkout', undefined, {code: 'internal'});
+        throw new LanePaymentsError(502, 'UpdateCheckoutPricing updated response is missing checkout', undefined, {code: 'internal'});
       }
       return {
         status: 'updated',
         checkoutId: o.value.checkoutId,
         paymentMandateId: o.value.paymentMandateId,
         ...(o.value.paymentId ? {paymentId: o.value.paymentId} : {}),
-        predictedBudgetCents: centsFromProto(o.value.predictedBudgetCents, 'pricing.predicted_budget_cents'),
+        expectedTotalCents: centsFromProto(o.value.expectedTotalCents, 'pricing.expected_total_cents'),
         reauthorized: o.value.reauthorized,
         checkout: Checkout.fromProto(o.value.checkout, 'pricing.checkout'),
         authorization: authorizationOf(o.value.authorization),

@@ -1,6 +1,6 @@
 /**
- * @file Startup configuration for the `mcp-use` starter template. Fails fast if `LANE_API_KEY` is missing or
- * `RESOURCE` uses an unsafe URL scheme.
+ * @file Startup configuration for the `mcp-use` starter template. Fails fast if `LANE_CLIENT_ID` or
+ * `LANE_CLIENT_SECRET` is missing or `RESOURCE` uses an unsafe URL scheme.
  */
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -9,28 +9,34 @@ const CLIENT_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 /** Validated runtime configuration required before the MCP server starts listening. */
 export type TemplateConfig = {
   readonly port: number;
-  readonly apiKey: string;
-  readonly clientId?: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
   readonly resource: URL;
 };
 
 /**
- * Reads and validates `LANE_API_KEY`, optional `LANE_CLIENT_ID`, optional `PORT` (default `3000`), and optional
- * `RESOURCE` (default `http://localhost:${port}/mcp`). Throws an actionable setup error when `LANE_API_KEY` is missing,
- * `LANE_CLIENT_ID` is malformed, or `RESOURCE` is not an `https:` URL (or `http:` on localhost).
+ * Reads and validates `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET`, optional `PORT` (default `3000`), and optional
+ * `RESOURCE` (default `http://localhost:${port}/mcp`). Throws an actionable setup error when `LANE_CLIENT_ID` or
+ * `LANE_CLIENT_SECRET` is missing, `LANE_CLIENT_ID` is malformed, or `RESOURCE` is not an `https:` URL (or `http:` on
+ * localhost).
  */
 export function readTemplateConfig(env: Readonly<Record<string, string | undefined>> = process.env): TemplateConfig {
-  const apiKey = env.LANE_API_KEY?.trim() ?? '';
-  if (!apiKey) {
+  const clientId = env.LANE_CLIENT_ID?.trim() ?? '';
+  if (!clientId) {
     throw new Error(
-      'Missing LANE_API_KEY. Create an org and API key in the Lane Console (https://console.getonlane.com/onboarding?products=acceptance), enable sandbox or live payments under Payouts, and set LANE_API_KEY.',
+      'Missing LANE_CLIENT_ID. Create a server credential in the Lane Console (https://console.getonlane.com/keys) and set LANE_CLIENT_ID and LANE_CLIENT_SECRET.',
+    );
+  }
+  if (!CLIENT_ID_PATTERN.test(clientId)) {
+    throw new Error(
+      `Invalid LANE_CLIENT_ID "${clientId}": expected 1-128 characters of letters, digits, ".", "_" or "-".`,
     );
   }
 
-  const rawClientId = env.LANE_CLIENT_ID?.trim();
-  if (rawClientId && !CLIENT_ID_PATTERN.test(rawClientId)) {
+  const clientSecret = env.LANE_CLIENT_SECRET?.trim() ?? '';
+  if (!clientSecret) {
     throw new Error(
-      `Invalid LANE_CLIENT_ID "${rawClientId}": expected 1-128 characters of letters, digits, ".", "_" or "-".`,
+      'Missing LANE_CLIENT_SECRET. Create a server credential in the Lane Console (https://console.getonlane.com/keys) and set LANE_CLIENT_ID and LANE_CLIENT_SECRET.',
     );
   }
 
@@ -54,5 +60,5 @@ export function readTemplateConfig(env: Readonly<Record<string, string | undefin
     throw new Error(`RESOURCE must use https, or http on localhost (got "${resource.href}").`);
   }
 
-  return {port, apiKey, ...(rawClientId ? {clientId: rawClientId} : {}), resource};
+  return {port, clientId, clientSecret, resource};
 }

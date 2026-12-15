@@ -5,8 +5,8 @@
 
 import {createHash} from 'node:crypto';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
-import {BillingSessionSnapshot, cartDiscountRefusal} from '../catalog/cart.js';
-import {lineItemFromWire, type LineItem} from '../catalog/prices.js';
+import {QuoteSnapshot, quoteDiscountRefusal} from '../line-items/quote.js';
+import {lineItemFromWire, type LineItem} from '../line-items/prices.js';
 import {ALLOWED_SIG_ALGS, CURRENCY, type PaymentEnvironment} from '../definitions.js';
 import {Ap2CryptoError, decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
@@ -25,6 +25,13 @@ export type CartMandateToolCall = {
   args_hash: string;
 };
 
+/** The tool and the contract hash that one line of a cart pays for, in a cart that serves many calls of several tools. */
+export type CartMandateLineTool = {
+  line_item_id: string;
+  tool_name: string;
+  contract_hash: string;
+};
+
 /**
  * Deterministic `sha256:<hex>` hash over the canonical economic, line-item, budget, and
  * tool-call terms of a paid MCP tool `CartMandate`.
@@ -35,26 +42,28 @@ export function computeCartHash(input: {
   sessionOwner: string;
   environment?: PaymentEnvironment;
   toolCall: CartMandateToolCall;
+  lineTools?: readonly CartMandateLineTool[];
   lineItems: readonly LineItem[];
   maximumTotalCents: number;
-  predictedBudgetCents?: number;
+  expectedTotalCents?: number;
   description?: string;
   requestedBuyerFields?: readonly BuyerField[];
   extensions?: JsonExtensions;
   mandateLinks?: readonly MandateLink[];
   acceptedProcessors: readonly string[];
+  acceptedWallets?: readonly string[];
 }): string {
   if (!input.checkoutId) {
     throw new TypeError('computeCartHash requires checkoutId');
   }
-  const predictedBudgetCents = input.predictedBudgetCents ?? input.maximumTotalCents;
+  const expectedTotalCents = input.expectedTotalCents ?? input.maximumTotalCents;
   const canonical: Record<string, unknown> = {
     accepted_processors: [...new Set(input.acceptedProcessors)].sort(),
     checkout_id: input.checkoutId,
     currency: CURRENCY,
     line_items: input.lineItems,
     maximum_total_cents: input.maximumTotalCents,
-    predicted_budget_cents: predictedBudgetCents,
+    expected_total_cents: expectedTotalCents,
     resource: input.resource,
     session_owner: input.sessionOwner,
     tool_call: {
@@ -63,7 +72,13 @@ export function computeCartHash(input: {
       tool_name: input.toolCall.tool_name,
     },
   };
+  if (input.lineTools !== undefined && input.lineTools.length > 0) {
+    canonical.line_tools = input.lineTools.map((l) => ({contract_hash: l.contract_hash, line_item_id: l.line_item_id, tool_name: l.tool_name}));
+  }
   if (input.environment !== undefined) canonical.environment = input.environment;
+  if (input.acceptedWallets !== undefined && input.acceptedWallets.length > 0) {
+    canonical.accepted_wallets = [...new Set(input.acceptedWallets)].sort();
+  }
   if (input.description !== undefined && input.description.trim() !== '') {
     canonical.description = input.description.trim();
   }
@@ -85,7 +100,7 @@ export function computeCartHash(input: {
 
 /**
  * The merchant-signed AP2 cart mandate of one checkout (`typ` `ap2+cart+jwt`, `vct` `mandate.checkout.1`). It holds
- * the optional line items, the predicted budget, the maximum in integer cents, the tool call, and the accepted
+ * the optional line items, the expected total, the maximum in integer cents, the tool call, and the accepted
  * processors. `iat` and `exp` are Unix seconds. Its id and its checkout id are `checkout_id`, and its `mandateHash`
  * is `cart_hash`. The engine constructs it in `requirePayment`; `fromJws` and `verifyJws` read one back.
  */
@@ -114,12 +129,14 @@ export class CartMandate extends AP2Mandate<'cart'> {
   declare readonly environment?: PaymentEnvironment;
   /** Bound MCP tool invocation (wire-level execution tamper lock). */
   readonly tool_call: CartMandateToolCall;
+  /** The tool of each line, for a cart that binds no single tool call and serves many calls of those tools. Committed into `cart_hash`. */
+  declare readonly line_tools?: readonly CartMandateLineTool[];
   /** Authoritative list of buyer-facing line item snapshots (may be empty for a budget-only checkout; zero merchant-private `metadata`). */
   readonly line_items: readonly LineItem[];
   /** Maximum budget requested by the merchant for this checkout, in integer cents. */
   readonly maximum_total_cents: number;
-  /** Predicted spend derived from `line_items` (including rated variable estimates) or explicit budget. */
-  readonly predicted_budget_cents: number;
+  /** Expected spend derived from `line_items` (including rated variable estimates) or explicit budget. */
+  readonly expected_total_cents: number;
   /** Optional buyer-facing checkout summary (especially useful for budget-only checkouts without line items). */
   declare readonly description?: string;
   /** Buyer fields the merchant requests; the wallet discloses them on `OpenPaymentMandate.buyer`. Committed into `cart_hash`. */
@@ -127,6 +144,8 @@ export class CartMandate extends AP2Mandate<'cart'> {
   /** Always `USD`: Lane prices every cart in USD. */
   readonly currency: typeof CURRENCY;
   readonly accepted_processors: readonly string[];
+  /** The issuers of the wallets whose payment mandate the cart accepts. Committed into `cart_hash`. */
+  declare readonly accepted_wallets?: readonly string[];
 
   constructor(
     init: AP2MandateBaseInit & {
@@ -140,13 +159,15 @@ export class CartMandate extends AP2Mandate<'cart'> {
       cart_hash: string;
       environment?: PaymentEnvironment;
       tool_call: CartMandateToolCall;
+      line_tools?: readonly CartMandateLineTool[];
       line_items: readonly LineItem[];
       maximum_total_cents: number;
-      predicted_budget_cents?: number;
+      expected_total_cents?: number;
       description?: string;
       requested_buyer_fields?: readonly BuyerField[];
       currency: typeof CURRENCY;
       accepted_processors: readonly string[];
+      accepted_wallets?: readonly string[];
     },
   ) {
     super(init);
@@ -154,9 +175,12 @@ export class CartMandate extends AP2Mandate<'cart'> {
     this.cart_hash = init.cart_hash;
     if (init.environment !== undefined) (this as {environment?: PaymentEnvironment}).environment = init.environment;
     this.tool_call = init.tool_call;
+    if (init.line_tools !== undefined && init.line_tools.length > 0) {
+      (this as {line_tools?: readonly CartMandateLineTool[]}).line_tools = init.line_tools;
+    }
     this.line_items = init.line_items.map(lineItemFromWire);
     this.maximum_total_cents = init.maximum_total_cents;
-    this.predicted_budget_cents = init.predicted_budget_cents ?? init.maximum_total_cents;
+    this.expected_total_cents = init.expected_total_cents ?? init.maximum_total_cents;
     if (init.description !== undefined && init.description.trim() !== '') {
       (this as {description?: string}).description = init.description.trim();
     }
@@ -167,18 +191,21 @@ export class CartMandate extends AP2Mandate<'cart'> {
     }
     this.currency = init.currency;
     this.accepted_processors = init.accepted_processors;
+    if (init.accepted_wallets !== undefined && init.accepted_wallets.length > 0) {
+      (this as {accepted_wallets?: readonly string[]}).accepted_wallets = [...new Set(init.accepted_wallets)];
+    }
   }
 
   /**
-   * What the cart is due now, in integer cents: `BillingSessionSnapshot.dueNowCents` of its line items.
+   * What the cart is due now, in integer cents: `QuoteSnapshot.dueNowCents` of its line items.
    */
   get dueNowCents(): number {
-    return new BillingSessionSnapshot(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
+    return new QuoteSnapshot(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
   }
 
-  /** What the line items sum to for the predicted budget: `BillingSessionSnapshot.predictedBudgetCents` of its line items. */
-  get predictedLineBudgetCents(): number {
-    return new BillingSessionSnapshot(this.line_items.map((lineItem) => ({lineItem}))).predictedBudgetCents;
+  /** What the line items sum to for the expected total: `QuoteSnapshot.expectedTotalCents` of its line items. */
+  get expectedLineTotalCents(): number {
+    return new QuoteSnapshot(this.line_items.map((lineItem) => ({lineItem}))).expectedTotalCents;
   }
 
   /** Recomputes the canonical `cart_hash` from this mandate's claims. */
@@ -189,14 +216,16 @@ export class CartMandate extends AP2Mandate<'cart'> {
       sessionOwner: this.sub,
       ...(this.environment !== undefined ? {environment: this.environment} : {}),
       toolCall: this.tool_call,
+      ...(this.line_tools ? {lineTools: this.line_tools} : {}),
       lineItems: this.line_items,
       maximumTotalCents: this.maximum_total_cents,
-      predictedBudgetCents: this.predicted_budget_cents,
+      expectedTotalCents: this.expected_total_cents,
       ...(this.description !== undefined ? {description: this.description} : {}),
       ...(this.requested_buyer_fields ? {requestedBuyerFields: this.requested_buyer_fields} : {}),
       ...(this.extensions ? {extensions: this.extensions} : {}),
       ...(this.mandate_links ? {mandateLinks: this.mandate_links} : {}),
       acceptedProcessors: this.accepted_processors,
+      ...(this.accepted_wallets ? {acceptedWallets: this.accepted_wallets} : {}),
     });
   }
 
@@ -249,7 +278,7 @@ export class CartMandate extends AP2Mandate<'cart'> {
 /** Result of verifying the canonical claims and recomputed `cart_hash` of a `CartMandate`. */
 export type CartMandateIntegrityResult =
   | {ok: true; cartHash: string}
-  | {ok: false; code: 'ap2_cart_hash_mismatch' | 'invalid_request'; message: string};
+  | {ok: false; code: 'quote_changed' | 'invalid_request'; message: string};
 
 /**
  * Verifies the structural claims, budget bounds, discount invariants, and recomputed `cart_hash` of a `CartMandate`
@@ -277,6 +306,8 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
   ) {
     return {ok: false, code: 'invalid_request', message: 'CartMandate tool_call is invalid'};
   }
+  const lineToolsError = lineToolsRefusal(cart);
+  if (lineToolsError) return {ok: false, code: 'invalid_request', message: lineToolsError};
   if (
     !Array.isArray(cart.accepted_processors) ||
     cart.accepted_processors.length === 0 ||
@@ -284,17 +315,20 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
   ) {
     return {ok: false, code: 'invalid_request', message: 'CartMandate accepted_processors must be a non-empty list'};
   }
+  if (cart.accepted_wallets !== undefined && (!Array.isArray(cart.accepted_wallets) || cart.accepted_wallets.some((w) => typeof w !== 'string' || w.trim() === ''))) {
+    return {ok: false, code: 'invalid_request', message: 'CartMandate accepted_wallets must list issuers'};
+  }
   if (!Number.isSafeInteger(cart.maximum_total_cents) || cart.maximum_total_cents < 0) {
     return {ok: false, code: 'invalid_request', message: 'CartMandate maximum_total_cents must be a non-negative integer'};
   }
-  if (!Number.isSafeInteger(cart.predicted_budget_cents) || cart.predicted_budget_cents < 0) {
-    return {ok: false, code: 'invalid_request', message: 'CartMandate predicted_budget_cents must be a non-negative integer'};
+  if (!Number.isSafeInteger(cart.expected_total_cents) || cart.expected_total_cents < 0) {
+    return {ok: false, code: 'invalid_request', message: 'CartMandate expected_total_cents must be a non-negative integer'};
   }
-  if (cart.predicted_budget_cents > cart.maximum_total_cents) {
+  if (cart.expected_total_cents > cart.maximum_total_cents) {
     return {
       ok: false,
       code: 'invalid_request',
-      message: `CartMandate predicted_budget_cents (${cart.predicted_budget_cents}) cannot exceed maximum_total_cents (${cart.maximum_total_cents})`,
+      message: `CartMandate expected_total_cents (${cart.expected_total_cents}) cannot exceed maximum_total_cents (${cart.maximum_total_cents})`,
     };
   }
   if (!Array.isArray(cart.line_items)) {
@@ -321,16 +355,16 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
         return {ok: false, code: 'invalid_request', message: 'CartMandate line item is invalid'};
       }
     }
-    const discountError = cartDiscountRefusal(cart.line_items);
+    const discountError = quoteDiscountRefusal(cart.line_items);
     if (discountError) {
       return {ok: false, code: 'invalid_request', message: discountError};
     }
-    const derivedPredicted = cart.predictedLineBudgetCents;
-    if (cart.predicted_budget_cents < derivedPredicted) {
+    const derivedExpected = cart.expectedLineTotalCents;
+    if (cart.expected_total_cents < derivedExpected) {
       return {
         ok: false,
         code: 'invalid_request',
-        message: `CartMandate predicted_budget_cents (${cart.predicted_budget_cents}) is below line items predicted total (${derivedPredicted})`,
+        message: `CartMandate expected_total_cents (${cart.expected_total_cents}) is below line items expected total (${derivedExpected})`,
       };
     }
   }
@@ -338,11 +372,33 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
   if (cart.cart_hash !== computed) {
     return {
       ok: false,
-      code: 'ap2_cart_hash_mismatch',
+      code: 'quote_changed',
       message: 'CartMandate cart_hash does not match canonical cart claims',
     };
   }
   return {ok: true, cartHash: computed};
+}
+
+/**
+ * Answers why the `line_tools` of a cart are invalid, or `null`: each entry names a different line of the cart, a
+ * tool and a contract hash, and only a cart that binds no single tool call carries them.
+ */
+function lineToolsRefusal(cart: CartMandate): string | null {
+  const lineTools: unknown = cart.line_tools;
+  if (lineTools === undefined) return null;
+  if (!Array.isArray(lineTools) || lineTools.length === 0) return 'CartMandate line_tools must be a non-empty array';
+  if (cart.tool_call.tool_name !== '' || cart.tool_call.args_hash !== '') return 'CartMandate line_tools need a tool_call that binds no tool';
+  const seen = new Set<string>();
+  for (const l of lineTools as readonly Partial<CartMandateLineTool>[]) {
+    if (typeof l?.line_item_id !== 'string' || typeof l.tool_name !== 'string' || l.tool_name === '' || typeof l.contract_hash !== 'string' || l.contract_hash === '') {
+      return 'CartMandate line_tools entry is invalid';
+    }
+    if (seen.has(l.line_item_id) || !cart.line_items.some((line) => line.id === l.line_item_id)) {
+      return `CartMandate line_tools must name each line of the cart at most once; "${l.line_item_id}" is not one`;
+    }
+    seen.add(l.line_item_id);
+  }
+  return null;
 }
 
 /**

@@ -4,13 +4,13 @@
  * `EmitSubscription` versus `EmitCharge`.
  */
 
-import type {LineItem} from '../catalog/prices.js';
+import type {LineItem} from '../line-items/prices.js';
 import {authorizationOf, type AuthorizationSummary, type SessionSubscription} from '../checkout/checkout.js';
 import {subscriptionOf} from '../checkout/handoff.js';
 import {ACTOR} from '../checkout/identities.js';
 import {RecordStatus} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
-import {LaneManagedApiError} from '../transport/connect.js';
+import {LanePaymentsError} from '../transport/connect.js';
 import {
   okRefused,
   plainOutboundResult,
@@ -50,9 +50,9 @@ export type CancelSubscriptionResult = {ok: true; result: McpToolResult} | OkRef
 
 const SUBSCRIPTION_REAUTH_NEXT_STEP = {
   wallet:
-    'The first period requires reauthorization. Invoke the wallet tool in supported_payment_methods or ask the user to approve at approval_url, then retry the call.',
+    'The first period requires reauthorization. Call the tool of a wallet in wallets with the checkout_url, or share the approval_url of the hosted wallet, then retry the call.',
   hosted:
-    'The first period is over the approved budget. Ask the user to approve a new budget at approval_url, then retry the call.',
+    'The first period is over the approved budget. Share the approval_url of the hosted wallet in wallets for a new budget, then retry the call.',
 } as const;
 
 /** Resolves the single recurring line item id from a checkout's frozen cart, throwing `TypeError` when absent or ambiguous. */
@@ -87,7 +87,7 @@ export async function emitSubscriptionRpc(
     return reauthorizationResult(o.value, on.client.wallets, SUBSCRIPTION_REAUTH_NEXT_STEP);
   }
   if (!o.value.subscription) {
-    throw new LaneManagedApiError(502, 'EmitSubscription recorded response is missing subscription', undefined, {code: 'internal'});
+    throw new LanePaymentsError(502, 'EmitSubscription recorded response is missing subscription', undefined, {code: 'internal'});
   }
   const subscription = subscriptionOf(o.value.subscription);
   return {

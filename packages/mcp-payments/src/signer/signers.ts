@@ -9,7 +9,7 @@ import {Ap2CryptoError, normalizeKeyPairs, type LaneKeyPair} from '../lib/crypto
 import {CartMandate} from '../mandates/cart-mandate.js';
 import {signJws, type Signable} from '../mandates/mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../mandates/receipts.js';
-import {LaneManagedApiError, answerOf, type ProcessorClients} from '../transport/connect.js';
+import {LanePaymentsError, answerOf, type ProcessorClients} from '../transport/connect.js';
 import type {Provider} from '../transport/providers.js';
 import {jsonObject, mandateKindCodec, type SignableMandateKind} from '../lib/proto.js';
 
@@ -139,11 +139,11 @@ export function managedSigner(options: {
         claims: jsonObject(signable.toJwtClaims() as Record<string, unknown>, 'claims'),
       });
       const signed = answerOf(res.outcome).value;
-      if (!signed.jws) throw new LaneManagedApiError(502, `the processor answered an empty jws for a ${kind} mandate`, undefined, {code: 'internal'});
+      if (!signed.jws) throw new LanePaymentsError(502, `the processor answered an empty jws for a ${kind} mandate`, undefined, {code: 'internal'});
       if (signed.signingJwksUrl !== undefined) {
         const named = URL.parse(signed.signingJwksUrl);
         if (!named || !safeScheme(named) || named.username !== '' || named.password !== '') {
-          throw new LaneManagedApiError(
+          throw new LanePaymentsError(
             502,
             'the processor answered a signing_jwks_url that is not a valid https URL',
             undefined,

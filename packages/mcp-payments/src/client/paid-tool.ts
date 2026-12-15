@@ -1,103 +1,79 @@
 /**
- * @file `paidTool`, the simple fixed-price paid tool wrapper that `lane.paidTool` answers. Authorizes a fixed price
- * before running the handler, wraps plain string/JSON returns into `McpToolResult`, bills the fixed line on success,
- * closes with delivery proof, and cancels on handler failure. For variable pricing, recurring subscriptions,
- * budget-only envelopes, or multi-tool billing sessions, use `lane.tool` with `ctx.startBillingSession`.
+ * @file `paidTool`, the fixed-price paid tool wrapper that `lane.paidTool` answers for integer cents or `price.fixed`.
+ * Authorizes a fixed price on a quote whose id derives from the tool name and the arguments before running the
+ * handler, wraps plain string/JSON returns into `McpToolResult`, bills the fixed line on success, closes with delivery
+ * proof, and cancels on handler failure. A `price.metered` or `price.variable` paid tool shares one cart per caller instead
+ * (`variable-paid-tool.ts`).
  */
 
-import {FixedPrice} from '../catalog/prices.js';
+import {FixedPrice} from '../line-items/prices.js';
 import {
   isDiscountLineItem,
   type LineItemDefinition,
   type LineItemDefinitionInput,
   type LineItemInput,
-} from '../catalog/products.js';
-import type {Checkout} from '../checkout/checkout.js';
+} from '../line-items/line-items.js';
+import type {AuthorizationSummary} from '../checkout/checkout.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {CallerIdentity} from '../checkout/identities.js';
-import type {SavedCard} from '../checkout/payment-methods.js';
-import {RecordStatus} from '../definitions.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import {normalizeToolResult, type McpToolResult, type ToolReturn} from '../lib/common.js';
 import type {JsonValue} from '../lib/json.js';
 import type {BuyerField, PaymentMethodRail} from '../lib/proto.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {PaymentReceiptMandate} from '../mandates/receipts.js';
-import {argsHash} from './base.js';
+import {argsHash, callerOf, deriveActor} from './base.js';
 import type {CallerClient} from './clients.js';
-import {
-  BillingSession,
-  PaymentNotAdmitted,
-  closeWithRetry,
-  resolveBillingSessionHandle,
-  type BillingSessionCancelOptions,
-  type BillingSessionSelector,
-  type BillingSessionTarget,
-  type ResolveBillingSession,
-} from './session-cart.js';
+import {bindingOf, freezeQuote, openCheckout} from './freeze-checkout.js';
+import {PaidCheckout, PaymentNotAdmitted, closeWithRetry, type QuoteCancelOptions} from './quote.js';
 import type {CancelCheckoutResult} from './settlement.js';
 
 /** A value of a definition, or a function of the tool arguments that answers it. */
 type OfArgs<Args, T> = T | ((args: Args) => T);
 
 /**
- * The definition of a fixed-price paid tool (`lane.paidTool`): what `registerTools` reads (`name`, `description`,
- * `inputSchema`, `annotations`), the fixed `price` (non-negative integer cents or `FixedPrice`), optional catalog or
- * inline `item`, optional `checkoutDescription`, payment method rails, buyer fields, and an optional client-supplied
- * `billingSession` handle/selector.
+ * The definition of a fixed-price paid tool (`lane.paidTool`): the listed tool whose contract hash it binds (`name`,
+ * `description`, `inputSchema`, `annotations`), the fixed `price` (non-negative integer cents or `price.fixed`),
+ * optional catalog or inline `item`, payment method rails, and buyer fields.
  */
-export type PaidToolDefinition<Args, Ctx> = {
+export type PaidToolDefinition<Args> = {
   name: string;
   description?: string;
   /** The JSON Schema of the arguments, as the server lists it in `tools/list`. */
   inputSchema?: Record<string, unknown>;
   annotations?: Record<string, unknown>;
-  /** Fixed price in non-negative integer cents or a `FixedPrice` instance (value or function of tool arguments). */
+  /** Fixed price of the whole line in non-negative integer cents or `price.fixed` (value or function of tool arguments). */
   price: OfArgs<Args, number | FixedPrice>;
   /** Optional catalog line item id or inline line item definition; synthesized from `name` when omitted. */
   item?: OfArgs<Args, string | LineItemDefinition | LineItemDefinitionInput>;
-  /** Optional buyer-facing checkout summary (value or function of tool arguments). */
-  checkoutDescription?: OfArgs<Args, string>;
   /** Optional payment method rails advertised in the approval handoff. */
   paymentMethods?: readonly PaymentMethodRail[];
   requiredBuyerFields?: readonly BuyerField[];
-  /**
-   * Optional client-supplied `BillingSession` handle or selector. When this resolves to a `BillingSession` handle,
-   * the wrapper binds the opened checkout onto that handle and exposes it as `paid.session`, so swapping its
-   * `checkoutId` via `setCheckoutId` from either client code or the handler redirects auto-billing and auto-closing.
-   */
-  billingSession?: BillingSessionSelector<Args, Ctx>;
 };
 
-/** What a `lane.paidTool` handler receives beside the arguments: the caller, live `BillingSession`, verified mandate and receipt, buyer, and swap/cancel helpers. */
+/** What a `lane.paidTool` handler receives beside the arguments: the caller, the authorized quote, the verified mandate and receipt, the buyer, and cancel. */
 export type PaidToolCall = {
   readonly caller: CallerIdentity;
-  /** Live `BillingSession` handle for this tool call; swap its target in place with `setSessionId` or `setCheckoutId`. */
-  readonly session: BillingSession;
-  /** The active billing session identifier on `session`. */
-  readonly sessionId: string;
-  /** The active checkout identifier on `session`. */
+  /** The authorized `PaidCheckout` of this tool call; it names one quote and its checkout for its life. */
+  readonly quote: PaidCheckout;
+  /** The quote id, `‹tool›:‹args hash›`. */
+  readonly quoteId: string;
+  /** The checkout id of the authorized checkout. */
   readonly checkoutId: string;
-  /** The authorized `Checkout` snapshot, updated after `get`, `cancel`, or `setCheckoutId`. */
-  readonly checkout: Checkout;
+  /** The authorized `Checkout` snapshot, updated after `get` or `cancel`. */
+  readonly checkout: PaidCheckout['snapshot'];
   /** The verified buyer-signed open payment mandate captured by the processor-wallet handshake. */
   readonly mandate: OpenPaymentMandate;
   /** The verified processor-signed payment receipt proving credential exchange and authorization. */
   readonly paymentReceipt: PaymentReceiptMandate;
-  /** Saved card summary when paid over a vaulted card, else `undefined`. */
-  readonly paymentMethod?: SavedCard;
+  /** The admission state of the authorization window when the call authorized the checkout, else `null`. */
+  readonly authorization: AuthorizationSummary | null;
   /** The disclosed buyer fields on the call that authorized the checkout, else `null`. */
   readonly buyer: BuyerInfo | null;
-  /** Swaps the active `BillingSession` handle's `sessionId` in place and returns the handle. */
-  setSessionId(sessionId: string): BillingSession;
-  /** Swaps the active `BillingSession` handle's `checkoutId` in place and returns the handle. */
-  setCheckoutId(target: string | Checkout): BillingSession;
-  /** Adopts a `BillingSession` handle or updates the active handle with `target`, returning the active handle. */
-  setBillingSession(target: BillingSessionTarget): BillingSession;
-  /** Reads the active checkout from the processor and updates the handle's cached snapshot. */
-  get(): Promise<Checkout | null>;
-  /** Cancels the active checkout and releases its hold, skipping automatic billing and closing. */
-  cancel(options?: BillingSessionCancelOptions): Promise<CancelCheckoutResult>;
+  /** Reads the checkout from the processor and updates the cached snapshot of `quote`. */
+  get(): ReturnType<PaidCheckout['get']>;
+  /** Cancels the checkout and releases its hold, skipping automatic billing and closing. */
+  cancel(options?: QuoteCancelOptions): Promise<CancelCheckoutResult>;
 };
 
 /**
@@ -109,7 +85,7 @@ export type PaidToolHandler<Args> = (args: Args, paid: PaidToolCall) => Promise<
 const valueOf = <Args, T>(v: OfArgs<Args, T> | undefined, args: Args): T | undefined =>
   typeof v === 'function' ? (v as (a: Args) => T)(args) : v;
 
-function resolveFixedPrice<Args, Ctx>(definition: PaidToolDefinition<Args, Ctx>, args: Args): FixedPrice {
+function resolveFixedPrice<Args>(definition: PaidToolDefinition<Args>, args: Args): FixedPrice {
   const raw = valueOf(definition.price, args);
   if (typeof raw === 'number') {
     return new FixedPrice({amount_cents: raw});
@@ -118,19 +94,19 @@ function resolveFixedPrice<Args, Ctx>(definition: PaidToolDefinition<Args, Ctx>,
     return raw;
   }
   throw new TypeError(
-    `paid tool "${definition.name}" only supports fixed prices (integer cents or FixedPrice); use lane.tool with ctx.startBillingSession for variable, recurring, budget-only, or multi-tool billing sessions`,
+    `paid tool "${definition.name}" takes a fixed price (integer cents or price.fixed), a price.metered or a price.variable; use lane.tool or a Quote handle for recurring, budget-only, or per-argument variable quotes`,
   );
 }
 
-function resolveFixedLineItems<Args, Ctx>(
-  definition: PaidToolDefinition<Args, Ctx>,
+function resolveFixedLineItems<Args>(
+  definition: PaidToolDefinition<Args>,
   args: Args,
 ): readonly LineItemInput[] {
   const fixedPrice = resolveFixedPrice(definition, args);
   const item = valueOf(definition.item, args);
   if (item !== undefined && typeof item !== 'string' && isDiscountLineItem(item)) {
     throw new TypeError(
-      `paid tool "${definition.name}" does not accept a DiscountLineItem directly; use lane.tool with ctx.startBillingSession for multi-line or discounted billing sessions`,
+      `paid tool "${definition.name}" does not accept a DiscountLineItem directly; use lane.tool or a Quote handle for multi-line or discounted quotes`,
     );
   }
   return item !== undefined
@@ -139,58 +115,57 @@ function resolveFixedLineItems<Args, Ctx>(
 }
 
 /**
- * Answers the MCP handler for a fixed-price paid tool. Before running `handler`, it authorizes the fixed price via
- * `startBillingSession` (reopening closed sessions automatically): without buyer approval it answers the handoff, and
- * for a refusal it answers the refusal without running `handler`. When `handler` succeeds, the wrapper normalizes its
- * return value to an `McpToolResult`, bills the fixed line on the active `BillingSession` handle, and closes the
+ * Answers the MCP handler for a fixed-price paid tool. Before running `handler`, it freezes the fixed price (with a
+ * new checkout for a quote whose checkout is closed or stale) and checks out: without buyer approval it answers the
+ * handoff, and for a refusal it answers the refusal without running `handler`. When `handler` succeeds, the wrapper normalizes its
+ * return value to an `McpToolResult`, bills the fixed line on the active `Quote` handle, and closes the
  * checkout with delivery proof. On a handler error or `isError` result, the wrapper cancels the checkout.
  */
 export function paidTool<Args, Ctx>(
-  callerOf: (extra: Ctx) => CallerClient,
-  definition: PaidToolDefinition<Args, Ctx>,
+  clientOf: (extra: Ctx) => CallerClient,
+  definition: PaidToolDefinition<Args>,
   handler: PaidToolHandler<Args>,
-  defaultBillingSession?: ResolveBillingSession<Ctx>,
+  contractHash: string,
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
-    const client = callerOf(extra);
+    const client = clientOf(extra);
     const lineItems = resolveFixedLineItems(definition, args);
-    const description = valueOf(definition.checkoutDescription, args);
-    const defaultSessionId = `${definition.name}:${argsHash(args)}`;
-    const supplied =
-      definition.billingSession !== undefined
-        ? await resolveBillingSessionHandle({
-            toolSelector: definition.billingSession,
-            configResolver: defaultBillingSession,
-            args,
-            extra,
-            bind: (target) => client.billingSession(target),
-          })
-        : null;
-    const sessionId = supplied?.sessionId ?? defaultSessionId;
+    const quoteId = `${definition.name}:${argsHash(args)}`;
+    const on = await callerOf(client);
+    const bound = {tool: definition.name, args};
 
-    const opened = await client.startBillingSession({
-      sessionId,
-      tool: definition.name,
+    const frozen = await freezeQuote(
+      on,
+      quoteId,
+      {
+        ...bound,
+        lineItems,
+        ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
+        newCheckout: true,
+      },
+      contractHash,
+    );
+    if ('stage' in frozen) return frozen.response;
+    const opened = await openCheckout(
+      on,
+      frozen.checkoutId,
+      bindingOf(bound, contractHash),
+      definition.paymentMethods?.length ? {paymentMethods: definition.paymentMethods} : {},
       args,
-      lineItems,
-      ...(description !== undefined ? {description} : {}),
-      ...(definition.paymentMethods?.length ? {paymentMethods: definition.paymentMethods} : {}),
-      ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
-      reopenClosedSession: true,
-    });
+      (fields) => deriveActor(client, new PaidCheckout(fields)),
+    );
     if (!opened.paid) return opened.response;
 
-    let activeSession: BillingSession = supplied ? supplied.setCheckoutId(opened.checkout) : opened;
     let settledManually = false;
 
-    const cancelCall = async (options: BillingSessionCancelOptions = {}): Promise<CancelCheckoutResult> => {
-      const res = await activeSession.cancel(options);
+    const cancelCall = async (options: QuoteCancelOptions = {}): Promise<CancelCheckoutResult> => {
+      const res = await opened.cancel(options);
       if (res.ok) settledManually = true;
       return res;
     };
 
     const autoCancel = (failure?: unknown) =>
-      activeSession.cancel().catch((cause: unknown) => {
+      opened.cancel().catch((cause: unknown) => {
         throw failure === undefined
           ? cause
           : new AggregateError([failure, cause], `the handler of "${definition.name}" failed, and the cancel of its checkout failed`);
@@ -198,34 +173,17 @@ export function paidTool<Args, Ctx>(
 
     const paidCall: PaidToolCall = {
       caller: opened.caller,
-      get session() {
-        return activeSession;
-      },
-      get sessionId() {
-        return activeSession.sessionId ?? opened.sessionId;
-      },
-      get checkoutId() {
-        return activeSession.checkoutId ?? opened.checkoutId;
-      },
+      quote: opened,
+      quoteId: opened.quoteId,
+      checkoutId: opened.checkoutId,
       get checkout() {
-        return activeSession.snapshot ?? opened.checkout;
+        return opened.snapshot;
       },
       mandate: opened.mandate,
       paymentReceipt: opened.paymentReceipt,
-      ...(opened.paymentMethod ? {paymentMethod: opened.paymentMethod} : {}),
+      authorization: opened.authorization,
       buyer: opened.buyer,
-      setSessionId: (id) => activeSession.setSessionId(id),
-      setCheckoutId: (target) => activeSession.setCheckoutId(target),
-      setBillingSession: (target) => {
-        if (target instanceof BillingSession) {
-          activeSession = target;
-          return activeSession;
-        }
-        if (typeof target === 'string') return activeSession.setSessionId(target);
-        activeSession = client.billingSession(target);
-        return activeSession;
-      },
-      get: () => activeSession.get(),
+      get: () => opened.get(),
       cancel: cancelCall,
     };
 
@@ -243,19 +201,18 @@ export function paidTool<Args, Ctx>(
       return output;
     }
 
-    const activeCheckoutId = activeSession.checkoutId ?? opened.checkoutId;
-    const activeSnapshot = activeSession.snapshot ?? (await activeSession.get()) ?? opened.checkout;
-    for (const line of activeSnapshot.cart.line_items) {
-      if (line.price.type !== 'fixed') continue;
-      const billed = await activeSession.emitCharge({
-        lineItemId: line.id,
-        idempotencyKey: `${activeCheckoutId}:${line.id}`,
-      });
-      if (billed.status !== RecordStatus.Recorded) return billed.response;
+    const checkoutId = opened.checkoutId;
+    try {
+      for (const line of opened.snapshot.cart.line_items) {
+        if (line.price.type === 'fixed') await opened.emitCharge({lineItemId: line.id, idempotencyKey: `${checkoutId}:${line.id}`});
+      }
+    } catch (err) {
+      if (err instanceof PaymentNotAdmitted) return err.result;
+      throw err;
     }
 
-    const closed = await closeWithRetry(activeSession, {
-      orderId: `ord_${activeCheckoutId}`,
+    const closed = await closeWithRetry(opened, {
+      orderId: `ord_${checkoutId}`,
       proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
       content: output.content,
       ...(output.structuredContent ? {structuredContent: output.structuredContent} : {}),

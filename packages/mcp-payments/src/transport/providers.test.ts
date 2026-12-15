@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {API_VERSION, API_VERSION_HEADER} from '../definitions.js';
 import {AuthScheme, Protocol, ProviderRegistrySchema, Role} from '@getonlane/mcp-payments-proto/registry/v1';
 import {defineProviderRegistry, LANE_PROCESSOR, LANE_WALLET} from './providers.js';
-import {PROCESSOR_SERVICES} from './services.js';
+import {SERVICES} from './services.js';
 
 const file = JSON.parse(readFileSync(join(__dirname, '../providers.json'), 'utf8')) as unknown;
 
@@ -19,7 +19,7 @@ describe('the provider registry file', () => {
   it('names each pair of role and id once, and each processor service by a service of the contract', () => {
     const PROVIDERS = defineProviderRegistry(file as object);
     expect(new Set(PROVIDERS.map((p) => `${p.role}:${p.id}`)).size).toBe(PROVIDERS.length);
-    const known = new Set(Object.values(PROCESSOR_SERVICES).map((s) => s.typeName));
+    const known = new Set(Object.values(SERVICES).map((s) => s.typeName));
     expect(PROVIDERS.flatMap((p) => p.processor?.services ?? []).filter((s) => !known.has(s))).toEqual([]);
   });
 
@@ -30,7 +30,7 @@ describe('the provider registry file', () => {
       role: Role.PROCESSOR,
       baseUrl: 'https://pay.getonlane.com',
       protocol: Protocol.CONNECT,
-      authScheme: AuthScheme.BEARER_API_KEY,
+      authScheme: AuthScheme.BASIC,
       apiVersion: API_VERSION,
       apiVersionHeader: API_VERSION_HEADER,
       keys: {
@@ -40,7 +40,7 @@ describe('the provider registry file', () => {
       },
       processor: {
         hostedCheckoutUrl: 'https://checkout.getonlane.com/ap2',
-        services: ['mcp_payments.processor.v1.CartService', 'mcp_payments.processor.v1.CatalogService'],
+        services: ['mcp_payments.merchant.v1.QuoteService', 'mcp_payments.merchant.v1.LineItemService'],
       },
     });
     expect(LANE_WALLET).toMatchObject({

@@ -1,14 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import {
-  AP2Mandate,
-  createLanePayments,
-  defineMandateExtension,
-  generateLaneKeyPair,
-  type AP2MandateBaseInit,
-  type JsonValue,
-  type LanePaymentsConfig,
-  type SignerConfig,
-} from '../index.js';
+import {createLanePayments, type JsonValue, type LanePaymentsConfig} from '../index.js';
+import {AP2Mandate, defineMandateExtension, type AP2MandateBaseInit} from '../ap2.js';
+import {generateLaneKeyPair, type SignerConfig} from '../signing.js';
 import {webCryptoHook} from '../../fixtures/signer-hook.fixture.js';
 
 const RESOURCE = new URL('https://shop.warranty.example/mcp');
@@ -61,7 +54,7 @@ function noNetwork() {
 }
 
 const lane = (config: Partial<LanePaymentsConfig>, fetchImpl = noNetwork().fetchImpl) =>
-  createLanePayments({apiKey: 'sk_test_sign', resource: RESOURCE, fetchImpl, ...config});
+  createLanePayments({clientId: 'mcpc_sign', clientSecret: 'mcps_test_sign', resource: RESOURCE, fetchImpl, ...config});
 
 describe('lane.signMandate signs a merchant mandate with the configured way to sign', () => {
   it('signs a mandate extension with signingKeys, keeps the JWS and answers the record', async () => {

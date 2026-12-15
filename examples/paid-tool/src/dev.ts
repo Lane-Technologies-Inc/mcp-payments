@@ -1,5 +1,6 @@
 import {createServer, type IncomingMessage, type ServerResponse} from 'node:http';
-import {generateLaneKeyPair, type CallerIdentity} from '@getonlane/mcp-payments';
+import {type CallerIdentity} from '@getonlane/mcp-payments';
+import {generateLaneKeyPair} from '@getonlane/mcp-payments/signing';
 import {createPaidToolServer} from './server.js';
 
 export const DEMO_AGENT_TOKEN = 'demo-agent-token';
@@ -36,13 +37,17 @@ export async function startPaidToolDemoServer(opts?: {port?: number; host?: stri
   const localOrigin = `http://${host}:${port}`;
   const resource = new URL('/mcp', localOrigin);
 
-  const apiKey = process.env.LANE_API_KEY;
-  if (!apiKey) throw new Error('Set LANE_API_KEY to a Lane sandbox key (sk_test_...) to start the demo server');
+  const clientId = process.env.LANE_CLIENT_ID;
+  const clientSecret = process.env.LANE_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error('Set LANE_CLIENT_ID and LANE_CLIENT_SECRET to a Lane sandbox server credential to start the demo server');
+  }
   const signing = await generateLaneKeyPair({kid: 'demo-sig-1'});
 
   const srv = createPaidToolServer({
     resource,
-    apiKey,
+    clientId,
+    clientSecret,
     signingKeys: signing,
     ...(process.env.LANE_WEBHOOK_SECRET ? {webhookSecret: process.env.LANE_WEBHOOK_SECRET} : {}),
     authenticateRequest(req): CallerIdentity | null {

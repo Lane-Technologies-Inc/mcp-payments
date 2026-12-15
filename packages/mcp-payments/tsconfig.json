@@ -16,7 +16,16 @@
       "@getonlane/mcp-payments": [
         "./src/index.ts"
       ],
-      "@getonlane/mcp-payments/conformance": [
+      "@getonlane/mcp-payments/ap2": [
+        "./src/ap2.ts"
+      ],
+      "@getonlane/mcp-payments/signing": [
+        "./src/signing.ts"
+      ],
+      "@getonlane/mcp-payments/providers": [
+        "./src/providers.ts"
+      ],
+      "@getonlane/mcp-payments/providers/conformance": [
         "./src/conformance.ts"
       ]
     }

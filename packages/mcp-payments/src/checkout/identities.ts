@@ -19,10 +19,8 @@ import type {
   ListIdentitiesRequestSchema,
   UpdateIdentityRequest as ProtoUpdateIdentityRequest,
   UpdateIdentityRequestSchema,
-  VaultIdentityPaymentMethodRequest as ProtoVaultIdentityPaymentMethodRequest,
-  VaultIdentityPaymentMethodRequestSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {LINE_ITEM, type LineItem} from '../catalog/prices.js';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {LINE_ITEM, type LineItem} from '../line-items/prices.js';
 import {safeScheme} from '../lib/common.js';
 import type {Instant} from '../lib/instant.js';
 import type {JsonValue} from '../lib/json.js';
@@ -39,8 +37,7 @@ import {
 } from '../lib/proto.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {PaymentReceiptMandate} from '../mandates/receipts.js';
-import {LaneManagedApiError, answerOf, noOutcome, processorClients, type ProcessorClients} from '../transport/connect.js';
-import {savedCardFromProto, savedCardToProto, type SavedCard} from './payment-methods.js';
+import {LanePaymentsError, answerOf, noOutcome, processorClients, type ProcessorClients} from '../transport/connect.js';
 
 /**
  * Caller identity resolved by the merchant's own existing authentication
@@ -145,7 +142,6 @@ export type BuyerHistoryEntry = {
   lineItems: LineItem[];
   amountCents: number;
   currency: string;
-  paymentMethod?: SavedCard;
   proofHash?: string;
   createdAt?: Instant;
   updatedAt?: Instant;
@@ -186,7 +182,6 @@ export type ExtractBuyerIdInput = {
 export type BuyerIdentity = {
   buyerId: string;
   customerId?: string;
-  defaultCardId?: string;
   metadata?: Record<string, JsonValue>;
   createdAt?: Instant;
   updatedAt?: Instant;
@@ -194,12 +189,11 @@ export type BuyerIdentity = {
 
 /**
  * The patch of `LaneIdentities.update`: the SDK form of the proto `UpdateIdentityRequest` without `buyerId`. The empty
- * string clears `customerId` or `defaultCardId`, and `metadata` merges into the stored metadata. When the patch links
+ * string clears `customerId`, and `metadata` merges into the stored metadata. When the patch links
  * a `customerId`, the engine's store removes it from another buyer that had it.
  */
 export type UpdateBuyerIdentityInput = {
   customerId?: string;
-  defaultCardId?: string;
   metadata?: Readonly<Record<string, JsonValue>>;
 };
 
@@ -216,45 +210,11 @@ export type ListBuyerHistoryQuery = {
   limit?: number;
 };
 
-/** Card-vaulting source from a checkout whose hosted card page tokenized the card. */
-export type VaultFromCheckoutInput = {
-  checkoutId: string;
-  label?: string;
-  isDefault?: boolean;
-  autoChargeAllowed?: boolean;
-};
-
-/** Card-vaulting source from a hosted-fields payment method token. */
-export type VaultFromTokenInput = {
-  paymentMethodToken: string;
-  cardFingerprint: string;
-  brand: string;
-  last4: string;
-  expMonth: number;
-  expYear: number;
-  label?: string;
-  isDefault?: boolean;
-  autoChargeAllowed?: boolean;
-};
-
-/**
- * The input of `LaneIdentities.vaultPaymentMethod`: the SDK form of the proto `VaultIdentityPaymentMethodRequest`
- * without `buyerId`. `source` is `fromCheckout`, the card that a checkout already tokenized, or `fromToken`, a token
- * that Lane's hosted fields made. It never carries a card number or a CVC.
- */
-export type VaultIdentityPaymentMethodInput = {
-  source:
-    | {case: 'fromCheckout'; value: VaultFromCheckoutInput}
-    | {case: 'fromToken'; value: VaultFromTokenInput}
-    | {case: undefined; value?: undefined};
-};
-
 /** Converts a proto `IdentityRecord` to a `BuyerIdentity`. */
 export function identityFromProto(p: ProtoIdentityRecord, field = 'identity'): BuyerIdentity {
   return {
     buyerId: p.buyerId,
     ...(p.customerId !== undefined ? {customerId: p.customerId} : {}),
-    ...(p.defaultCardId !== undefined ? {defaultCardId: p.defaultCardId} : {}),
     ...(p.metadata !== undefined ? {metadata: p.metadata as Record<string, JsonValue>} : {}),
     ...(p.createdAt ? {createdAt: instantFromProto(p.createdAt, `${field}.created_at`)} : {}),
     ...(p.updatedAt ? {updatedAt: instantFromProto(p.updatedAt, `${field}.updated_at`)} : {}),
@@ -266,7 +226,6 @@ export function identityToProto(i: BuyerIdentity): MessageInitShape<typeof Ident
   return {
     buyerId: i.buyerId,
     ...(i.customerId !== undefined ? {customerId: i.customerId} : {}),
-    ...(i.defaultCardId !== undefined ? {defaultCardId: i.defaultCardId} : {}),
     ...(i.metadata !== undefined ? {metadata: jsonObject(i.metadata, 'identity.metadata')} : {}),
     ...(i.createdAt !== undefined ? {createdAt: instantToProto(i.createdAt, 'identity.created_at')} : {}),
     ...(i.updatedAt !== undefined ? {updatedAt: instantToProto(i.updatedAt, 'identity.updated_at')} : {}),
@@ -285,7 +244,6 @@ export function historyEntryFromProto(p: ProtoHistoryEntry, field = 'entry'): Bu
     lineItems: p.lineItems.map((l, i) => LINE_ITEM.fromProto(l, `${field}.line_items[${i}]`)),
     amountCents: centsFromProto(p.amountCents, `${field}.amount_cents`),
     currency: p.currency,
-    ...(p.paymentMethod ? {paymentMethod: savedCardFromProto(p.paymentMethod)} : {}),
     ...(p.proofHash !== undefined ? {proofHash: p.proofHash} : {}),
     ...(p.createdAt ? {createdAt: instantFromProto(p.createdAt, `${field}.created_at`)} : {}),
     ...(p.updatedAt ? {updatedAt: instantFromProto(p.updatedAt, `${field}.updated_at`)} : {}),
@@ -304,7 +262,6 @@ export function historyEntryToProto(e: BuyerHistoryEntry): MessageInitShape<type
     lineItems: e.lineItems.map(LINE_ITEM.toProto),
     amountCents: centsToProto(e.amountCents, 'entry.amount_cents'),
     currency: e.currency,
-    ...(e.paymentMethod ? {paymentMethod: savedCardToProto(e.paymentMethod)} : {}),
     ...(e.proofHash !== undefined ? {proofHash: e.proofHash} : {}),
     ...(e.createdAt !== undefined ? {createdAt: instantToProto(e.createdAt, 'entry.created_at')} : {}),
     ...(e.updatedAt !== undefined ? {updatedAt: instantToProto(e.updatedAt, 'entry.updated_at')} : {}),
@@ -368,7 +325,6 @@ export function updateIdentityToProto(buyerId: string, patch: UpdateBuyerIdentit
   return {
     buyerId,
     ...(patch.customerId !== undefined ? {customerId: patch.customerId} : {}),
-    ...(patch.defaultCardId !== undefined ? {defaultCardId: patch.defaultCardId} : {}),
     ...(patch.metadata !== undefined ? {metadata: jsonObject(patch.metadata, 'metadata')} : {}),
   };
 }
@@ -377,7 +333,6 @@ export function updateIdentityToProto(buyerId: string, patch: UpdateBuyerIdentit
 export function updateIdentityFromProto(p: ProtoUpdateIdentityRequest): UpdateBuyerIdentityInput {
   return {
     ...(p.customerId !== undefined ? {customerId: p.customerId} : {}),
-    ...(p.defaultCardId !== undefined ? {defaultCardId: p.defaultCardId} : {}),
     ...(p.metadata !== undefined ? {metadata: p.metadata as Record<string, JsonValue>} : {}),
   };
 }
@@ -397,65 +352,6 @@ export function historyQueryFromProto(p: ProtoGetIdentityHistoryRequest): ListBu
     ...(p.status !== undefined ? {status: buyerCheckoutStatusCodec.fromProto(p.status, 'status')} : {}),
     ...(p.limit !== undefined ? {limit: p.limit} : {}),
   };
-}
-
-/** Converts a `VaultIdentityPaymentMethodInput` to a proto `VaultIdentityPaymentMethodRequest` init shape. */
-export function vaultPaymentMethodToProto(
-  buyerId: string,
-  input: VaultIdentityPaymentMethodInput,
-): MessageInitShape<typeof VaultIdentityPaymentMethodRequestSchema> {
-  return {
-    buyerId,
-    source:
-      input.source.case === 'fromCheckout'
-        ? {case: 'fromCheckout', value: input.source.value}
-        : input.source.case === 'fromToken'
-          ? {case: 'fromToken', value: input.source.value}
-          : {case: undefined, value: undefined},
-  };
-}
-
-/** Reads a `VaultIdentityPaymentMethodInput` from a proto `VaultIdentityPaymentMethodRequest`. */
-export function vaultPaymentMethodFromProto(
-  p: Pick<ProtoVaultIdentityPaymentMethodRequest, 'source'>,
-): VaultIdentityPaymentMethodInput {
-  switch (p.source.case) {
-    case 'fromCheckout': {
-      const v = p.source.value;
-      return {
-        source: {
-          case: 'fromCheckout',
-          value: {
-            checkoutId: v.checkoutId,
-            ...(v.label !== undefined ? {label: v.label} : {}),
-            ...(v.isDefault !== undefined ? {isDefault: v.isDefault} : {}),
-            ...(v.autoChargeAllowed !== undefined ? {autoChargeAllowed: v.autoChargeAllowed} : {}),
-          },
-        },
-      };
-    }
-    case 'fromToken': {
-      const v = p.source.value;
-      return {
-        source: {
-          case: 'fromToken',
-          value: {
-            paymentMethodToken: v.paymentMethodToken,
-            cardFingerprint: v.cardFingerprint,
-            brand: v.brand,
-            last4: v.last4,
-            expMonth: v.expMonth,
-            expYear: v.expYear,
-            ...(v.label !== undefined ? {label: v.label} : {}),
-            ...(v.isDefault !== undefined ? {isDefault: v.isDefault} : {}),
-            ...(v.autoChargeAllowed !== undefined ? {autoChargeAllowed: v.autoChargeAllowed} : {}),
-          },
-        },
-      };
-    }
-    default:
-      return {source: {case: undefined}};
-  }
 }
 
 /**
@@ -483,18 +379,12 @@ export interface LaneIdentities {
    * summary of the count and the spend. The history is `[]` for a buyer with no checkout.
    */
   history(buyerId: string, query?: ListBuyerHistoryQuery): Promise<BuyerHistoryResult>;
-  /** Answers the card summaries saved for `buyerId`, or `[]`. A summary holds no card number. */
-  listPaymentMethods(buyerId: string): Promise<SavedCard[]>;
-  /**
-   * Saves a card for `buyerId` through the processor's vault and answers its summary.
-   */
-  vaultPaymentMethod(buyerId: string, input: VaultIdentityPaymentMethodInput): Promise<SavedCard>;
 }
 
 /**
  * `LaneIdentities` over Lane's hosted identities: each read and write is one `IdentityService` call (`GetIdentity`,
  * `ListIdentities`, …) over `transport`, the channel to the processor. `lane.identities` of the thin client and Lane's
- * managed store answer it. A refusal or a failed request throws `LaneManagedApiError`; `get` answers `null` for
+ * managed store answer it. A refusal or a failed request throws `LanePaymentsError`; `get` answers `null` for
  * `not_found`.
  */
 export class HttpIdentities implements LaneIdentities {
@@ -508,7 +398,7 @@ export class HttpIdentities implements LaneIdentities {
     try {
       return identityFromProto(answerOf((await this.#lane.getIdentity({buyerId})).outcome).value);
     } catch (err) {
-      if (err instanceof LaneManagedApiError && err.code === 'not_found') return null;
+      if (err instanceof LanePaymentsError && err.code === 'not_found') return null;
       throw err;
     }
   }
@@ -533,13 +423,5 @@ export class HttpIdentities implements LaneIdentities {
     return historyFromProto(answerOf((await this.#lane.getIdentityHistory(historyQueryToProto(buyerId, query))).outcome).value);
   }
 
-  async listPaymentMethods(buyerId: string): Promise<SavedCard[]> {
-    return answerOf((await this.#lane.listIdentityPaymentMethods({buyerId})).outcome).value.paymentMethods.map(savedCardFromProto);
-  }
 
-  async vaultPaymentMethod(buyerId: string, input: VaultIdentityPaymentMethodInput): Promise<SavedCard> {
-    const {paymentMethod} = answerOf((await this.#lane.vaultIdentityPaymentMethod(vaultPaymentMethodToProto(buyerId, input))).outcome).value;
-    if (!paymentMethod) throw noOutcome();
-    return savedCardFromProto(paymentMethod);
-  }
 }

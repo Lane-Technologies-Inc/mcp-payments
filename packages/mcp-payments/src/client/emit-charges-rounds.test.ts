@@ -1,9 +1,10 @@
 import {create} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
-import {LaneManagedApiError, createLanePayments, generateLaneKeyPair} from '../index.js';
+import {LanePaymentsError, createLanePayments} from '../index.js';
+import {generateLaneKeyPair} from '../signing.js';
 import {RecordStatus} from '../definitions.js';
-import type {ChargeItem} from '@getonlane/mcp-payments-proto/processor/v1';
-import {BillingService} from '@getonlane/mcp-payments-proto/processor/v1';
+import type {ChargeItem} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {BillingService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {MandateKind, SigningRequiredSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import {stableJson} from '../lib/json.js';
 import {ChargeReceipt} from '../mandates/receipts.js';
@@ -51,7 +52,7 @@ async function batch(first: Round, second: Round) {
     });
   });
   const lane = createLanePayments({
-    apiKey: 'sk_test_rounds',
+    clientId: 'mcpc_rounds', clientSecret: 'mcps_test_rounds',
     resource: RESOURCE,
     signingKeys: await generateLaneKeyPair({kid: 'k_rounds'}),
     signingJwksUri: new URL('https://shop.rounds.example/.well-known/lane-sig-jwks.json'),
@@ -75,9 +76,9 @@ describe('emitCharges with client signing', () => {
   it.each([
     ['the first round', ((items) => items.slice(1).map(prepared)) as Round, ((items) => items.map(recorded)) as Round],
     ['the second round', ((items) => items.map(prepared)) as Round, ((items) => items.slice(1).map(recorded)) as Round],
-  ])('answers LaneManagedApiError internal when %s answers fewer results than items sent', async (_round, first, second) => {
+  ])('answers LanePaymentsError internal when %s answers fewer results than items sent', async (_round, first, second) => {
     const err = await batch(first, second).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(LaneManagedApiError);
+    expect(err).toBeInstanceOf(LanePaymentsError);
     expect(err).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/results/)});
   });
 
@@ -87,7 +88,7 @@ describe('emitCharges with client signing', () => {
       (items) => items.map((item) => (item.idempotencyKey === 'k_r2' ? prepared(item) : recorded(item))),
     );
     expect(results[0]).toMatchObject({status: RecordStatus.Recorded, receipt: {idempotency_key: 'k_r1', amount_cents: 100}});
-    expect(results[1]).toMatchObject({status: RecordStatus.Refused, errorCode: 'ap2_charge_invalid'});
+    expect(results[1]).toMatchObject({status: RecordStatus.Refused, errorCode: 'charge_invalid'});
     expect(results[1]!.status === RecordStatus.Refused && results[1]!.response.isError).toBe(true);
   });
 });

@@ -1,16 +1,19 @@
 import {createHash, createHmac} from 'node:crypto';
-import {describe, expect, it} from 'vitest';
-import {CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {afterEach, describe, expect, it} from 'vitest';
+import {CheckoutService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {API_VERSION} from '../definitions.js';
-import {createLanePayments, defineProvider, generateLaneKeyPair, LANE_PROCESSOR, type Provider, type RequestHeaders} from '../index.js';
+import {createLanePayments} from '../index.js';
+import {defineProvider, LANE_PROCESSOR, type Provider, type RequestHeaders} from '../providers.js';
+import {generateLaneKeyPair} from '../signing.js';
 import {runConformance} from '../conformance.js';
+import {encodeBasicAuth, resolveEnvCredentials} from './auth.js';
 import {channelFor, processorClients} from './connect.js';
 import {createCustomProcessor, type CustomProcessorAuthConfig} from '../../../../examples/custom-processor/src/server.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
 const ACTOR = {type: {case: 'merchant' as const, value: {}}};
 const RESOURCE = new URL('https://shop.auth-test.example/mcp');
-const SECRET = 'super-secret-value-never-echo';
+const SECRET = 'mcps_test_super-secret-value-never-echo';
 
 const baseProvider = (overrides: Record<string, unknown> = {}): Provider =>
   defineProvider({
@@ -19,7 +22,7 @@ const baseProvider = (overrides: Record<string, unknown> = {}): Provider =>
     role: 'ROLE_PROCESSOR',
     baseUrl: 'https://pay.auth-test.example',
     protocol: 'PROTOCOL_CONNECT',
-    authScheme: 'AUTH_SCHEME_BEARER_API_KEY',
+    authScheme: 'AUTH_SCHEME_BASIC',
     apiVersion: API_VERSION,
     apiVersionHeader: 'mcp-payments-version',
     keys: {issuer: 'https://pay.auth-test.example/client', jwksUrl: 'https://pay.auth-test.example/.well-known/jwks.json'},
@@ -37,34 +40,100 @@ const mockCheckout = () =>
     'https://pay.auth-test.example',
   );
 
-describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
-  it('attaches bearer apiKey and static headers, skipping undefined entries and letting headers override authorization', async () => {
+describe('clientId + clientSecret, env resolution, and custom headers (channelFor + createLanePayments)', () => {
+  const prevClientId = process.env.LANE_CLIENT_ID;
+  const prevClientSecret = process.env.LANE_CLIENT_SECRET;
+
+  afterEach(() => {
+    if (prevClientId === undefined) delete process.env.LANE_CLIENT_ID;
+    else process.env.LANE_CLIENT_ID = prevClientId;
+    if (prevClientSecret === undefined) delete process.env.LANE_CLIENT_SECRET;
+    else process.env.LANE_CLIENT_SECRET = prevClientSecret;
+  });
+
+  it('attaches Basic clientId:clientSecret and static headers, skipping undefined entries and letting headers override authorization', async () => {
     const mock = mockCheckout();
     const lane = createLanePayments({
       provider: baseProvider(),
-      apiKey: '  sk_test_123  ',
+      clientId: '  mcpc_server_a  ',
+      clientSecret: '  mcps_test_123  ',
       headers: {
-        'x-lane-client-id': 'mcpc_server_a',
+        'x-custom-trace': 'trace_1',
         'x-optional': undefined,
       },
       resource: RESOURCE,
       fetchImpl: mock.fetch,
     });
     await lane.as({sub: 'buyer_1', clientResource: 'https://claude.ai'}).getCheckout('chk_1');
-    expect(mock.sent[0]!.headers.get('authorization')).toBe('Bearer sk_test_123');
-    expect(mock.sent[0]!.headers.get('x-lane-client-id')).toBe('mcpc_server_a');
+    expect(mock.sent[0]!.headers.get('authorization')).toBe(encodeBasicAuth('mcpc_server_a', 'mcps_test_123'));
+    expect(mock.sent[0]!.headers.get('x-custom-trace')).toBe('trace_1');
     expect(mock.sent[0]!.headers.get('x-optional')).toBeNull();
 
     const overrideMock = mockCheckout();
     await processorClients(
       channelFor(baseProvider(), {
-        apiKey: 'sk_ignored',
-        headers: {authorization: 'Basic YTpz', 'x-api-key': 'ak_custom'},
+        clientId: 'mcpc_ignored',
+        clientSecret: 'mcps_ignored',
+        headers: {authorization: 'Bearer custom_tok', 'x-api-key': 'ak_custom'},
         fetchImpl: overrideMock.fetch,
       }),
     ).checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
-    expect(overrideMock.sent[0]!.headers.get('authorization')).toBe('Basic YTpz');
+    expect(overrideMock.sent[0]!.headers.get('authorization')).toBe('Bearer custom_tok');
     expect(overrideMock.sent[0]!.headers.get('x-api-key')).toBe('ak_custom');
+  });
+
+  it('automatically reads LANE_CLIENT_ID and LANE_CLIENT_SECRET from process.env and lets explicit config override them', async () => {
+    process.env.LANE_CLIENT_ID = 'mcpc_from_env';
+    process.env.LANE_CLIENT_SECRET = 'mcps_test_from_env';
+
+    const envMock = mockCheckout();
+    const fromEnv = createLanePayments({
+      provider: baseProvider(),
+      resource: RESOURCE,
+      fetchImpl: envMock.fetch,
+    });
+    await fromEnv.as({sub: 'buyer_1'}).getCheckout('chk_1');
+    expect(envMock.sent[0]!.headers.get('authorization')).toBe(encodeBasicAuth('mcpc_from_env', 'mcps_test_from_env'));
+
+    const overrideMock = mockCheckout();
+    const overridden = createLanePayments({
+      provider: baseProvider(),
+      clientId: 'mcpc_explicit',
+      clientSecret: 'mcps_test_explicit',
+      resource: RESOURCE,
+      fetchImpl: overrideMock.fetch,
+    });
+    await overridden.as({sub: 'buyer_1'}).getCheckout('chk_1');
+    expect(overrideMock.sent[0]!.headers.get('authorization')).toBe(encodeBasicAuth('mcpc_explicit', 'mcps_test_explicit'));
+
+    const mixedMock = mockCheckout();
+    const mixed = createLanePayments({
+      provider: baseProvider(),
+      clientId: 'mcpc_override_id',
+      resource: RESOURCE,
+      fetchImpl: mixedMock.fetch,
+    });
+    await mixed.as({sub: 'buyer_1'}).getCheckout('chk_1');
+    expect(mixedMock.sent[0]!.headers.get('authorization')).toBe(encodeBasicAuth('mcpc_override_id', 'mcps_test_from_env'));
+  });
+
+  it('fails closed when only one of LANE_CLIENT_ID or LANE_CLIENT_SECRET is configured', () => {
+    process.env.LANE_CLIENT_ID = 'mcpc_only_id';
+    delete process.env.LANE_CLIENT_SECRET;
+    expect(() => createLanePayments({provider: baseProvider(), resource: RESOURCE})).toThrow(/LANE_CLIENT_ID and LANE_CLIENT_SECRET/);
+
+    delete process.env.LANE_CLIENT_ID;
+    process.env.LANE_CLIENT_SECRET = SECRET;
+    let message = '';
+    try {
+      createLanePayments({provider: baseProvider(), resource: RESOURCE});
+    } catch (err) {
+      expect(err).toBeInstanceOf(TypeError);
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/clientId and clientSecret/);
+    expect(message).not.toContain(SECRET);
+    expect(resolveEnvCredentials({}, null)).toEqual({});
   });
 
   it('supports dynamic per-request headers functions with optional request context (rotating tokens and HMAC)', async () => {
@@ -99,7 +168,9 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
     expect(hmacMock.sent[0]!.headers.get('authorization')).toBeNull();
   });
 
-  it('works with neither apiKey nor headers regardless of provider.authScheme', async () => {
+  it('populates x-lane-resource automatically when resource is configured and omits it when resource is omitted for sandbox defaults', async () => {
+    delete process.env.LANE_CLIENT_ID;
+    delete process.env.LANE_CLIENT_SECRET;
     const mock = mockCheckout();
     const lane = createLanePayments({
       provider: baseProvider(),
@@ -109,13 +180,33 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
     await lane.as({sub: 'buyer_1'}).getCheckout('chk_1');
     expect(mock.sent[0]!.headers.get('authorization')).toBeNull();
     expect(mock.sent[0]!.headers.get('x-lane-client-id')).toBeNull();
-    expect(mock.sent[0]!.headers.get('x-lane-resource')).toBeNull();
+    expect(mock.sent[0]!.headers.get('x-lane-resource')).toBe(RESOURCE.href);
+
+    const sandboxMock = mockCheckout();
+    const sandboxLane = createLanePayments({
+      provider: baseProvider(),
+      clientId: 'mcpc_sandbox_default',
+      clientSecret: 'mcps_test_sandbox_default',
+      fetchImpl: sandboxMock.fetch,
+    });
+    await sandboxLane.as({sub: 'buyer_1'}).getCheckout('chk_1');
+    expect(sandboxMock.sent[0]!.headers.get('authorization')).toBe(
+      encodeBasicAuth('mcpc_sandbox_default', 'mcps_test_sandbox_default'),
+    );
+    expect(sandboxMock.sent[0]!.headers.get('x-lane-resource')).toBeNull();
+    expect(sandboxLane.merchant.resource.href).toBe('https://pay.auth-test.example/sandbox/mcp');
   });
 
-  it('rejects malformed apiKey or header names/values without echoing secrets', () => {
-    const cases: Array<[{apiKey?: unknown; headers?: unknown}, RegExp]> = [
-      [{apiKey: ''}, /apiKey/],
-      [{apiKey: '   '}, /apiKey/],
+  it('rejects malformed clientId, clientSecret, or header names/values without echoing secrets', () => {
+    const cases: Array<[{clientId?: unknown; clientSecret?: unknown; headers?: unknown}, RegExp]> = [
+      [{clientId: '', clientSecret: SECRET}, /clientId/],
+      [{clientId: '   ', clientSecret: SECRET}, /clientId/],
+      [{clientId: 'mcpc:colon', clientSecret: SECRET}, /clientId/],
+      [{clientId: 'mcpc_ok', clientSecret: ''}, /clientSecret/],
+      [{clientId: 'mcpc_ok', clientSecret: '   '}, /clientSecret/],
+      [{clientId: 'mcpc_ok', clientSecret: `${SECRET}\r\n`}, /single-line string/],
+      [{clientId: 'mcpc_only'}, /clientId and clientSecret/],
+      [{clientSecret: SECRET}, /clientId and clientSecret/],
       [{headers: 'bad'}, /headers/],
       [{headers: []}, /headers/],
       [{headers: {'bad header': SECRET}}, /invalid HTTP header name/],
@@ -134,7 +225,7 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
     }
   });
 
-  it('passes runConformance end-to-end against createCustomProcessor across all 7 server auth modes using apiKey and headers', async () => {
+  it('passes runConformance end-to-end against createCustomProcessor across all 7 server auth modes using clientId/clientSecret and headers', async () => {
     const [merchantKey, walletKey] = await Promise.all([
       generateLaneKeyPair({kid: 'auth-conf-m'}),
       generateLaneKeyPair({kid: 'auth-conf-w'}),
@@ -144,13 +235,13 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
     const scenarios: Array<{
       label: string;
       serverAuth: CustomProcessorAuthConfig;
-      client: {apiKey?: string; headers?: RequestHeaders};
+      client: {clientId?: string; clientSecret?: string; headers?: RequestHeaders};
       expectedUnauthStatus: 'passed' | 'unsupported';
     }> = [
       {
         label: 'bearer_api_key',
         serverAuth: {type: 'bearer_api_key', apiKey: ['old_key', 'active_key']},
-        client: {apiKey: 'active_key'},
+        client: {headers: {authorization: 'Bearer active_key'}},
         expectedUnauthStatus: 'passed',
       },
       {
@@ -161,10 +252,8 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
       },
       {
         label: 'basic',
-        serverAuth: {type: 'basic', username: 'merchant_1', password: 'pw_secret_1'},
-        client: {
-          headers: {authorization: `Basic ${Buffer.from('merchant_1:pw_secret_1', 'utf8').toString('base64')}`},
-        },
+        serverAuth: {type: 'basic', username: 'mcpc_merchant_1', password: 'mcps_test_secret_1'},
+        client: {clientId: 'mcpc_merchant_1', clientSecret: 'mcps_test_secret_1'},
         expectedUnauthStatus: 'passed',
       },
       {
@@ -216,7 +305,7 @@ describe('apiKey and custom headers (channelFor + createLanePayments)', () => {
       });
       expect(report.filter((c) => c.status === 'failed'), s.label).toEqual([]);
       expect(report.find((c) => c.name === 'unauthenticated')?.status, s.label).toBe(s.expectedUnauthStatus);
-      expect(report.find((c) => c.name === 'processor.wallet_approval_and_charge')?.status, s.label).toBe('passed');
+      expect(report.find((c) => c.name === 'processor.session_round_trip')?.status, s.label).toBe('passed');
     }
   });
 });

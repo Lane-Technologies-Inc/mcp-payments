@@ -1,11 +1,13 @@
 import {create} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
-import {FixedPrice, computeProofHash, createLanePayments, generateLaneKeyPair, verifyChargeReceiptJws, type SignerConfig} from '../index.js';
+import {computeProofHash, createLanePayments} from '../index.js';
+import {FixedPrice} from '../line-items/prices.js';
+import {generateLaneKeyPair, type SignerConfig} from '../signing.js';
+import {verifyChargeReceiptJws} from '../ap2.js';
 import {HandoffStatus, RecordStatus} from '../definitions.js';
 import {verifyCartMandateJws} from '../mandates/cart-mandate.js';
 import {verifyDeliveryAttestationJws, verifyOrderConfirmationJws} from '../mandates/receipts.js';
-import {CloseStatus, PaymentRequiredSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {BillingService, CheckoutService} from '@getonlane/mcp-payments-proto/processor/v1';
+import {ApprovalRequiredSchema, BillingService, CheckoutService, CloseStatus, QuoteService} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {SigningRequiredSchema, type SignedMandate as ProtoSignedMandate} from '@getonlane/mcp-payments-proto/common/v1';
 import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
 import {ChargeReceipt, DeliveryAttestationMandate, OrderConfirmationMandate} from '../mandates/receipts.js';
@@ -14,6 +16,7 @@ import {instantFromUnixSeconds} from '../lib/instant.js';
 import {stableJson} from '../lib/json.js';
 import {CheckoutState, instantToProto, mandateKindCodec, type SignableMandateKind} from '../lib/proto.js';
 import {laneMock, type LaneMockRegistrar} from '../../fixtures/lane-mock.fixture.js';
+import {failureOf, handoffOf} from '../../fixtures/not-admitted.fixture.js';
 
 const signingRequired = (checkoutId: string, mandates: readonly {kind: SignableMandateKind; jwtType: string; claims: Readonly<Record<string, unknown>>}[]) =>
   create(SigningRequiredSchema, {
@@ -63,29 +66,30 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
   let lastCartJws = '';
 
   const routes = (router: LaneMockRegistrar) => {
-    router.service(CheckoutService, {
-      requirePayment: async (req) => {
+    router.service(QuoteService, {
+      freezeQuote: async (req) => {
         expect(req.clientSigning).toBe(true);
         const signed = readSigned(req.signedMandates);
         const cart = signed.find((m) => m.kind === 'cart');
+        const sub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
+        const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
+        const toolCall = {tool_name: req.toolBinding?.tool ?? '', args_hash: req.toolBinding?.argsHash ?? ''};
+        const cartHash = computeCartHash({
+          resource: RESOURCE.href,
+          checkoutId: 'chk_sig_1',
+          sessionOwner: sub,
+          environment: 'sandbox',
+          lineItems,
+          maximumTotalCents: 500,
+          toolCall,
+          acceptedProcessors: [PROCESSOR],
+        });
         if (!cart) {
-          const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
-          const toolCall = {tool_name: req.tool, args_hash: req.argsHash};
-          const cartHash = computeCartHash({
-            resource: RESOURCE.href,
-            checkoutId: 'chk_sig_1',
-            sessionOwner: req.caller!.sub,
-            environment: 'sandbox',
-            lineItems,
-            maximumTotalCents: 500,
-            toolCall,
-            acceptedProcessors: [PROCESSOR],
-          });
           const unsigned = new CartMandate({
             iss: RESOURCE.href,
-            sub: req.caller!.sub,
+            sub,
             aud: PROCESSOR,
-            jti: 'cm_chk_sig_1',
+            jti: 'chk_sig_1',
             iat: NOW,
             exp: NOW + 900,
             checkout_id: 'chk_sig_1',
@@ -109,28 +113,42 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
         lastCartJws = cart.jws;
         return {
           outcome: {
-            case: 'paymentRequired' as const,
+            case: 'frozen' as const,
+            value: {
+              quoteId: req.quoteId,
+              checkoutId: verified.checkout_id,
+              cartMandateJws: cart.jws,
+              cartHash,
+              lineItems: [],
+              expectedTotalCents: 500n,
+              maximumTotalCents: 500n,
+              expiresAt: instantToProto(instantFromUnixSeconds(NOW + 900), 'expires_at'),
+              duplicate: false,
+            },
+          },
+        };
+      },
+    });
+    router.service(CheckoutService, {
+      openCheckout: async (req) => {
+        const verified = await verifyCartMandateJws(lastCartJws, publicKey);
+        return {
+          outcome: {
+            case: 'approvalRequired' as const,
             value: create(
-              PaymentRequiredSchema,
+              ApprovalRequiredSchema,
               requiredFields({
                 status: HandoffStatus.PaymentRequired,
                 merchant_mcp_url: RESOURCE.href,
-                checkout_id: verified.checkout_id,
-                tool: req.tool,
+                checkout_id: req.checkoutId,
+                tool: req.toolBinding?.tool ?? '',
                 maximum_total_cents: verified.maximum_total_cents,
-                predicted_budget_cents: verified.predicted_budget_cents,
+                expected_total_cents: verified.expected_total_cents,
                 currency: verified.currency,
                 line_items: verified.line_items,
                 accepted_processors: [{processor_client_id: PROCESSOR, name: 'Lane Pay'}],
-                supported_payment_methods: [
-                  {
-                    method: 'wallet',
-                    name: 'Lane Wallet',
-                    description: 'Approve checkout in Lane Wallet',
-                    tool: 'lane_wallet.approve_checkout',
-                    arguments: {checkout_id: verified.checkout_id},
-                  },
-                ],
+                checkout_url: 'https://pay.example/checkouts/chk.cap',
+                wallets: [{wallet_id: 'lane', name: 'Lane Wallet', checkout_url: 'https://pay.example/checkouts/chk.cap', tool: 'lane_wallet.approve_checkout'}],
                 next_step: 'Approve payment.',
               }),
             ),
@@ -330,14 +348,14 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
 
 describe('thin client SigningRequired flow over Connect', () => {
   it.each(['signingKeys', 'signer'] as const)(
-    'completes Prepare -> Sign -> Submit across requirePayment, emitCharge, emitCharges, closeCheckout, and updateCheckoutReceipt with %s, and a hook signs seven mandates: one cart, three charge receipts, one order confirmation and two delivery attestations',
+    'completes Prepare -> Sign -> Submit across freezeQuote, emitCharge, emitCharges, closeCheckout, and updateCheckoutReceipt with %s, and a hook signs seven mandates: one cart, three charge receipts, one order confirmation and two delivery attestations',
     async (mode) => {
       const merchantKey = await generateLaneKeyPair({kid: `k_${mode}`});
       const hook = mode === 'signer' ? await makeSignerHook(merchantKey) : null;
       const {receivedJws, server} = buildMockSigningServer(merchantKey.publicKey);
 
       const lane = createLanePayments({
-        apiKey: 'sk_test_client_signing',
+        clientId: 'mcpc_client_signing', clientSecret: 'mcps_test_client_signing',
         resource: RESOURCE,
         ...(mode === 'signingKeys' ? {signingKeys: merchantKey} : {signer: hook!.signer}),
         fetchImpl: server.fetch,
@@ -346,15 +364,15 @@ describe('thin client SigningRequired flow over Connect', () => {
       expect(lane.capability().signing_mode).toBe('self_managed');
       const actor = lane.as(CALLER);
 
-      const pay = await actor.startBillingSession({
+      const quote = actor.quote('sess_sig_1');
+      const frozen = await quote.freeze({
         tool: 'buy_widget',
-        sessionId: 'sess_sig_1',
         args: {sku: 'w1'},
         lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
       });
-      expect(pay.paid).toBe(false);
-      if (pay.paid || pay.stage !== 'handoff') throw new Error('expected handoff');
+      expect(frozen.checkoutId).toBe('chk_sig_1');
+      const pay = await handoffOf(quote.checkout());
       expect(pay.handoff.checkout_id).toBe('chk_sig_1');
       expect(receivedJws.cart).toHaveLength(1);
 
@@ -403,8 +421,8 @@ describe('thin client SigningRequired flow over Connect', () => {
 
   it('throws 502 if a server returns signing_required when clientSigning is disabled (managed mode)', async () => {
     const server = laneMock((router) => {
-      router.service(CheckoutService, {
-        requirePayment: async (req) => {
+      router.service(QuoteService, {
+        freezeQuote: async (req) => {
           expect(req.clientSigning).toBeFalsy();
           return {
             outcome: {
@@ -417,14 +435,13 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
 
     const lane = createLanePayments({
-      apiKey: 'sk_test_managed',
+      clientId: 'mcpc_managed', clientSecret: 'mcps_test_managed',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });
     await expect(
-      lane.as(CALLER).startBillingSession({
+      lane.as(CALLER).quote('sess_bad').freeze({
         tool: 'buy_widget',
-        sessionId: 'sess_bad',
         args: {},
         lineItemId: 'p_1',
         price: new FixedPrice({amount_cents: 500}),
@@ -432,39 +449,24 @@ describe('thin client SigningRequired flow over Connect', () => {
     ).rejects.toThrow(/unexpected signing_required/);
   });
 
-  it('sends the configured merchant resource on RequirePayment, OpenCheckout, and cart-opening EmitCharge when options.resource is omitted', async () => {
-    const seen: Record<string, string | undefined> = {};
+  it('sends the configured merchant resource on FreezeQuote when options.resource is omitted', async () => {
+    const seen: (string | undefined)[] = [];
     const server = laneMock((router) => {
-      router.service(CheckoutService, {
-        requirePayment: async (req) => {
-          seen.requirePayment = req.resource;
-          return {outcome: {case: 'refusal' as const, value: {code: 1, message: 'stop'}}};
-        },
-        openCheckout: async (req) => {
-          seen.openCheckout = req.resource;
-          return {outcome: {case: 'refusal' as const, value: {code: 1, message: 'stop'}}};
-        },
-      });
-      router.service(BillingService, {
-        emitCharge: async (req) => {
-          seen.emitCharge = req.resource;
+      router.service(QuoteService, {
+        freezeQuote: async (req) => {
+          seen.push(req.resource);
           return {outcome: {case: 'refusal' as const, value: {code: 1, message: 'stop'}}};
         },
       });
     });
 
     const lane = createLanePayments({
-      apiKey: 'sk_test_res',
+      clientId: 'mcpc_res', clientSecret: 'mcps_test_res',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });
-    await lane.as(CALLER).startBillingSession({tool: 'buy', sessionId: 'c1', args: {}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})});
-    await lane.as(CALLER).startBillingSession({sessionId: 'c2'});
-    await lane.as(CALLER).emitCharge({sessionId: 'c3', lineItemId: 'p_1', amountCents: 500});
-    expect(seen).toEqual({
-      requirePayment: RESOURCE.href,
-      openCheckout: RESOURCE.href,
-      emitCharge: RESOURCE.href,
-    });
+    await failureOf(lane.as(CALLER).quote('c1').freeze({tool: 'buy', args: {}, lineItemId: 'p_1', price: new FixedPrice({amount_cents: 500})}));
+    await failureOf(lane.as(CALLER).quote('c2').freeze());
+    expect(seen).toEqual([RESOURCE.href, RESOURCE.href]);
   });
 });

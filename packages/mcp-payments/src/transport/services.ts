@@ -1,7 +1,9 @@
 /**
- * @file The 13 focused services of `mcp_payments.processor.v1` grouped across three domain files (`merchant.proto`,
- * `payment_processor.proto`, `wallet.proto`), their `<Service>Handlers` types, and the proto enums and schemas that
- * third-party Connect implementers need to construct typed responses without running `buf generate`.
+ * @file The 11 focused services of the three tiers: the merchant services of `mcp_payments.merchant.v1`, the payment
+ * processor services of `mcp_payments.processor.v1`, the wallet `CheckoutService` of `mcp_payments.wallet.v1`, their
+ * `<Service>Handlers` types, and the
+ * proto enums and schemas that third-party Connect implementers need to construct typed responses without running
+ * `buf generate`.
  */
 
 import {MethodOptions_IdempotencyLevel as IdempotencyLevel} from '@bufbuild/protobuf/wkt';
@@ -12,96 +14,76 @@ import {
   RecurrenceFrequency,
   RefusalCode,
   RefusalSchema,
-  SavedCardSchema,
   SigningRequiredSchema,
 } from '@getonlane/mcp-payments-proto/common/v1';
 import {
-  AuthorizationSummarySchema,
-  ChargeRecordedSchema,
-  ReauthorizationRequiredSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {CartSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {CatalogSyncMode, CatalogSyncResultSchema, ProductRecordSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {
+  ApprovalRequiredSchema,
+  BillingService,
+  BuyerCheckoutStatus,
+  BuyerIdentitiesSort,
   ChargeReceiptSchema,
+  ChargeRecordedSchema,
   CheckoutCancelledSchema,
   CheckoutClosedSchema,
   CheckoutSchema,
-  CheckoutSessionSchema,
-  CheckoutSessionStatus,
+  CheckoutService,
   CheckoutState,
   CloseStatus,
+  DisputeService,
+  FrozenQuoteSchema,
+  IdentityHistorySchema,
+  IdentityRecordSchema,
+  IdentityService,
+  LineItemRecordSchema,
+  LineItemService,
+  LineItemSyncMode,
+  LineItemSyncResultSchema,
   MandateGraphSchema,
   MandateListSchema,
+  MandateSignedSchema,
+  MandateSigningService,
   PaymentAuthorizedSchema,
-  PaymentMethodRail,
-  PaymentRequiredSchema,
+  QuoteSchema,
+  QuoteService,
+  ReauthorizationRequiredSchema,
   ReceiptUpdatedSchema,
-  SavePaymentMethodMode,
-  SessionSubscriptionSchema,
-  SubscriptionStatus,
-  VaultedCardChargeMode,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {
   AttributionStatus,
+  AuthorizationSummarySchema,
+  BillingService as ProcessorBillingService,
+  ChargeRecordedSchema as ProcessorChargeRecordedSchema,
+  CheckoutService as ProcessorCheckoutService,
+  CheckoutSessionSchema,
+  CheckoutSessionStatus,
   DisputeEvidenceReceiptSchema,
   DisputeEvidenceStatus,
   DisputeFileContentType,
+  DisputeService as ProcessorDisputeService,
+  PaymentMethodRail,
+  ReauthorizationRequiredSchema as ProcessorReauthorizationRequiredSchema,
+  SessionSubscriptionSchema,
+  SubscriptionRecordedSchema as ProcessorSubscriptionRecordedSchema,
+  SubscriptionStatus,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {
-  BuyerCheckoutStatus,
-  BuyerIdentitiesSort,
-  IdentityHistorySchema,
-  IdentityRecordSchema,
-  VaultedPaymentMethodSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {MandateSignedSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {
-  BillingService,
-  CartService,
-  CatalogService,
-  CheckoutService,
-  DisputeService,
-  IdentityService,
-  MandateSigningService,
-  PaymentMethodService,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {PaymentMethodListSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {
-  BuyerVaultService,
-  ProcessorBillingService,
-  ProcessorChargeRecordedSchema,
-  ProcessorDisputeService,
-  ProcessorReauthorizationRequiredSchema,
-  ProcessorSessionService,
-  ProcessorSubscriptionRecordedSchema,
-} from '@getonlane/mcp-payments-proto/processor/v1';
-import {
-  ApprovalCheckoutSchema,
-  CheckoutDeclinedSchema,
-  PaymentMandateAcceptedSchema,
-  WalletService,
-} from '@getonlane/mcp-payments-proto/processor/v1';
+  CheckoutService as WalletCheckoutService,
+  CheckoutStatus as WalletCheckoutStatus,
+  ReauthorizationRequestedEventSchema,
+} from '@getonlane/mcp-payments-proto/wallet/v1';
 
 export {
-  ApprovalCheckoutSchema,
+  ApprovalRequiredSchema,
   AttributionStatus,
   AuthorizationSummarySchema,
   BillingService,
   BuyerCheckoutStatus,
   BuyerField,
   BuyerIdentitiesSort,
-  BuyerVaultService,
-  CartSchema,
-  CartService,
-  CatalogService,
-  CatalogSyncMode,
-  CatalogSyncResultSchema,
   ChargeReceiptSchema,
   ChargeRecordedSchema,
   CheckoutCancelledSchema,
   CheckoutClosedSchema,
-  CheckoutDeclinedSchema,
   CheckoutSchema,
   CheckoutService,
   CheckoutSessionSchema,
@@ -112,110 +94,106 @@ export {
   DisputeEvidenceStatus,
   DisputeFileContentType,
   DisputeService,
+  FrozenQuoteSchema,
   IdentityHistorySchema,
   IdentityRecordSchema,
   IdentityService,
+  LineItemRecordSchema,
+  LineItemService,
+  LineItemSyncMode,
+  LineItemSyncResultSchema,
   MandateGraphSchema,
   MandateKind,
   MandateListSchema,
   MandateSignedSchema,
   MandateSigningService,
   PaymentAuthorizedSchema,
-  PaymentMandateAcceptedSchema,
-  PaymentMethodListSchema,
   PaymentMethodRail,
-  PaymentMethodService,
-  PaymentRequiredSchema,
   ProcessorBillingService,
   ProcessorChargeRecordedSchema,
+  ProcessorCheckoutService,
   ProcessorDisputeService,
   ProcessorReauthorizationRequiredSchema,
-  ProcessorSessionService,
   ProcessorSubscriptionRecordedSchema,
-  ProductRecordSchema,
+  QuoteSchema,
+  QuoteService,
   ReauthorizationRequiredSchema,
   ReceiptUpdatedSchema,
   RecurrenceFrequency,
   RefusalCode,
   RefusalSchema,
-  SavePaymentMethodMode,
-  SavedCardSchema,
   SessionSubscriptionSchema,
   SigningRequiredSchema,
+  ReauthorizationRequestedEventSchema,
   SubscriptionStatus,
-  VaultedCardChargeMode,
-  VaultedPaymentMethodSchema,
-  WalletService,
+  WalletCheckoutService,
+  WalletCheckoutStatus,
 };
 
-/** Merchant-domain services defined in `merchant.proto`. */
+/** The merchant services of `proto/mcp_payments/merchant/v1/merchant.proto`. */
 export const MERCHANT_SERVICES = {
-  cart: CartService,
-  catalog: CatalogService,
+  quote: QuoteService,
+  lineItem: LineItemService,
   checkout: CheckoutService,
   billing: BillingService,
   identity: IdentityService,
-  paymentMethod: PaymentMethodService,
   dispute: DisputeService,
   mandateSigning: MandateSigningService,
 } as const;
 
-/** Mandate-only payment processor services defined in `payment_processor.proto`. */
+/** The mandate-only payment processor services of `proto/mcp_payments/processor/v1/payment_processor.proto`. */
 export const PAYMENT_PROCESSOR_SERVICES = {
-  processorSession: ProcessorSessionService,
+  processorCheckout: ProcessorCheckoutService,
   processorBilling: ProcessorBillingService,
-  buyerVault: BuyerVaultService,
   processorDispute: ProcessorDisputeService,
 } as const;
 
-/** Wallet-domain services defined in `wallet.proto`. */
+/**
+ * The wallet service of `proto/mcp_payments/wallet/v1/checkout.proto`. A processor serves it at the `checkout_url` of
+ * each checkout, not at its base URL, so `SERVICES` leaves it out.
+ */
 export const WALLET_SERVICES = {
-  wallet: WalletService,
+  walletCheckout: WalletCheckoutService,
 } as const;
 
-/** All 13 focused services of `mcp_payments.processor.v1`, keyed as on `ProcessorClients`. */
-export const PROCESSOR_SERVICES = {
+/** The 10 services of the merchant and processor tiers at the base URL of a processor, keyed as on `ProcessorClients`. */
+export const SERVICES = {
   ...MERCHANT_SERVICES,
   ...PAYMENT_PROCESSOR_SERVICES,
-  ...WALLET_SERVICES,
 } as const;
 
-/** Merchant-domain RPC handlers for `CartService` (`merchant.proto`). */
-export type CartServiceHandlers = ServiceImpl<typeof CartService>;
-/** Merchant-domain RPC handlers for `CatalogService` (`merchant.proto`). */
-export type CatalogServiceHandlers = ServiceImpl<typeof CatalogService>;
+/** Merchant-domain RPC handlers for `QuoteService` (`merchant.proto`). */
+export type QuoteServiceHandlers = ServiceImpl<typeof QuoteService>;
+/** Merchant-domain RPC handlers for `LineItemService` (`merchant.proto`). */
+export type LineItemServiceHandlers = ServiceImpl<typeof LineItemService>;
 /** Merchant-domain RPC handlers for `CheckoutService` (`merchant.proto`). */
 export type CheckoutServiceHandlers = ServiceImpl<typeof CheckoutService>;
 /** Merchant-domain RPC handlers for `BillingService` (`merchant.proto`). */
 export type BillingServiceHandlers = ServiceImpl<typeof BillingService>;
 /** Merchant-domain RPC handlers for `IdentityService` (`merchant.proto`). */
 export type IdentityServiceHandlers = ServiceImpl<typeof IdentityService>;
-/** Merchant-domain RPC handlers for `PaymentMethodService` (`merchant.proto`). */
-export type PaymentMethodServiceHandlers = ServiceImpl<typeof PaymentMethodService>;
 /** Merchant-domain RPC handlers for `DisputeService` (`merchant.proto`). */
 export type DisputeServiceHandlers = ServiceImpl<typeof DisputeService>;
 /** Merchant-domain RPC handlers for `MandateSigningService` (`merchant.proto`). */
 export type MandateSigningServiceHandlers = ServiceImpl<typeof MandateSigningService>;
 
-/** Payment-processor RPC handlers for `ProcessorSessionService` (`payment_processor.proto`). */
-export type ProcessorSessionServiceHandlers = ServiceImpl<typeof ProcessorSessionService>;
-/** Payment-processor RPC handlers for `ProcessorBillingService` (`payment_processor.proto`). */
+/** Payment-processor RPC handlers for the processor `CheckoutService` (`payment_processor.proto`). */
+export type ProcessorCheckoutServiceHandlers = ServiceImpl<typeof ProcessorCheckoutService>;
+/** Payment-processor RPC handlers for the processor `BillingService` (`payment_processor.proto`). */
 export type ProcessorBillingServiceHandlers = ServiceImpl<typeof ProcessorBillingService>;
-/** Payment-processor RPC handlers for `BuyerVaultService` (`payment_processor.proto`, isolated PCI/vault boundary). */
-export type BuyerVaultServiceHandlers = ServiceImpl<typeof BuyerVaultService>;
-/** Payment-processor RPC handlers for `ProcessorDisputeService` (`payment_processor.proto`). */
+/** Payment-processor RPC handlers for the processor `DisputeService` (`payment_processor.proto`). */
 export type ProcessorDisputeServiceHandlers = ServiceImpl<typeof ProcessorDisputeService>;
 
-/** Wallet-domain RPC handlers for `WalletService` (`wallet.proto`). */
-export type WalletServiceHandlers = ServiceImpl<typeof WalletService>;
+/** Wallet-domain RPC handlers for the wallet `CheckoutService` (`proto/mcp_payments/wallet/v1/checkout.proto`). */
+export type WalletCheckoutServiceHandlers = ServiceImpl<typeof WalletCheckoutService>;
 
-/** The three protobuf service domains of `mcp_payments.processor.v1`. */
-export type ServiceDomain = 'merchant' | 'payment_processor' | 'wallet';
+/** The two protobuf service domains at the base URL of a processor: the merchant tier and the payment processor tier. */
+export type ServiceDomain = 'merchant' | 'payment_processor';
 
 /** Idempotency level declared on an RPC method in the source `.proto` file. */
 export type ServiceMethodIdempotency = 'unspecified' | 'no_side_effects' | 'idempotent';
 
-/** Metadata for one generated RPC method in a `mcp_payments.processor.v1` service. */
+/** Metadata for one generated RPC method of a service. */
 export type ServiceMethodDefinition = {
   readonly name: string;
   readonly localName: string;
@@ -226,18 +204,18 @@ export type ServiceMethodDefinition = {
 };
 
 /**
- * Inspectable definition of one `mcp_payments.processor.v1` service linking its Connect `DescService` descriptor back
- * to the exact `.proto` source file and generated module in `@getonlane/mcp-payments-proto`.
+ * Inspectable definition of one service linking its Connect `DescService` descriptor back to the exact `.proto` source
+ * file and generated module in `@getonlane/mcp-payments-proto`.
  */
 export type ServiceDefinition = {
-  readonly key: keyof typeof PROCESSOR_SERVICES;
+  readonly key: keyof typeof SERVICES;
   readonly name: string;
   readonly typeName: string;
   readonly domain: ServiceDomain;
   readonly protoFile: string;
   readonly protoPackage: string;
   readonly generatedModule: string;
-  readonly service: (typeof PROCESSOR_SERVICES)[keyof typeof PROCESSOR_SERVICES];
+  readonly service: (typeof SERVICES)[keyof typeof SERVICES];
   readonly methods: readonly ServiceMethodDefinition[];
 };
 
@@ -259,15 +237,15 @@ const idempotencyOf = (level: IdempotencyLevel): ServiceMethodIdempotency =>
       ? 'idempotent'
       : 'unspecified';
 
-const serviceDomainOf = (key: keyof typeof PROCESSOR_SERVICES): ServiceDomain =>
-  key in MERCHANT_SERVICES ? 'merchant' : key in PAYMENT_PROCESSOR_SERVICES ? 'payment_processor' : 'wallet';
+const serviceDomainOf = (key: keyof typeof SERVICES): ServiceDomain =>
+  key in MERCHANT_SERVICES ? 'merchant' : 'payment_processor';
 
 /**
- * All 13 `mcp_payments.processor.v1` service definitions with their source `.proto` files, generated module paths,
- * Connect `DescService` descriptors, and full RPC method catalogs.
+ * All 10 service definitions with their source `.proto` files, generated module paths, Connect `DescService`
+ * descriptors, and full RPC method catalogs.
  */
 export const SERVICE_DEFINITIONS: readonly ServiceDefinition[] = Object.freeze(
-  (Object.entries(PROCESSOR_SERVICES) as Array<[keyof typeof PROCESSOR_SERVICES, (typeof PROCESSOR_SERVICES)[keyof typeof PROCESSOR_SERVICES]]>).map(
+  (Object.entries(SERVICES) as Array<[keyof typeof SERVICES, (typeof SERVICES)[keyof typeof SERVICES]]>).map(
     ([key, service]) =>
       Object.freeze({
         key,
@@ -276,7 +254,7 @@ export const SERVICE_DEFINITIONS: readonly ServiceDefinition[] = Object.freeze(
         domain: serviceDomainOf(key),
         protoFile: `proto/${service.file.name}.proto`,
         protoPackage: service.file.proto.package,
-        generatedModule: '@getonlane/mcp-payments-proto/processor/v1',
+        generatedModule: `@getonlane/mcp-payments-proto/${service.file.proto.package.split('.')[1]}/v1`,
         service,
         methods: Object.freeze(
           service.methods.map((m) =>

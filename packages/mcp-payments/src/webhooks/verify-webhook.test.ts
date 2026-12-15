@@ -27,7 +27,7 @@ function refusal(input: Parameters<typeof verifyWebhook>[0]): Error {
 }
 
 describe('verifyWebhook', () => {
-  it.each((Object.keys(WEBHOOK_EVENTS) as (keyof typeof WEBHOOK_EVENTS)[]).filter((n) => n !== 'telemetry.otlp_logs'))(
+  it.each(Object.keys(WEBHOOK_EVENTS) as (keyof typeof WEBHOOK_EVENTS)[])(
     'unwraps the %s envelope into the typed event, with the webhook-id and the event time',
     (name) => {
       const verified: VerifiedWebhook | null = verifyWebhook({...delivery(envelopeOf(WEBHOOK_EVENTS[name])), secret, now});
@@ -132,9 +132,10 @@ describe('verifyWebhook', () => {
     }
   });
 
-  it('answers null for a correctly signed event type that this SDK version does not know, after every check', () => {
+  it('answers null for a correctly signed event type that this SDK version does not know, including console-only telemetry webhooks', () => {
     const body = {type: 'dispute.resolved', timestamp: EVENT_TIME, data: {dispute_id: 'dsp_3f9a1c7e2b40', outcome: 'won'}};
     expect(verifyWebhook({...delivery(body), secret, now})).toBeNull();
+    expect(verifyWebhook({...delivery({...body, type: 'telemetry.events'}), secret, now})).toBeNull();
     expect(verifyWebhook({...delivery({...body, type: 'telemetry.otlp_logs'}), secret, now})).toBeNull();
     expect(refusal({...delivery(body, {secret: other}), secret, now}).message).toMatch(/signature/);
     expect(refusal({...delivery({...body, timestamp: 'yesterday'}), secret, now}).message).toMatch(/timestamp/);

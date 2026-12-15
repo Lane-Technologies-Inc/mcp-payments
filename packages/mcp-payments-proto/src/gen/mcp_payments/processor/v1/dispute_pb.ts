@@ -6,15 +6,13 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { Refusal } from "../../common/v1/common_pb.js";
-import { file_mcp_payments_common_v1_common } from "../../common/v1/common_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file mcp_payments/processor/v1/dispute.proto.
  */
 export const file_mcp_payments_processor_v1_dispute: GenFile = /*@__PURE__*/
-  fileDesc("CidtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2Rpc3B1dGUucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiVAoNUHJvb2ZFdmlkZW5jZRIOCgRkYXRhGAEgASgMSAASDgoEdGV4dBgCIAEoCUgAEhgKDmNhbm9uaWNhbF9qc29uGAMgASgJSABCCQoHY29udGVudCJyCgtEaXNwdXRlRmlsZRIMCgRuYW1lGAEgASgJEkcKDGNvbnRlbnRfdHlwZRgCIAEoDjIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGlzcHV0ZUZpbGVDb250ZW50VHlwZRIMCgRkYXRhGAMgASgMIugBChxTdWJtaXREaXNwdXRlRXZpZGVuY2VSZXF1ZXN0EhIKCmRpc3B1dGVfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESDwoHc3VtbWFyeRgDIAEoCRI6CghldmlkZW5jZRgEIAEoCzIoLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuUHJvb2ZFdmlkZW5jZRI1CgVmaWxlcxgFIAMoCzImLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGlzcHV0ZUZpbGVCEgoQX2lkZW1wb3RlbmN5X2tleSLhAgoWRGlzcHV0ZUV2aWRlbmNlUmVjZWlwdBISCgpkaXNwdXRlX2lkGAEgASgJEkAKBnN0YXR1cxgCIAEoDjIwLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGlzcHV0ZUV2aWRlbmNlU3RhdHVzEkgKEmF0dHJpYnV0aW9uX3N0YXR1cxgDIAEoDjIsLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQXR0cmlidXRpb25TdGF0dXMSIQoUc3VibWl0dGVkX3Byb29mX2hhc2gYBCABKAlIAIgBARIhChRjb21taXR0ZWRfcHJvb2ZfaGFzaBgFIAEoCUgBiAEBEi8KC3JlY2VpdmVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEIXChVfc3VibWl0dGVkX3Byb29mX2hhc2hCFwoVX2NvbW1pdHRlZF9wcm9vZl9oYXNoIqQBCh1TdWJtaXREaXNwdXRlRXZpZGVuY2VSZXNwb25zZRJECgdyZWNlaXB0GAEgASgLMjEubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5EaXNwdXRlRXZpZGVuY2VSZWNlaXB0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUifAoUQWNjZXB0RGlzcHV0ZVJlcXVlc3QSEgoKZGlzcHV0ZV9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAIgBARITCgZyZWFzb24YAyABKAlIAYgBAUISChBfaWRlbXBvdGVuY3lfa2V5QgkKB19yZWFzb24inAEKFUFjY2VwdERpc3B1dGVSZXNwb25zZRJECgdyZWNlaXB0GAEgASgLMjEubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5EaXNwdXRlRXZpZGVuY2VSZWNlaXB0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUqjQEKFURpc3B1dGVFdmlkZW5jZVN0YXR1cxInCiNESVNQVVRFX0VWSURFTkNFX1NUQVRVU19VTlNQRUNJRklFRBAAEiUKIURJU1BVVEVfRVZJREVOQ0VfU1RBVFVTX1NVQk1JVFRFRBABEiQKIERJU1BVVEVfRVZJREVOQ0VfU1RBVFVTX0FDQ0VQVEVEEAIqnAEKEUF0dHJpYnV0aW9uU3RhdHVzEiIKHkFUVFJJQlVUSU9OX1NUQVRVU19VTlNQRUNJRklFRBAAEh8KG0FUVFJJQlVUSU9OX1NUQVRVU19WRVJJRklFRBABEiEKHUFUVFJJQlVUSU9OX1NUQVRVU19VTlZFUklGSUVEEAISHwobQVRUUklCVVRJT05fU1RBVFVTX01JU01BVENIEAMqnwIKFkRpc3B1dGVGaWxlQ29udGVudFR5cGUSKQolRElTUFVURV9GSUxFX0NPTlRFTlRfVFlQRV9VTlNQRUNJRklFRBAAEi0KKURJU1BVVEVfRklMRV9DT05URU5UX1RZUEVfQVBQTElDQVRJT05fUERGEAESJwojRElTUFVURV9GSUxFX0NPTlRFTlRfVFlQRV9JTUFHRV9QTkcQAhIoCiRESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX0lNQUdFX0pQRUcQAxIuCipESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX0FQUExJQ0FUSU9OX0pTT04QBBIoCiRESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX1RFWFRfUExBSU4QBWIGcHJvdG8z", [file_google_protobuf_timestamp, file_mcp_payments_common_v1_common]);
+  fileDesc("CidtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2Rpc3B1dGUucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiVAoNUHJvb2ZFdmlkZW5jZRIOCgRkYXRhGAEgASgMSAASDgoEdGV4dBgCIAEoCUgAEhgKDmNhbm9uaWNhbF9qc29uGAMgASgJSABCCQoHY29udGVudCJyCgtEaXNwdXRlRmlsZRIMCgRuYW1lGAEgASgJEkcKDGNvbnRlbnRfdHlwZRgCIAEoDjIxLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuRGlzcHV0ZUZpbGVDb250ZW50VHlwZRIMCgRkYXRhGAMgASgMIuECChZEaXNwdXRlRXZpZGVuY2VSZWNlaXB0EhIKCmRpc3B1dGVfaWQYASABKAkSQAoGc3RhdHVzGAIgASgOMjAubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5EaXNwdXRlRXZpZGVuY2VTdGF0dXMSSAoSYXR0cmlidXRpb25fc3RhdHVzGAMgASgOMiwubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5BdHRyaWJ1dGlvblN0YXR1cxIhChRzdWJtaXR0ZWRfcHJvb2ZfaGFzaBgEIAEoCUgAiAEBEiEKFGNvbW1pdHRlZF9wcm9vZl9oYXNoGAUgASgJSAGIAQESLwoLcmVjZWl2ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQhcKFV9zdWJtaXR0ZWRfcHJvb2ZfaGFzaEIXChVfY29tbWl0dGVkX3Byb29mX2hhc2gqjQEKFURpc3B1dGVFdmlkZW5jZVN0YXR1cxInCiNESVNQVVRFX0VWSURFTkNFX1NUQVRVU19VTlNQRUNJRklFRBAAEiUKIURJU1BVVEVfRVZJREVOQ0VfU1RBVFVTX1NVQk1JVFRFRBABEiQKIERJU1BVVEVfRVZJREVOQ0VfU1RBVFVTX0FDQ0VQVEVEEAIqnAEKEUF0dHJpYnV0aW9uU3RhdHVzEiIKHkFUVFJJQlVUSU9OX1NUQVRVU19VTlNQRUNJRklFRBAAEh8KG0FUVFJJQlVUSU9OX1NUQVRVU19WRVJJRklFRBABEiEKHUFUVFJJQlVUSU9OX1NUQVRVU19VTlZFUklGSUVEEAISHwobQVRUUklCVVRJT05fU1RBVFVTX01JU01BVENIEAMqnwIKFkRpc3B1dGVGaWxlQ29udGVudFR5cGUSKQolRElTUFVURV9GSUxFX0NPTlRFTlRfVFlQRV9VTlNQRUNJRklFRBAAEi0KKURJU1BVVEVfRklMRV9DT05URU5UX1RZUEVfQVBQTElDQVRJT05fUERGEAESJwojRElTUFVURV9GSUxFX0NPTlRFTlRfVFlQRV9JTUFHRV9QTkcQAhIoCiRESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX0lNQUdFX0pQRUcQAxIuCipESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX0FQUExJQ0FUSU9OX0pTT04QBBIoCiRESVNQVVRFX0ZJTEVfQ09OVEVOVF9UWVBFX1RFWFRfUExBSU4QBWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * The evidence that the committed proof hash was made from. The processor hashes it
@@ -94,48 +92,6 @@ export const DisputeFileSchema: GenMessage<DisputeFile> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_dispute, 1);
 
 /**
- * @generated from message mcp_payments.processor.v1.SubmitDisputeEvidenceRequest
- */
-export type SubmitDisputeEvidenceRequest = Message<"mcp_payments.processor.v1.SubmitDisputeEvidenceRequest"> & {
-  /**
-   * @generated from field: string dispute_id = 1;
-   */
-  disputeId: string;
-
-  /**
-   * @generated from field: optional string idempotency_key = 2;
-   */
-  idempotencyKey?: string | undefined;
-
-  /**
-   * What the merchant delivered, when, and how it matches the order; 1 to 2000
-   * characters.
-   *
-   * @generated from field: string summary = 3;
-   */
-  summary: string;
-
-  /**
-   * @generated from field: mcp_payments.processor.v1.ProofEvidence evidence = 4;
-   */
-  evidence?: ProofEvidence | undefined;
-
-  /**
-   * At most seven supporting files.
-   *
-   * @generated from field: repeated mcp_payments.processor.v1.DisputeFile files = 5;
-   */
-  files: DisputeFile[];
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.SubmitDisputeEvidenceRequest.
- * Use `create(SubmitDisputeEvidenceRequestSchema)` to create a new message.
- */
-export const SubmitDisputeEvidenceRequestSchema: GenMessage<SubmitDisputeEvidenceRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_dispute, 2);
-
-/**
  * @generated from message mcp_payments.processor.v1.DisputeEvidenceReceipt
  */
 export type DisputeEvidenceReceipt = Message<"mcp_payments.processor.v1.DisputeEvidenceReceipt"> & {
@@ -177,97 +133,10 @@ export type DisputeEvidenceReceipt = Message<"mcp_payments.processor.v1.DisputeE
  * Use `create(DisputeEvidenceReceiptSchema)` to create a new message.
  */
 export const DisputeEvidenceReceiptSchema: GenMessage<DisputeEvidenceReceipt> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_dispute, 3);
+  messageDesc(file_mcp_payments_processor_v1_dispute, 2);
 
 /**
- * @generated from message mcp_payments.processor.v1.SubmitDisputeEvidenceResponse
- */
-export type SubmitDisputeEvidenceResponse = Message<"mcp_payments.processor.v1.SubmitDisputeEvidenceResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.SubmitDisputeEvidenceResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.DisputeEvidenceReceipt receipt = 1;
-     */
-    value: DisputeEvidenceReceipt;
-    case: "receipt";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.SubmitDisputeEvidenceResponse.
- * Use `create(SubmitDisputeEvidenceResponseSchema)` to create a new message.
- */
-export const SubmitDisputeEvidenceResponseSchema: GenMessage<SubmitDisputeEvidenceResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_dispute, 4);
-
-/**
- * @generated from message mcp_payments.processor.v1.AcceptDisputeRequest
- */
-export type AcceptDisputeRequest = Message<"mcp_payments.processor.v1.AcceptDisputeRequest"> & {
-  /**
-   * @generated from field: string dispute_id = 1;
-   */
-  disputeId: string;
-
-  /**
-   * @generated from field: optional string idempotency_key = 2;
-   */
-  idempotencyKey?: string | undefined;
-
-  /**
-   * A note from the merchant, who concedes and returns the funds.
-   *
-   * @generated from field: optional string reason = 3;
-   */
-  reason?: string | undefined;
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.AcceptDisputeRequest.
- * Use `create(AcceptDisputeRequestSchema)` to create a new message.
- */
-export const AcceptDisputeRequestSchema: GenMessage<AcceptDisputeRequest> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_dispute, 5);
-
-/**
- * @generated from message mcp_payments.processor.v1.AcceptDisputeResponse
- */
-export type AcceptDisputeResponse = Message<"mcp_payments.processor.v1.AcceptDisputeResponse"> & {
-  /**
-   * @generated from oneof mcp_payments.processor.v1.AcceptDisputeResponse.outcome
-   */
-  outcome: {
-    /**
-     * @generated from field: mcp_payments.processor.v1.DisputeEvidenceReceipt receipt = 1;
-     */
-    value: DisputeEvidenceReceipt;
-    case: "receipt";
-  } | {
-    /**
-     * @generated from field: mcp_payments.common.v1.Refusal refusal = 2;
-     */
-    value: Refusal;
-    case: "refusal";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message mcp_payments.processor.v1.AcceptDisputeResponse.
- * Use `create(AcceptDisputeResponseSchema)` to create a new message.
- */
-export const AcceptDisputeResponseSchema: GenMessage<AcceptDisputeResponse> = /*@__PURE__*/
-  messageDesc(file_mcp_payments_processor_v1_dispute, 6);
-
-/**
- * Dispute messages for `DisputeService` and `ProcessorDisputeService`.
+ * Dispute evidence messages for the merchant and the processor `DisputeService`.
  * What the merchant did with the dispute.
  *
  * @generated from enum mcp_payments.processor.v1.DisputeEvidenceStatus

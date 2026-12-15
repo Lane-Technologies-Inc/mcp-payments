@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package mcp_payments.merchant.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// Buyer identity and history messages for `IdentityService`.
+enum BuyerIdentitiesSort {
+  BUYER_IDENTITIES_SORT_UNSPECIFIED = 0;
+  BUYER_IDENTITIES_SORT_TOP_SPEND = 1;
+  BUYER_IDENTITIES_SORT_CHECKOUT_COUNT = 2;
+  BUYER_IDENTITIES_SORT_LAST_SEEN = 3;
+}
+
+// The last step of a checkout that the processor recorded for the buyer.
+enum BuyerCheckoutStatus {
+  BUYER_CHECKOUT_STATUS_UNSPECIFIED = 0;
+  BUYER_CHECKOUT_STATUS_AUTHORIZED = 1;
+  BUYER_CHECKOUT_STATUS_CLOSED = 2;
+  BUYER_CHECKOUT_STATUS_WORK_DELIVERED = 3;
+  BUYER_CHECKOUT_STATUS_CANCELLED = 4;
+}
+
+message IdentityRecord {
+  reserved 3;
+  reserved "default_card_id";
+  // The pairwise, merchant-scoped buyer id, `sha256:<64 hex>`.
+  string buyer_id = 1;
+  optional string customer_id = 2;
+  // Flat merchant data on an identity: at most 50 keys, each a string, a
+  // number or a boolean.
+  google.protobuf.Struct metadata = 4;
+  // When the processor first saw the buyer.
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message ListIdentitiesRequest {
+  optional string customer_id = 1;
+  optional BuyerIdentitiesSort sort = 2;
+  optional int32 limit = 3;
+}
+
+message IdentityList {
+  repeated IdentityRecord identities = 1;
+}
+
+message ListIdentitiesResponse {
+  oneof outcome {
+    IdentityList list = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetIdentityRequest {
+  string buyer_id = 1;
+}
+
+message GetIdentityResponse {
+  oneof outcome {
+    IdentityRecord identity = 1;
+    // the processor refused the request, for example with `not_found`.
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+// Change a buyer: only the fields to change. An absent field stays unchanged.
+message UpdateIdentityRequest {
+  reserved 3;
+  reserved "default_card_id";
+  string buyer_id = 1;
+  // The customer id to link. The empty string unlinks it.
+  optional string customer_id = 2;
+  google.protobuf.Struct metadata = 4;
+}
+
+message UpdateIdentityResponse {
+  oneof outcome {
+    IdentityRecord identity = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}
+
+message GetIdentityHistoryRequest {
+  string buyer_id = 1;
+  optional BuyerCheckoutStatus status = 2;
+  optional int32 limit = 3;
+}
+
+message HistoryEntry {
+  string checkout_id = 1;
+  BuyerCheckoutStatus status = 2;
+  optional string order_id = 3;
+  optional string payment_id = 4;
+  optional string payment_mandate_id = 5;
+  optional string tool_name = 6;
+  repeated mcp_payments.common.v1.LineItem line_items = 7;
+  int64 amount_cents = 8;
+  // The ISO 4217 currency code. Every quote prices in USD only.
+  string currency = 9;
+  reserved 10;
+  reserved "payment_method";
+  optional string proof_hash = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+}
+
+message IdentityHistorySummary {
+  int32 checkout_count = 1;
+  // The spend of the buyer over every checkout that is not cancelled, in
+  // integer cents.
+  int64 total_spent_cents = 2;
+  optional string currency = 3;
+}
+
+message IdentityHistory {
+  string buyer_id = 1;
+  IdentityHistorySummary summary = 2;
+  repeated HistoryEntry history = 3;
+}
+
+message GetIdentityHistoryResponse {
+  oneof outcome {
+    IdentityHistory history = 1;
+    mcp_payments.common.v1.Refusal refusal = 2;
+  }
+}

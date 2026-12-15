@@ -7,15 +7,14 @@
 import {createRecCourtServer} from './app.js';
 import {readTemplateConfig} from './config.js';
 
-const {port, apiKey, clientId, clientSecret, webhookSecret, resource, rec, browserUse} = readTemplateConfig();
+const {port, clientId, clientSecret, webhookSecret, resource, rec, browserUse} = readTemplateConfig();
 
 const app = createRecCourtServer({
-  ...(apiKey ? {apiKey} : {}),
-  ...(clientId && clientSecret ? {clientId, clientSecret} : {}),
+  clientId,
+  clientSecret,
   resource,
   rec,
   ...(browserUse ? {browserUse} : {}),
-  ...(clientId && !clientSecret ? {headers: {'x-lane-client-id': clientId}} : {}),
   ...(webhookSecret ? {webhookSecret} : {}),
 });
 

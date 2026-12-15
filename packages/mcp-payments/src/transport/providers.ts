@@ -16,7 +16,7 @@ import {
 import spec from '../providers.json' with {type: 'json'};
 import {API_VERSION} from '../definitions.js';
 import {safeScheme} from '../lib/common.js';
-import {PROCESSOR_SERVICES} from './services.js';
+import {SERVICES} from './services.js';
 
 export {AuthScheme};
 
@@ -41,7 +41,7 @@ const AUTH_SCHEMES: ReadonlySet<number> = new Set([
   AuthScheme.MTLS,
   AuthScheme.HMAC_SHA256,
 ]);
-const SERVICES: ReadonlySet<string> = new Set(Object.values(PROCESSOR_SERVICES).map((s) => s.typeName));
+const KNOWN_SERVICES: ReadonlySet<string> = new Set(Object.values(SERVICES).map((s) => s.typeName));
 
 const roleLabel = (role: Role): string => (role === Role.PROCESSOR ? 'processor' : role === Role.WALLET ? 'wallet' : String(role));
 
@@ -63,8 +63,8 @@ function checkUrl(at: string, field: string, text: unknown): void {
  * value. Every entry needs a lower-case `id`, `Role.PROCESSOR` or `Role.WALLET` (`role` when given), `keys` with a
  * non-blank `issuer` and an https `jwks_url`, and an https `merchant_jwks_url` with `{merchant_id}` when it names one.
  * A processor needs `Protocol.CONNECT`, a known `AuthScheme`, the `api_version` of this SDK, a non-blank
- * `api_version_header`, an https `base_url`, an https `hosted_checkout_url` when it names one, only services of
- * `mcp_payments.processor.v1`, and no `wallet`. A wallet needs a non-blank `wallet.approval_mcp_tool`, no `processor`,
+ * `api_version_header`, an https `base_url`, an https `hosted_checkout_url` when it names one, a non-blank issuer and an https
+ * `jwks_url` for a `hosted_wallet`, only services of `mcp_payments.processor.v1`, and no `wallet`. A wallet needs a non-blank `wallet.approval_mcp_tool`, no `processor`,
  * and an https `base_url` when it names one. Https also admits http on localhost; a URL with credentials is refused.
  */
 export function checkProvider(provider: Provider, at: string, role?: Role | 'processor' | 'wallet'): Provider {
@@ -111,8 +111,12 @@ export function checkProvider(provider: Provider, at: string, role?: Role | 'pro
   if (blank(provider.apiVersionHeader)) refuse(at, 'api_version_header', 'is blank');
   checkUrl(at, 'base_url', provider.baseUrl);
   if (provider.processor?.hostedCheckoutUrl !== undefined) checkUrl(at, 'processor.hosted_checkout_url', provider.processor.hostedCheckoutUrl);
+  if (provider.processor?.hostedWallet !== undefined) {
+    if (blank(provider.processor.hostedWallet.issuer)) refuse(at, 'processor.hosted_wallet.issuer', 'is blank');
+    checkUrl(at, 'processor.hosted_wallet.jwks_url', provider.processor.hostedWallet.jwksUrl);
+  }
   for (const [i, s] of (provider.processor?.services ?? []).entries()) {
-    if (!SERVICES.has(s)) refuse(at, `processor.services[${i}]`, 'is not a service of mcp_payments.processor.v1');
+    if (!KNOWN_SERVICES.has(s)) refuse(at, `processor.services[${i}]`, 'is not a service of mcp_payments.merchant.v1 or mcp_payments.processor.v1');
   }
   return provider;
 }

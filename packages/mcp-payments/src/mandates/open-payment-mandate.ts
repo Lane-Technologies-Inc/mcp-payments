@@ -40,6 +40,8 @@ export type OpenPaymentMandate = {
   exp: number;
   checkout_id: string;
   environment?: PaymentEnvironment;
+  /** The top-up that this mandate approves; a mandate for a top-up names it, and any other mandate omits it. */
+  reauthorization_id?: string;
   constraints: OpenPaymentMandateConstraints;
   /** Persistent, zero-PII pairwise merchant-scoped buyer ID (`sha256:<64-hex>`). */
   buyer_id?: string;
@@ -66,6 +68,7 @@ export function openPaymentMandateFromClaims(payload: Record<string, unknown>): 
     exp: p.exp,
     checkout_id: p.checkout_id,
     ...(p.environment === 'sandbox' || p.environment === 'live' ? {environment: p.environment} : {}),
+    ...(isText(p.reauthorization_id) ? {reauthorization_id: p.reauthorization_id} : {}),
     constraints: p.constraints,
     ...(isText(p.buyer_id) ? {buyer_id: p.buyer_id} : {}),
     ...(isRecord(p.cnf) ? {cnf: p.cnf} : {}),

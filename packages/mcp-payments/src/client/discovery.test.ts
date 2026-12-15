@@ -22,7 +22,7 @@ const priced = (price: unknown, tags: readonly string[] = ['catalog', 'search'],
   listedToolContractHash(RESOURCE, {...base, ...tool, _meta: {'lane/price': price, 'lane/tags': tags}});
 
 describe('the form of a contract hash', () => {
-  it('answers sha256: and 64 lowercase hex for a priced and for an unpriced tool, the form that RequirePayment checks', () => {
+  it('answers sha256: and 64 lowercase hex for a priced and for an unpriced tool, the form that FreezeQuote binds', () => {
     for (const hash of [priced({cents: 250}), listedToolContractHash(RESOURCE, base)]) {
       expect(hash).toMatch(/^sha256:[0-9a-f]{64}$/);
     }
