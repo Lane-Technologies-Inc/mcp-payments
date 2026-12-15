@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "AP2 payments for any MCP server: paid tools, quotes, declarative line items, and Lane-managed or self-managed mandate signing.",
   "license": "MIT",
