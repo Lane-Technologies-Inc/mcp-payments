@@ -2,7 +2,7 @@ import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
-import {applyProtoVersionBump, applyVersionBump} from './bump-version.mjs';
+import {applyProtoVersionBump, applyVersionBump, prependChangelog} from './bump-version.mjs';
 
 let root = '';
 
@@ -88,5 +88,43 @@ describe('applyVersionBump', () => {
         .dependencies['@getonlane/mcp-payments-proto'],
     ).toBe('^0.2.0');
     expect(readFileSync(join(root, 'CHANGELOG.md'), 'utf8')).toContain('## [0.2.0] - 2026-12-10');
+  });
+});
+
+describe('prependChangelog', () => {
+  const generated = '## [0.3.0] - 2026-12-15\n\n### Changed\n\n- Sync MCP Payments from monorepo\n';
+
+  it('moves the Unreleased entries under the new version and keeps an empty Unreleased heading above it', () => {
+    const existing = '# Changelog\n\nIntro.\n\n## [Unreleased]\n\n### Breaking\n\n- The handoff lists wallets.\n\n## [0.2.0] - 2026-12-11\n\n- Older.\n';
+
+    expect(prependChangelog(existing, '0.3.0', generated)).toBe(
+      '# Changelog\n\nIntro.\n\n## [Unreleased]\n\n## [0.3.0] - 2026-12-15\n\n### Breaking\n\n- The handoff lists wallets.\n\n## [0.2.0] - 2026-12-11\n\n- Older.\n',
+    );
+  });
+
+  it('writes the generated section under an Unreleased heading that holds no entries', () => {
+    const existing = '# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-12-11\n\n- Older.\n';
+
+    expect(prependChangelog(existing, '0.3.0', generated)).toBe(
+      `# Changelog\n\n## [Unreleased]\n\n${generated}\n## [0.2.0] - 2026-12-11\n\n- Older.\n`,
+    );
+  });
+
+  it('promotes only the first Unreleased section, when it is the last section of the file', () => {
+    const existing = '# Changelog\n\n## [Unreleased]\n\n- Only entry.\n';
+
+    expect(prependChangelog(existing, '0.3.0', generated)).toBe('# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-12-15\n\n- Only entry.\n');
+  });
+
+  it('changes nothing when the version already has a section', () => {
+    const existing = '# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-12-15\n\n- Done.\n';
+
+    expect(prependChangelog(existing, '0.3.0', generated)).toBe(existing);
+  });
+
+  it('prepends the generated section before the first release when there is no Unreleased heading', () => {
+    const existing = '# Changelog\n\n## [0.2.0] - 2026-12-11\n\n- Older.\n';
+
+    expect(prependChangelog(existing, '0.3.0', generated)).toBe(`# Changelog\n\n${generated}\n## [0.2.0] - 2026-12-11\n\n- Older.\n`);
   });
 });

@@ -163,6 +163,17 @@ export function formatChangelogSection(version, dateIso, commits) {
 export function prependChangelog(existing, version, section) {
   const headingPrefix = `## [${version}]`;
   if (existing.split('\n').some(line => line.startsWith(headingPrefix))) return existing;
+  const unreleased = /^## \[Unreleased\][^\n]*\n/m.exec(existing);
+  if (unreleased) {
+    const bodyStart = unreleased.index + unreleased[0].length;
+    const nextHeading = existing.slice(bodyStart).search(/^## \[/m);
+    const bodyEnd = nextHeading === -1 ? existing.length : bodyStart + nextHeading;
+    const head = existing.slice(0, bodyStart);
+    const entries = existing.slice(bodyStart, bodyEnd).trim();
+    const rest = existing.slice(bodyEnd);
+    const released = entries ? `${section.split('\n')[0]}\n\n${entries}\n` : section;
+    return `${head}\n${released}${rest ? `\n${rest}` : ''}`;
+  }
   const firstHeading = existing.search(/^## \[/m);
   if (firstHeading === -1) {
     const trimmed = existing.trimEnd();
