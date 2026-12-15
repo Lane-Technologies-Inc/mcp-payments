@@ -1,8 +1,9 @@
 # `@getonlane/mcp-payments`
 
-AP2 payments for any MCP server. The merchant signs a cart, the buyer signs an
-open payment mandate in a wallet, the processor holds and bills within it, and
-the merchant emits billing events and closes the checkout.
+Payments for any MCP server. Give a tool a price, and the library asks the
+buyer to approve in a wallet before the tool runs. Lane holds the approved
+amount, your server bills what it used, and Lane settles the money. Lane runs
+each payment on AP2, so your server needs no protocol code.
 
 ```bash
 npm install @getonlane/mcp-payments
@@ -26,8 +27,8 @@ const lane = createLanePayments({
   the request token, never the token itself. Each `sub` owns its own quotes and
   checkouts. Without a caller, every operation refuses with
   `caller_unauthenticated`.
-- `resource` is optional for a sandbox credential. Lane signs by default; pass
-  `signingKeys` or a `signer` hook to sign in your own process.
+- `resource` is the public URL of your MCP server. It is optional for a
+  sandbox credential.
 
 ## Choose a billing shape
 
@@ -56,10 +57,8 @@ server.registerTool('generate_report', {inputSchema: {ticker: z.string()}}, repo
 
 Every metered and variable paid tool of one `LanePayments` shares one budget
 cart per caller (`variableBudget`, default 1000 cents; `variableBudget.name`
-sets the quote id `paid@<name>`). The buyer approves it once. Each call
-charges after the handler succeeds. Each charge carries a `proof_hash` and the
-tool name, and Lane refuses a charge on a line of another tool with
-`charge_invalid`.
+sets the name of the shared cart). The buyer approves it once. Each call
+charges after the handler succeeds, with a hash of what the call delivered.
 
 ```ts
 const search = lane.paidTool(
@@ -87,10 +86,9 @@ const summarize = lane.paidTool(
   handler calls `call.charge({units})`). A variable tool takes its per-call
   maximum from `maxCentsPerCharge`.
 - A call that the remaining budget cannot cover returns
-  `reauthorization_required` before the handler runs. A top-up is a
-  replacement mandate on the same checkout, which Lane verifies on the next
-  call. When the wallet declines the top-up, the call closes the checkout and
-  returns the handoff of a new cart.
+  `reauthorization_required` before the handler runs. The buyer approves a
+  top-up, and the agent calls again. When the buyer declines the top-up, the
+  call closes the checkout and asks for a new approval.
 - The checkout closes when the budget cannot pay for the cheapest call, on
   `lane.release(caller)`, on a wallet revoke, on a declined top-up, or at
   expiry. The next call freezes a new cart that needs a new approval.
@@ -120,8 +118,8 @@ const checkoutTrip = lane.tool<{quote_id: string}>({name: 'checkout_trip'}, asyn
 });
 ```
 
-Settle with `emitCharge`, `close` (or `withReceipt`), `cancel`, `reverse`,
-`updateReceipt` and `updateChargeReceipt`. A background worker uses
+Settle with `emitCharge`, `close` (or `withReceipt`), `cancel`, `reverse` and
+`updateReceipt`. A background worker uses
 `lane.asMerchant()`. Outside `lane.tool`, catch `PaymentNotAdmitted` and
 return `err.result`.
 
@@ -142,24 +140,18 @@ price in place of `price`: give the product id in `lineItemId` and the price id
 in `priceId`, for example
 `quote.add({lineItemId: 'prod_01JD8Q4R6S0T2V4X6Z8B0D2F4H', priceId: 'price_01JD8Q4R6S0T2V4X6Z8B0D2F4J', quantity: 2})`.
 Give exactly one of `price` and `priceId`. Lane bills the unit amount for each
-unit of `quantity`, refuses an unknown or inactive price with
-`line_item_unavailable`, records it on the signed line as
-`extensions.lane_price`, and checks it again when the checkout opens. A console
-product with an active price takes no inline `price`. `lane.lineItems.sync`
-never changes a console product and names its id in `refusedLineItemIds`. With
-`self_managed` signing the SDK throws `TypeError` for a `priceId` line.
+unit of `quantity`, and refuses an unknown or inactive price with
+`line_item_unavailable`. A console product with an active price takes no
+inline `price`. `lane.lineItems.sync` never changes a console product and
+names its id in `refusedLineItemIds`.
 
 ## The wallet handoff
 
-A `payment_required` result lists `wallets[]`. Each wallet option has a
-`checkout_url` and either an approval MCP `tool` or an `approval_url`. The agent
-passes the `checkout_url` to the wallet. The wallet calls
-`mcp_payments.wallet.v1.CheckoutService` (`GetCheckout`, `SubmitApproval`,
-`Decline`, `Revoke`) at that URL, and the processor pushes only
-`checkout.reauthorization_requested` to the wallet. Card saving and approval
-without a screen are wallet policy, not merchant options. The hosted wallet
-needs the buyer on its page for each new checkout, and approves with no screen
-only a top-up inside a limit that the buyer set.
+A `payment_required` result lists `wallets[]`. Each wallet has a
+`checkout_url` and either an approval MCP `tool`, which the agent calls with
+the `checkout_url`, or an `approval_url`, which the buyer opens. The buyer
+approves, and the agent calls the tool again. Card saving and approval
+without a screen are wallet policy, not merchant options.
 
 ## Webhooks
 
@@ -188,14 +180,11 @@ code or an RPC status in snake case.
 | Import | Holds |
 | --- | --- |
 | `@getonlane/mcp-payments` | `createLanePayments`, `price`, `defineLineItem`, `computeProofHash`, errors, webhooks |
-| `@getonlane/mcp-payments/ap2` | `AP2Mandate`, `defineMandateExtension`, `verifyChargeReceiptJws`, mandate types |
-| `@getonlane/mcp-payments/signing` | `generateLaneKeyPair`, `exportPublicJwks`, `SignerConfig` |
-| `@getonlane/mcp-payments/providers` | `defineProvider`, `LANE_PROCESSOR`, `LANE_WALLET` |
+| `@getonlane/mcp-payments/providers` | `defineProvider`, `LANE_PROCESSOR`, `LANE_WALLET`, for another processor or wallet |
 | `@getonlane/mcp-payments/providers/conformance` | `runConformance`, `runWalletConformance`, the CLI checks |
 
-The wire contract is `@getonlane/mcp-payments-proto`
-(`buf.build/lane/mcp-payments`): `mcp_payments.merchant.v1`,
-`mcp_payments.processor.v1` and `mcp_payments.wallet.v1`.
+A processor or a wallet builds on the wire contract in
+`@getonlane/mcp-payments-proto` (`buf.build/lane/mcp-payments`).
 
 ## More
 
