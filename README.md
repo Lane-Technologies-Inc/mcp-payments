@@ -14,7 +14,7 @@ npm install @getonlane/mcp-payments
 | --- | --- |
 | [`PROVIDERS.md`](./PROVIDERS.md) | Wallet and payment processor registry, supported auth schemes, and PR checklist for listing new providers |
 | [`examples/`](./examples/) | Runnable examples: [`paid-tool`](./examples/paid-tool/), [`multi-tool-cart`](./examples/multi-tool-cart/), [`mcp-use-paid-tool`](./examples/mcp-use-paid-tool/), [`sandbox-server`](./examples/sandbox-server/), and [`custom-processor`](./examples/custom-processor/) |
-| [`templates/`](./templates/) | Ready-to-copy starter projects: [`mcp-use-server`](./templates/mcp-use-server/), [`rec-court-mcp`](./templates/rec-court-mcp/), and [`multi-service-processor`](./templates/multi-service-processor/) |
+| [`templates/`](./templates/) | Ready-to-copy starter projects: [`mcp-use-server`](./templates/mcp-use-server/), [`oauth-client-server`](./templates/oauth-client-server/), [`rec-court-mcp`](./templates/rec-court-mcp/), and [`multi-service-processor`](./templates/multi-service-processor/) |
 | [`packages/mcp-payments/src/`](./packages/mcp-payments/src/) | `@getonlane/mcp-payments` merchant SDK and conformance harness (`bin/`, `src/`) |
 | [`packages/mcp-payments-proto/`](./packages/mcp-payments-proto/) | `@getonlane/mcp-payments-proto` wire contract (`.proto` schemas in `proto/` and generated TypeScript stubs in `src/`) |
 
