@@ -4,7 +4,7 @@
   "role": "ROLE_PROCESSOR",
   "baseUrl": "https://pay.acme-processor.example",
   "protocol": "PROTOCOL_CONNECT",
-  "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+  "authScheme": "AUTH_SCHEME_BASIC",
   "apiVersion": "2026-12-08",
   "apiVersionHeader": "mcp-payments-version",
   "keys": {

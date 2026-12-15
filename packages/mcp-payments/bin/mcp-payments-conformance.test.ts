@@ -64,19 +64,22 @@ describe('mcp-payments-conformance CLI', () => {
       generateLaneKeyPair({kid: 'cli-w-1'}),
     ]);
     const server = await createCustomProcessor({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_cli'},
+      auth: {type: 'basic', username: 'mcpc_cli', password: 'mcps_test_cli'},
       merchantPublicKey: merchantKey.publicKey,
       walletPublicKey: walletKey.publicKey,
     });
 
     let table = '';
-    const code1 = await runConformanceCli(['--provider', PROVIDER_JSON_PATH, '--api-key', 'sk_test_cli'], {
-      stdout: (s: string) => (table += s),
-      stderr: () => undefined,
-      fetchImpl: server.fetch,
-      signingKeys: merchantKey,
-      walletKey,
-    });
+    const code1 = await runConformanceCli(
+      ['--provider', PROVIDER_JSON_PATH, '--client-id', 'mcpc_cli', '--client-secret', 'mcps_test_cli'],
+      {
+        stdout: (s: string) => (table += s),
+        stderr: () => undefined,
+        fetchImpl: server.fetch,
+        signingKeys: merchantKey,
+        walletKey,
+      },
+    );
     expect(code1).toBe(0);
     expect(table).toContain('[PASS] rpcs.ProcessorSessionService');
     expect(table).toContain('[PASS] rpcs.ProcessorBillingService');
@@ -95,7 +98,7 @@ describe('mcp-payments-conformance CLI', () => {
     const code2 = await runConformanceCli(['--provider', inlineProvider, '--json'], {
       stdout: (s: string) => (jsonOut += s),
       stderr: () => undefined,
-      env: {LANE_API_KEY: 'sk_test_cli'},
+      env: {LANE_CLIENT_ID: 'mcpc_cli', LANE_CLIENT_SECRET: 'mcps_test_cli'},
       fetchImpl: server.fetch,
       signingKeys: merchantKey,
       walletKey,
@@ -114,7 +117,7 @@ describe('mcp-payments-conformance CLI', () => {
     const merchantJwk = JSON.stringify({...(await exportJWK(merchantKey.privateKey)), kid: merchantKey.kid, alg: merchantKey.alg});
     const walletJwk = JSON.stringify({...(await exportJWK(walletKey.privateKey)), kid: walletKey.kid, alg: walletKey.alg});
     const server = await createCustomProcessor({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_url'},
+      auth: {type: 'basic', username: 'mcpc_url', password: 'mcps_test_url'},
       baseUrl: 'http://127.0.0.1:3009',
       merchantPublicKey: merchantKey.publicKey,
       walletPublicKey: walletKey.publicKey,
@@ -122,7 +125,17 @@ describe('mcp-payments-conformance CLI', () => {
 
     let vaultOut = '';
     const vaultCode = await runConformanceCli(
-      ['--url', 'http://127.0.0.1:3009', '--service', 'BuyerVaultService', '--api-key', 'sk_test_url', '--json'],
+      [
+        '--url',
+        'http://127.0.0.1:3009',
+        '--service',
+        'BuyerVaultService',
+        '--client-id',
+        'mcpc_url',
+        '--client-secret',
+        'mcps_test_url',
+        '--json',
+      ],
       {stdout: (s: string) => (vaultOut += s), stderr: () => undefined, fetchImpl: server.fetch},
     );
     expect(vaultCode).toBe(0);
@@ -141,8 +154,10 @@ describe('mcp-payments-conformance CLI', () => {
         'http://127.0.0.1:3009',
         '--service',
         'ProcessorSessionService,WalletService',
-        '--api-key',
-        'sk_test_url',
+        '--client-id',
+        'mcpc_url',
+        '--client-secret',
+        'mcps_test_url',
         '--signing-key-jwk',
         merchantJwk,
         '--wallet-key-jwk',
@@ -165,13 +180,16 @@ describe('mcp-payments-conformance CLI', () => {
   });
 
   it('returns exit code 1 when the server fails conformance checks', async () => {
-    const server = await createCustomProcessor({auth: {type: 'bearer_api_key', apiKey: 'sk_test_expected'}});
+    const server = await createCustomProcessor({auth: {type: 'basic', username: 'mcpc_expected', password: 'mcps_test_expected'}});
     let jsonOut = '';
-    const code = await runConformanceCli(['--provider', PROVIDER_JSON_PATH, '--api-key', 'sk_test_wrong', '--json'], {
-      stdout: (s: string) => (jsonOut += s),
-      stderr: () => undefined,
-      fetchImpl: server.fetch,
-    });
+    const code = await runConformanceCli(
+      ['--provider', PROVIDER_JSON_PATH, '--client-id', 'mcpc_expected', '--client-secret', 'mcps_test_wrong', '--json'],
+      {
+        stdout: (s: string) => (jsonOut += s),
+        stderr: () => undefined,
+        fetchImpl: server.fetch,
+      },
+    );
     expect(code).toBe(1);
     const parsed = JSON.parse(jsonOut) as {ok: boolean; checks: Array<{status: string}>};
     expect(parsed.ok).toBe(false);
@@ -223,12 +241,23 @@ describe('mcp-payments-conformance CLI', () => {
     expect(smokeTable).toContain('0 failed');
 
     const server = await createCustomProcessor({
-      auth: {type: 'bearer_api_key', apiKey: 'sk_test_combo'},
+      auth: {type: 'basic', username: 'mcpc_combo', password: 'mcps_test_combo'},
       baseUrl: 'http://127.0.0.1:3012',
     });
     let combinedOut = '';
     const combinedCode = await runConformanceCli(
-      ['--smoke', '--url', 'http://127.0.0.1:3012', '--service', 'BuyerVaultService', '--api-key', 'sk_test_combo', '--json'],
+      [
+        '--smoke',
+        '--url',
+        'http://127.0.0.1:3012',
+        '--service',
+        'BuyerVaultService',
+        '--client-id',
+        'mcpc_combo',
+        '--client-secret',
+        'mcps_test_combo',
+        '--json',
+      ],
       {stdout: (s: string) => (combinedOut += s), stderr: () => undefined, fetchImpl: server.fetch},
     );
     expect(combinedCode).toBe(0);

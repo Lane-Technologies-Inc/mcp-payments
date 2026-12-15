@@ -7,8 +7,9 @@ import {computeCartHash} from '../../../packages/mcp-payments/src/mandates/cart-
 import {channelFor, processorClients} from '../../../packages/mcp-payments/src/transport/connect.js';
 import {createCustomProcessor} from './server.js';
 
-const KEY = 'sk_test_custom_processor';
-const AUTH = {type: 'bearer_api_key', apiKey: KEY} as const;
+const CLIENT_ID = 'mcpc_custom_processor';
+const CLIENT_SECRET = 'mcps_test_custom_processor';
+const AUTH = {type: 'basic', username: CLIENT_ID, password: CLIENT_SECRET} as const;
 const RESOURCE = new URL('https://merchant.custom.example/mcp');
 
 describe('standalone reference custom processor (4 processor services + WalletService)', () => {
@@ -24,7 +25,8 @@ describe('standalone reference custom processor (4 processor services + WalletSe
     });
     const provider = defineProvider(server.providerJson);
     const report = await runConformance(provider, {
-      apiKey: KEY,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -52,7 +54,8 @@ describe('standalone reference custom processor (4 processor services + WalletSe
     const vaultReport = await runServiceConformance({
       provider,
       services: ['BuyerVaultService'],
-      apiKey: KEY,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       fetchImpl: server.fetch,
     });
     expect(vaultReport.ok).toBe(true);
@@ -70,7 +73,7 @@ describe('standalone reference custom processor (4 processor services + WalletSe
       walletPublicKey: walletKey.publicKey as CryptoKey,
     });
     const provider = defineProvider(server.providerJson);
-    const rpc = processorClients(channelFor(provider, {apiKey: KEY, fetchImpl: server.fetch}));
+    const rpc = processorClients(channelFor(provider, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl: server.fetch}));
     const now = Math.floor(Date.now() / 1000);
     const checkoutId = 'chk_custom_budget_1';
     const lineItems = [{id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'per call', quote_cents: 500})}];

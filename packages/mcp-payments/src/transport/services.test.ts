@@ -70,7 +70,7 @@ describe('service definitions and codegen provenance', () => {
       idempotency: 'no_side_effects',
     });
 
-    const archiveProduct = byName['CatalogService']?.methods.find((m) => m.name === 'ArchiveProduct');
-    expect(archiveProduct?.idempotency).toBe('idempotent');
+    const archiveLineItem = byName['LineItemService']?.methods.find((m) => m.name === 'ArchiveLineItem');
+    expect(archiveLineItem?.idempotency).toBe('idempotent');
   });
 });

@@ -39,7 +39,6 @@ import {MCP_APP_MIME_TYPE, REC_COURT_UI_RESOURCES, toolUiMeta, type RecCourtUiRe
 /** Options accepted by `createRecCourtServer`. */
 export type RecCourtServerOptions = {
   readonly resource: URL;
-  readonly apiKey?: string;
   readonly clientId?: string;
   readonly clientSecret?: string;
   readonly headers?: RequestHeaders;
@@ -323,23 +322,10 @@ export function createRecCourtServer(opts: RecCourtServerOptions): RecCourtServe
     return opts.authenticateRequest ? opts.authenticateRequest(req) : authenticateRequest(req);
   };
 
-  const basicAuthHeader =
-    opts.clientId && opts.clientSecret
-      ? `Basic ${Buffer.from(`${opts.clientId}:${opts.clientSecret}`).toString('base64')}`
-      : undefined;
-
-  const mergedHeaders: RequestHeaders | undefined = basicAuthHeader
-    ? typeof opts.headers === 'function'
-      ? async (ctx) => ({
-          authorization: basicAuthHeader,
-          ...(await (opts.headers as Exclude<RequestHeaders, Readonly<Record<string, string | undefined>>>)(ctx)),
-        })
-      : {authorization: basicAuthHeader, ...(opts.headers ?? {})}
-    : opts.headers;
-
   const lane = createLanePayments({
-    ...(!basicAuthHeader && opts.apiKey ? {apiKey: opts.apiKey} : {}),
-    ...(mergedHeaders ? {headers: mergedHeaders} : {}),
+    ...(opts.clientId ? {clientId: opts.clientId} : {}),
+    ...(opts.clientSecret ? {clientSecret: opts.clientSecret} : {}),
+    ...(opts.headers ? {headers: opts.headers} : {}),
     resource: opts.resource,
     ...(opts.signingKeys ? {signingKeys: opts.signingKeys} : {}),
     ...(opts.fetchImpl ? {fetchImpl: opts.fetchImpl} : {}),

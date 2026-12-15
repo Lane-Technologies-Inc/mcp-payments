@@ -30,7 +30,7 @@ describe('the provider registry file', () => {
       role: Role.PROCESSOR,
       baseUrl: 'https://pay.getonlane.com',
       protocol: Protocol.CONNECT,
-      authScheme: AuthScheme.BEARER_API_KEY,
+      authScheme: AuthScheme.BASIC,
       apiVersion: API_VERSION,
       apiVersionHeader: API_VERSION_HEADER,
       keys: {
@@ -40,7 +40,7 @@ describe('the provider registry file', () => {
       },
       processor: {
         hostedCheckoutUrl: 'https://checkout.getonlane.com/ap2',
-        services: ['mcp_payments.processor.v1.CartService', 'mcp_payments.processor.v1.CatalogService'],
+        services: ['mcp_payments.processor.v1.CartService', 'mcp_payments.processor.v1.LineItemService'],
       },
     });
     expect(LANE_WALLET).toMatchObject({

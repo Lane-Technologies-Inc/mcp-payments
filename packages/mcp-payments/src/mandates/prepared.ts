@@ -3,8 +3,8 @@
  * compares the prepared claims with the call that the merchant made.
  */
 
-import {BillingSessionSnapshot} from '../catalog/cart.js';
-import type {LineItemPrice} from '../catalog/prices.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
+import type {LineItemPrice} from '../line-items/prices.js';
 import {CURRENCY} from '../definitions.js';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions} from '../lib/json.js';
 import {buyerFieldCodec, type BuyerField} from '../lib/proto.js';

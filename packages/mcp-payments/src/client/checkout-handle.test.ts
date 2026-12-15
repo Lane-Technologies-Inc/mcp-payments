@@ -234,7 +234,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       });
     });
 
-    const lane = createLanePayments({apiKey: 'sk_test_handle', resource: RESOURCE, fetchImpl: mock.fetch});
+    const lane = createLanePayments({clientId: 'mcpc_handle', clientSecret: 'mcps_test_handle', resource: RESOURCE, fetchImpl: mock.fetch});
     const buyer = lane.as(CALLER);
     expect(() => buyer.checkout(' ')).toThrow(TypeError);
 
@@ -356,7 +356,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
 
     type Extra = {caller: CallerIdentity; sessionHandle?: BillingSession};
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_tool_handle',
+      clientId: 'mcpc_tool_handle', clientSecret: 'mcps_test_tool_handle',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -492,7 +492,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
 
     type Extra = {caller: CallerIdentity; handle: BillingSession};
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_paid_handle',
+      clientId: 'mcpc_paid_handle', clientSecret: 'mcps_test_paid_handle',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,

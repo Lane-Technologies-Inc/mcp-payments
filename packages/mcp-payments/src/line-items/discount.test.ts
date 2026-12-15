@@ -1,6 +1,6 @@
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';
-import {CartSchema, LineItemDefinitionSchema, ProductUploadSchema} from '@getonlane/mcp-payments-proto/processor/v1';
+import {CartSchema, LineItemDefinitionSchema, LineItemUploadSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
 import {BillingSessionSnapshot, cartDiscountRefusal, discountCentsFor} from './cart.js';
 import {
@@ -22,7 +22,7 @@ import {
   lineItemFields,
   lineItemHash,
   lineItemOf,
-} from './products.js';
+} from './line-items.js';
 import {startBillingSessionFields} from '../checkout/handoff.js';
 import {CartMandate, computeCartHash, verifyCartMandateIntegrity} from '../mandates/cart-mandate.js';
 
@@ -159,7 +159,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     expect(defBack).toBeInstanceOf(DiscountLineItem);
     expect((defBack as DiscountLineItem).appliesToLineItemId).toBe('report');
 
-    const uploadWire = wire(ProductUploadSchema, lineItemFields(promo));
+    const uploadWire = wire(LineItemUploadSchema, lineItemFields(promo));
     const uploadBack = lineItemOf(uploadWire);
     expect(uploadBack).toBeInstanceOf(DiscountLineItem);
     expect((uploadBack as DiscountLineItem).appliesToLineItemId).toBe('report');

@@ -3,7 +3,7 @@
  * thin Connect client from the merchant config. Contains no server engine or store logic.
  */
 
-import {HttpLineItems, type LaneLineItems} from '../catalog/products.js';
+import {HttpLineItems, type LaneLineItems} from '../line-items/line-items.js';
 import {disputeContestToProto, disputeReceiptFromProto, type SubmitDisputeEvidenceInput, type SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCaller} from '../checkout/identities.js';
 import {savedCardFromProto, type SavedCard} from '../checkout/payment-methods.js';
@@ -13,33 +13,40 @@ import type {LaneKeyPair} from '../lib/crypto.js';
 import type {PaymentMethodRail, SavePaymentMethodMode} from '../lib/proto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
 import {hookSigner, keySigner, managedSigner, type SignerConfig} from '../signer/signers.js';
-import type {RequestHeaders} from '../transport/auth.js';
+import {resolveEnvCredentials, type RequestHeaders} from '../transport/auth.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
 import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import {answered, bindActor, ToolContracts, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
 import {capabilityOf, registerTools, type Ap2Capability} from './discovery.js';
-import {merchantConfigFrom, type MerchantConfig, type MerchantConfigInput} from './merchant.js';
+import {hasExplicitResource, merchantConfigFrom, type MerchantConfig, type MerchantConfigInput} from './merchant.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
 import type {ResolveBillingSession} from './session-cart.js';
 import {tool, type ToolDefinition, type ToolHandler} from './tool.js';
 import {webhooksThrough, type LaneWebhooks} from './webhooks.js';
 
 /**
- * The config of `createLanePayments`. It names the merchant, the processor, an optional bearer `apiKey` and custom
+ * The config of `createLanePayments`. It names the merchant, the processor, optional per-server `clientId` and
+ * `clientSecret` credentials (which automatically fall back to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`), custom
  * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
  * checkout.
  */
 export type LanePaymentsConfig<Ctx = unknown> = {
   /**
-   * Optional bearer API key sent as `authorization: Bearer <apiKey>` on every outbound processor RPC.
+   * Optional per-server client ID (`mcpc_…`) sent with `clientSecret` as HTTP Basic auth on every outbound processor
+   * RPC. Automatically reads `LANE_CLIENT_ID` from the environment when omitted.
    */
-  apiKey?: string;
+  clientId?: string;
+  /**
+   * Optional per-server client secret (`mcps_test_…` or `mcps_live_…`) sent with `clientId` as HTTP Basic auth on every
+   * outbound processor RPC. Automatically reads `LANE_CLIENT_SECRET` from the environment when omitted.
+   */
+  clientSecret?: string;
   /**
    * Optional custom HTTP headers (a static object or per-request sync/async function) sent on every outbound processor
-   * RPC — for example `{'x-lane-client-id': process.env.LANE_CLIENT_ID}` to isolate multiple servers sharing one Lane
-   * key, `{'x-api-key': ...}`, or dynamic auth headers. Entries with `undefined` values are omitted.
+   * RPC — for example `{'x-api-key': ...}` or dynamic auth headers for third-party processors. Entries with `undefined`
+   * values are omitted.
    */
   headers?: RequestHeaders;
   /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
@@ -62,7 +69,10 @@ export type LanePaymentsConfig<Ctx = unknown> = {
    * the origin of the resource.
    */
   signingJwksUri?: URL;
-  /** The canonical public MCP resource URL, merged into `merchant`. Required unless `merchant` names one. */
+  /**
+   * The canonical public MCP resource URL, merged into `merchant` and sent in `x-lane-resource` on every outbound
+   * processor RPC. Optional for sandbox keys (defaults to a sandbox resource when omitted).
+   */
   resource?: URL;
   /**
    * The merchant's signing key pairs; the SDK signs with them in the merchant process. Index 0 signs; every pair stays
@@ -298,23 +308,25 @@ function walletsOf(wallets: readonly Provider[]): readonly Provider[] {
  * `SigningRequired`; the client signs locally (private keys never leave the merchant process) and resubmits the
  * compact JWSs. The provider fixes the rest in both modes: the processor, its issuer keys, its hosted card form and
  * its base URL. `wallets` (default: `[LANE_WALLET]`) names the wallets whose approval tool a handoff may name.
- * `apiKey` attaches `authorization: Bearer <apiKey>`, and `headers` attaches custom static or dynamic HTTP headers on
- * every outbound RPC.
+ * `clientId` and `clientSecret` (defaulting to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET` from the environment) attach
+ * `authorization: Basic <base64(clientId:clientSecret)>`, and `headers` attaches custom static or dynamic HTTP headers
+ * on every outbound RPC.
  *
  * A merchant `signer` is a plain signing hook (`SignerConfig`); the SDK refuses one with no `sign` function, a blank
  * `kid`, an `alg` outside `ES256`, `EdDSA` and `RS256`, or a `signingJwksUri` that is not https. Also refused:
- * malformed `apiKey` or `headers`, `signingKeys` together with `signer`, `signingJwksUri`
- * without `signingKeys`, a `provider` that `channelFor` refuses (one that is not a processor too), and a `wallets`
- * entry that is not a wallet, that `checkProvider` refuses or that repeats the approval tool of another, with a
- * `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores every
- * other field.
+ * malformed or half-specified `clientId`/`clientSecret` or `headers`, `signingKeys` together with `signer`,
+ * `signingJwksUri` without `signingKeys`, a `provider` that `channelFor` refuses (one that is not a processor too), and
+ * a `wallets` entry that is not a wallet, that `checkProvider` refuses or that repeats the approval tool of another,
+ * with a `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores
+ * every other field.
  */
-export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx>): LanePayments<Ctx> {
+export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx> = {}): LanePayments<Ctx> {
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
   const {
-    apiKey,
+    clientId,
+    clientSecret,
     headers,
     merchant,
     merchantId,
@@ -330,11 +342,27 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
     webhooks,
   } = config;
   const provider = config.provider ?? LANE_PROCESSOR;
-  const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource});
-  const transport = channelFor(provider, {apiKey, headers, fetchImpl});
+  const explicitResource = hasExplicitResource({merchant, resource});
+  const defaultResource = explicitResource
+    ? undefined
+    : new URL('/sandbox/mcp', checkProvider(provider, 'provider', 'processor').baseUrl);
+  const merchantConfig = merchantConfigFrom({merchant, merchantId, signingJwksUri, resource}, defaultResource);
+  const credentials = resolveEnvCredentials({
+    ...(clientId !== undefined ? {clientId} : {}),
+    ...(clientSecret !== undefined ? {clientSecret} : {}),
+  });
+  const transport = channelFor(provider, {
+    ...credentials,
+    ...(explicitResource ? {resource: merchantConfig.resource} : {}),
+    headers,
+    fetchImpl,
+  });
   const wallets = walletsOf(config.wallets ?? [LANE_WALLET]);
   if (merchantConfig.signingJwksUri && !signingKeys) {
     throw new TypeError('createLanePayments takes `signingJwksUri` only with `signingKeys`: it names where the merchant serves those keys');
+  }
+  if (signingKeys && !explicitResource && !merchantConfig.signingJwksUri) {
+    throw new TypeError('createLanePayments with `signingKeys` requires `resource` or `signingJwksUri`');
   }
   if (signingKeys && signer) {
     throw new TypeError('createLanePayments takes `signingKeys` and `signer` as two sources for one signer; pass one');
@@ -357,6 +385,7 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
     },
     {
       merchant: merchantConfig,
+      ...(explicitResource ? {explicitResource: true} : {}),
       provider,
       wallets,
       rpc,

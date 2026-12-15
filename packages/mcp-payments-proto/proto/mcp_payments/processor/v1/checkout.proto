@@ -286,8 +286,8 @@ message RequirePaymentRequest {
   optional string resource = 5;
   // The contract hash of the tool, `sha256:<64 lowercase hex>`.
   optional string contract_hash = 6;
-  // A catalog product id for the one line item of a call without `line_items`.
-  optional string product_id = 7;
+  // A registered line item id for the one line item of a call without `line_items`.
+  optional string line_item_id = 7;
   // An inline line item definition for the one line item of a call without
   // `line_items`.
   LineItemDefinition item = 8;

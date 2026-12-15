@@ -51,7 +51,7 @@ async function batch(first: Round, second: Round) {
     });
   });
   const lane = createLanePayments({
-    apiKey: 'sk_test_rounds',
+    clientId: 'mcpc_rounds', clientSecret: 'mcps_test_rounds',
     resource: RESOURCE,
     signingKeys: await generateLaneKeyPair({kid: 'k_rounds'}),
     signingJwksUri: new URL('https://shop.rounds.example/.well-known/lane-sig-jwks.json'),

@@ -5,13 +5,13 @@
  * budget-only envelopes, or multi-tool billing sessions, use `lane.tool` with `ctx.startBillingSession`.
  */
 
-import {FixedPrice} from '../catalog/prices.js';
+import {FixedPrice} from '../line-items/prices.js';
 import {
   isDiscountLineItem,
   type LineItemDefinition,
   type LineItemDefinitionInput,
   type LineItemInput,
-} from '../catalog/products.js';
+} from '../line-items/line-items.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {CallerIdentity} from '../checkout/identities.js';

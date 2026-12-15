@@ -5,8 +5,8 @@
 
 import {createHash} from 'node:crypto';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
-import {BillingSessionSnapshot, cartDiscountRefusal} from '../catalog/cart.js';
-import {lineItemFromWire, type LineItem} from '../catalog/prices.js';
+import {BillingSessionSnapshot, cartDiscountRefusal} from '../line-items/cart.js';
+import {lineItemFromWire, type LineItem} from '../line-items/prices.js';
 import {ALLOWED_SIG_ALGS, CURRENCY, type PaymentEnvironment} from '../definitions.js';
 import {Ap2CryptoError, decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';

@@ -9,9 +9,8 @@ const cfg = readOAuthServerConfig();
 
 const app = await createOAuthPaidServer({
   resource: cfg.resource,
-  ...(cfg.apiKey ? {apiKey: cfg.apiKey} : {}),
-  ...(cfg.clientId ? {clientId: cfg.clientId} : {}),
-  ...(cfg.clientSecret ? {clientSecret: cfg.clientSecret} : {}),
+  clientId: cfg.clientId,
+  clientSecret: cfg.clientSecret,
   ...(cfg.webhookSecret ? {webhookSecret: cfg.webhookSecret} : {}),
   ...(cfg.oauthIssuer
     ? {

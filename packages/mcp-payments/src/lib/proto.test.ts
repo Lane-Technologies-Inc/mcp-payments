@@ -5,18 +5,18 @@ import {
   AttributionStatus as ProtoAttributionStatus,
   BuyerCheckoutStatus as ProtoBuyerCheckoutStatus,
   BuyerIdentitiesSort as ProtoBuyerIdentitiesSort,
-  CatalogSyncMode as ProtoCatalogSyncMode,
   CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   CheckoutState as ProtoCheckoutState,
   CloseStatus as ProtoCloseStatus,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
+  LineItemSyncMode as ProtoLineItemSyncMode,
   PaymentMethodRail as ProtoPaymentMethodRail,
   SavePaymentMethodMode as ProtoSavePaymentMethodMode,
   SubscriptionStatus as ProtoSubscriptionStatus,
   VaultedCardChargeMode as ProtoVaultedCardChargeMode,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {CancellationSource, DisputeSource, TelemetryEventType} from '@getonlane/mcp-payments-proto/webhook/v1';
+import {CancellationSource, DisputeSource} from '@getonlane/mcp-payments-proto/webhook/v1';
 import {describe, expect, it} from 'vitest';
 import {
   AP2_ERROR_CODES,
@@ -26,7 +26,6 @@ import {
   buyerFieldCodec,
   buyerIdentitiesSortCodec,
   cancellationSourceCodec,
-  catalogSyncModeCodec,
   centsFromProto,
   centsToProto,
   checkoutSessionStatusCodec,
@@ -38,6 +37,7 @@ import {
   instantFromProto,
   instantToProto,
   jsonObject,
+  lineItemSyncModeCodec,
   mandateKindCodec,
   paymentMethodRailCodec,
   present,
@@ -45,7 +45,6 @@ import {
   refusalCodeCodec,
   savePaymentMethodCodec,
   subscriptionStatusCodec,
-  telemetryEventTypeCodec,
   vaultedCardChargeModeCodec,
 } from './proto.js';
 
@@ -130,7 +129,7 @@ describe('proto enum codecs', () => {
     ['BuyerField', BuyerField, buyerFieldCodec],
     ['MandateKind', MandateKind, mandateKindCodec],
     ['RecurrenceFrequency', RecurrenceFrequency, recurrenceFrequencyCodec],
-    ['CatalogSyncMode', ProtoCatalogSyncMode, catalogSyncModeCodec],
+    ['LineItemSyncMode', ProtoLineItemSyncMode, lineItemSyncModeCodec],
     ['CheckoutState', ProtoCheckoutState, checkoutStateCodec],
     ['CheckoutSessionStatus', ProtoCheckoutSessionStatus, checkoutSessionStatusCodec],
     ['SubscriptionStatus', ProtoSubscriptionStatus, subscriptionStatusCodec],
@@ -145,7 +144,6 @@ describe('proto enum codecs', () => {
     ['DisputeFileContentType', ProtoDisputeFileContentType, disputeFileContentTypeCodec],
     ['DisputeSource', DisputeSource, disputeSourceCodec],
     ['CancellationSource', CancellationSource, cancellationSourceCodec],
-    ['TelemetryEventType', TelemetryEventType, telemetryEventTypeCodec],
   ];
 
   it.each(CODECS)('%s covers every non-zero generated enum value and rejects UNSPECIFIED and unknown values', (_name, protoObj, codec) => {

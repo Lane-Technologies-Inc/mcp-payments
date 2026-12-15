@@ -1,5 +1,5 @@
 /**
- * @file `verifyWebhook`, `verifyOtlpLogsWebhook`, and the `webhooks` config/handler types of `createLanePayments`:
+ * @file `verifyWebhook` and the `webhooks` config/handler types of `createLanePayments`:
  * Standard Webhooks 1.0.0 HMAC-SHA256 verification over `webhook-id.webhook-timestamp.body` within five minutes of
  * the clock.
  */
@@ -10,7 +10,7 @@ import {WEBHOOK_EVENT_TYPES, type WebhookEventType} from '../definitions.js';
 import {readHeader, type HeaderRecord} from '../lib/common.js';
 import {isInstant, type Instant} from '../lib/instant.js';
 import type {ReversalStatus} from '../lib/proto.js';
-import {otlpLogsOf, webhookEventOf, type TelemetryOtlpLogsEvent, type WebhookEvent, type WebhookEventMap} from './events.js';
+import {webhookEventOf, type WebhookEvent, type WebhookEventMap} from './events.js';
 
 /**
  * The request headers of a delivery: a Fetch `Headers`, or a record such as Node's `IncomingHttpHeaders`, whose names
@@ -88,33 +88,23 @@ export type WebhookHandlers<TActions extends boolean = true> = {
   [E in WebhookEventKey]?: WebhookCallback<E, TActions>;
 };
 
-/** Callback for a verified `telemetry.otlp_logs` export delivery. */
-export type OtlpLogsCallback = (logs: TelemetryOtlpLogsEvent) => void | Promise<void>;
-
 /**
- * The `webhooks` config of `createLanePayments` and `createWebhookHandler`. Standard Webhooks gives each endpoint its
- * own secret: `secret` signs the events endpoint of `handle`, and `otlpLogs.secret` the telemetry export endpoint of
- * `handleOtlpLogs`. Initial callbacks in `on` and `otlpLogs.handler` are optional; attach callbacks at any time with
- * `.on(event, callback)` and `.onOtlpLogs(callback)`.
+ * The `webhooks` config of `createLanePayments` and `createWebhookHandler`. `secret` signs deliveries to the events
+ * endpoint of `handle`. Initial callbacks in `on` are optional; attach callbacks at any time with `.on(event, callback)`.
  */
 export type WebhooksConfig<TActions extends boolean = true> = {
   /** The signing secret (`whsec_` and base64) of the events endpoint; two during a rotation. */
   secret?: string | readonly string[];
   /** Optional initial callbacks by event name (or `'*'`); attach more later with `.on(...)`. */
   on?: WebhookHandlers<TActions>;
-  /**
-   * The telemetry export endpoint: its signing secret, and an optional initial handler for each
-   * `telemetry.otlp_logs` delivery, which must be idempotent on `logs.id`.
-   */
-  otlpLogs?: {secret: string | readonly string[]; handler?: OtlpLogsCallback};
 };
 
 /** One delivery as the merchant's HTTP server received it: the body exactly as received, and the request headers. */
 export type WebhookRequest = {rawBody: string; headers: WebhookHeaders};
 
 /**
- * The answer of `lane.webhooks.handle` and `lane.webhooks.handleOtlpLogs`, for the merchant to return over HTTP as
- * `status`. 400 for a delivery that fails the signature, the timestamp tolerance or the schema, and no handler ran;
+ * The answer of `lane.webhooks.handle`, for the merchant to return over HTTP as `status`.
+ * 400 for a delivery that fails the signature, the timestamp tolerance or the schema, and no handler ran;
  * 200 when the handler finished, the event has none, or this SDK version does not know the event; 500 when the
  * handler threw, or Lane refused or did not take its dispute answer, so that Lane delivers the event again. `receipt`
  * is Lane's receipt of a dispute answer; `error` says why for a 400 or a 500, and never holds the secret or the body.
@@ -126,7 +116,7 @@ export type WebhookAnswer = {
   error?: string;
 };
 
-/** The input of both verifiers: the delivery, the secret or the secrets of its endpoint, and the clock in Unix milliseconds. */
+/** The input of `verifyWebhook`: the delivery, the secret or the secrets of its endpoint, and the clock in Unix milliseconds. */
 type VerifyInput = {
   rawBody: string;
   headers: WebhookHeaders;
@@ -205,15 +195,4 @@ export function verifyWebhook(input: VerifyInput): VerifiedWebhook | null {
   if (!isRecord(body.data)) throw bad('data');
   if (!WEBHOOK_EVENT_TYPES.includes(body.type as WebhookEventType)) return null;
   return {id, timestamp: body.timestamp, event: webhookEventOf(body.type as WebhookEventType, body.data)};
-}
-
-/**
- * Verifies a delivery to the merchant's telemetry export endpoint with the same headers and checks as
- * `verifyWebhook`, then reads the body as a bare OTLP/JSON `ExportLogsServiceRequest`. It answers the `webhook-id`,
- * the typed document and the exact signed bytes, which a merchant can POST unchanged to an OTLP collector at
- * `/v1/logs`. It throws as `verifyWebhook` does, and an `Error` for a document that breaks the OTLP/JSON rules.
- */
-export function verifyOtlpLogsWebhook(input: VerifyInput): TelemetryOtlpLogsEvent {
-  const id = verifiedId(input);
-  return {id, body: otlpLogsOf(jsonOf(input.rawBody)), raw_body: input.rawBody};
 }

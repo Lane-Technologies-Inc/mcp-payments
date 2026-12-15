@@ -95,6 +95,12 @@ const FORBIDDEN_NAMES: readonly string[] = [
   'UpdateSessionReceiptInput',
   'Wallet',
   'WalletConfig',
+  'OtlpExportLogsServiceRequest',
+  'OtlpLogsCallback',
+  'TelemetryEvent',
+  'TelemetryEventsEvent',
+  'TelemetryOtlpLogsEvent',
+  'verifyOtlpLogsWebhook',
   'assembleLanePayments',
   'bindClient',
   'chargeBarrier',
@@ -114,6 +120,7 @@ const FORBIDDEN_FIELDS: readonly string[] = [
   'laneIssuerJwks',
   'laneIssuerJwksUri',
   'laneIssuerPublicKey',
+  'otlpLogs',
   'processorClient',
   'requestedHoldCents',
   'settlementApiKey',
@@ -144,15 +151,14 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
       'LineItemInput', 'LineItemPrice', 'LineItemSyncResult', 'MandateApprovedEvent', 'MandateCancelledEvent',
       'MandateDeclinedEvent', 'MandateExpiredEvent', 'MandateExtensionDefinition', 'MandateGraph',
       'MandateReauthorizedEvent', 'McpToolResult', 'MerchantClient', 'MerchantConfig', 'OpenPaymentMandate',
-      'OrderConfirmationMandate', 'OrderLineTotal', 'OtlpExportLogsServiceRequest', 'OtlpLogsCallback', 'PaidCheckout',
+      'OrderConfirmationMandate', 'OrderLineTotal', 'PaidCheckout',
       'PaidToolCall', 'PaidToolDefinition', 'PaidToolHandler', 'PaymentReceiptAmount', 'PaymentReceiptMandate',
       'PersistedMandateRecord', 'PricingUpdatedResult', 'ProofEvidence', 'Provider', 'ReauthorizationRequiredResult',
       'RecurringPriceOptions', 'RequestHeaderContext', 'RequestHeaders', 'ResolveBillingSession', 'ResolveCaller',
       'ReverseCheckoutOptions', 'ReverseCheckoutResult', 'SavedCard', 'SettlementFailedEvent',
       'SettlementSucceededEvent', 'SettlementWebhookAnswer', 'SignerConfig', 'StartBillingSessionOptions',
       'StartBillingSessionResult', 'SubmitDisputeEvidenceResult', 'SubscriptionCancelledEvent',
-      'SubscriptionPausedEvent', 'SubscriptionRecordedResult', 'SubscriptionResumedEvent', 'TelemetryEvent',
-      'TelemetryEventsEvent', 'TelemetryOtlpLogsEvent', 'ToolCall', 'ToolCancelOptions',
+      'SubscriptionPausedEvent', 'SubscriptionRecordedResult', 'SubscriptionResumedEvent', 'ToolCall', 'ToolCancelOptions',
       'ToolCancelSubscriptionOptions', 'ToolChargeOptions', 'ToolCloseOptions', 'ToolDefinition', 'ToolHandler',
       'ToolLineItemInput', 'ToolPricingOptions', 'ToolReceiptInput', 'ToolReturn', 'ToolReverseOptions',
       'ToolStartBillingSessionOptions', 'UpdatePricingOptions', 'UpdatePricingResult', 'UpdateReceiptInput',
@@ -198,7 +204,7 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   ChargeStepOptions: ['amountCents', 'discountCents', 'follows', 'lineItemId', 'reason', 'usage', 'when'],
   ChargeUsageInput: ['periodEnd', 'periodStart', 'quantity', 'unit'],
   CloseCheckoutOptions: ['checkoutId', 'content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
-  ConformanceOptions: ['apiKey', 'attemptTimeoutMs', 'backoff', 'domain', 'fetchImpl', 'fixtures', 'headers', 'openDispute', 'refusedApiKey', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey'],
+  ConformanceOptions: ['attemptTimeoutMs', 'backoff', 'clientId', 'clientSecret', 'domain', 'fetchImpl', 'fixtures', 'headers', 'openDispute', 'refusedClientId', 'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey'],
   DiscountLineItemInput: ['appliesToLineItemId', 'description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
   EmitChargeOptions: [
     'amountCents', 'args', 'budgetCents', 'checkoutId', 'description', 'discountCents', 'follows',
@@ -206,9 +212,9 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
     'requiredBuyerFields', 'sessionId', 'tool', 'usage',
   ],
   LanePaymentsConfig: [
-    'apiKey', 'fetchImpl', 'headers', 'merchant', 'merchantId', 'paymentMethods', 'provider', 'resolveBillingSession',
-    'resolveCaller', 'resource', 'savePaymentMethod', 'signer', 'signingJwksUri', 'signingKeys',
-    'wallets', 'webhooks',
+    'clientId', 'clientSecret', 'fetchImpl', 'headers', 'merchant', 'merchantId', 'paymentMethods', 'provider',
+    'resolveBillingSession', 'resolveCaller', 'resource', 'savePaymentMethod', 'signer', 'signingJwksUri',
+    'signingKeys', 'wallets', 'webhooks',
   ],
   LineItemDefinitionInput: ['description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
   LineItemInput: ['description', 'extensions', 'fulfillment', 'id', 'item', 'lineItemId', 'price', 'priceId', 'quantity', 'title', 'version'],
@@ -216,8 +222,9 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   RecurringPriceOptions: ['quoteCents'],
   ReverseCheckoutOptions: ['amountCents', 'checkoutId', 'content', 'idempotencyKey', 'reason'],
   ServiceConformanceOptions: [
-    'apiKey', 'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'backoff', 'baseUrl', 'domain', 'fetchImpl', 'fixtures', 'headers', 'issuer', 'jwksUrl',
-    'openDispute', 'provider', 'refusedApiKey', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey',
+    'apiVersion', 'apiVersionHeader', 'attemptTimeoutMs', 'backoff', 'baseUrl', 'clientId', 'clientSecret', 'domain',
+    'fetchImpl', 'fixtures', 'headers', 'issuer', 'jwksUrl', 'openDispute', 'provider', 'refusedClientId',
+    'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'walletKey',
   ],
   SignerConfig: ['alg', 'kid', 'sign', 'signingJwksUri'],
   StartBillingSessionOptions: [
@@ -251,7 +258,7 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   UpdateReceiptInput: ['checkoutId', 'customerId', 'metadata', 'proofHash'],
   VariablePriceOptions: ['estimatedUnits', 'quoteCents', 'rate'],
   VariableRateOptions: ['perUnits', 'unit', 'unitPriceCents'],
-  WebhooksConfig: ['on', 'otlpLogs', 'secret'],
+  WebhooksConfig: ['on', 'secret'],
 };
 
 const OPTION_NAME = /(Options|Input|Config|Query|Init)$/;
@@ -386,7 +393,8 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       return Response.json({code: 'not_found', message: 'not found'}, {status: 404});
     }) as typeof fetch;
     const lane = createLanePayments({
-      apiKey: 'sk_test_surface',
+      clientId: 'mcpc_surface',
+      clientSecret: 'mcps_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       ...({apiBaseUrl: new URL('https://evil.example'), processorClient: {}, acceptedProcessors: []} as object),
@@ -396,7 +404,8 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     expect(urls.map((u) => new URL(u).origin)).toEqual(['https://pay.getonlane.com', 'https://pay.getonlane.com']);
     urls.length = 0;
     const other = createLanePayments({
-      apiKey: 'sk_test_surface',
+      clientId: 'mcpc_surface',
+      clientSecret: 'mcps_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       provider: {...LANE_PROCESSOR, id: 'acme', baseUrl: 'https://pay.acme.example'},
@@ -404,7 +413,12 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     await other.lineItems.get('p_1');
     expect(urls.map((u) => new URL(u).origin)).toEqual(['https://pay.acme.example']);
     expect(() =>
-      createLanePayments({apiKey: 'sk_test_surface', resource: new URL('https://shop.surface.example/mcp'), provider: LANE_WALLET}),
+      createLanePayments({
+        clientId: 'mcpc_surface',
+        clientSecret: 'mcps_test_surface',
+        resource: new URL('https://shop.surface.example/mcp'),
+        provider: LANE_WALLET,
+      }),
     ).toThrow(/role/);
   });
 
@@ -468,7 +482,8 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     }) as typeof fetch;
     const store = {getCheckout: () => Promise.reject(new Error('a merchant store was read'))};
     const lane = createLanePayments({
-      apiKey: 'sk_test_surface',
+      clientId: 'mcpc_surface',
+      clientSecret: 'mcps_test_surface',
       resource: new URL('https://shop.surface.example/mcp'),
       fetchImpl,
       ...({store} as object),
@@ -499,26 +514,33 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
     });
   });
 
-  it('accepts createLanePayments with optional apiKey and custom headers, and refuses blank apiKey', async () => {
+  it('accepts createLanePayments with optional clientId/clientSecret and custom headers, and refuses blank or half-specified credentials', async () => {
     const signingKeys = await generateLaneKeyPair();
     expect(
       createLanePayments({resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
     ).toBeDefined();
     expect(
       createLanePayments({
+        clientId: 'mcpc_surface',
+        clientSecret: 'mcps_test_surface',
         resource: new URL('https://shop.surface.example/mcp'),
-        headers: {'x-lane-client-id': 'mcpc_surface'},
+        headers: {'x-custom-header': 'v1'},
         signingKeys,
       }),
     ).toBeDefined();
     expect(() =>
-      createLanePayments({apiKey: '  ', resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
-    ).toThrow(/apiKey/);
+      createLanePayments({clientId: '  ', clientSecret: 'mcps_test_surface', resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
+    ).toThrow(/clientId/);
+    expect(() =>
+      createLanePayments({clientId: 'mcpc_surface', resource: new URL('https://shop.surface.example/mcp'), signingKeys}),
+    ).toThrow(/clientId and clientSecret/);
   });
 });
 
-export function refusedAtCompileTime(lane: LanePayments, signingKeys: Parameters<typeof createLanePayments>[0]['signingKeys']): void {
-  const base = {apiKey: 'sk_test_x', resource: new URL('https://shop.example/mcp'), signingKeys};
+export function refusedAtCompileTime(lane: LanePayments, signingKeys: NonNullable<Parameters<typeof createLanePayments>[0]>['signingKeys']): void {
+  const base = {clientId: 'mcpc_x', clientSecret: 'mcps_test_x', resource: new URL('https://shop.example/mcp'), signingKeys};
+  // @ts-expect-error
+  createLanePayments({...base, apiKey: 'sk_test_x'});
   // @ts-expect-error
   createLanePayments({...base, auth: {type: 'bearer_api_key', apiKey: 'sk_test_x'}});
   // @ts-expect-error

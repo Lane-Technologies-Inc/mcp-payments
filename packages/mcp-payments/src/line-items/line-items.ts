@@ -1,6 +1,6 @@
 /**
  * @file Line item definitions, hashing, wire conversions, the `LaneLineItems` contract and `HttpLineItems` over
- * `CatalogService`.
+ * `LineItemService`.
  */
 
 import {createHash} from 'node:crypto';
@@ -9,29 +9,29 @@ import type {Transport} from '@connectrpc/connect';
 import type {LineItemPriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
 import type {
   AddCartLineRequest,
-  CatalogSyncResult as ProtoCatalogSyncResult,
-  CreateProductRequest,
-  CreateProductRequestSchema,
+  CreateLineItemRequest,
+  CreateLineItemRequestSchema,
   Fulfillment as ProtoFulfillment,
   FulfillmentSchema,
   LineItemDefinition as ProtoLineItemDefinition,
   LineItemDefinitionSchema,
   LineItemInput as ProtoLineItemInput,
   LineItemInputSchema,
-  ProductMetadataSchema,
-  ProductRecord,
-  ProductUpload,
-  ProductUploadSchema,
-  UpdateProductRequest as ProtoProductPatch,
+  LineItemMetadataSchema,
+  LineItemRecord,
+  LineItemSyncResult as ProtoLineItemSyncResult,
+  LineItemUpload,
+  LineItemUploadSchema,
+  UpdateLineItemRequest as ProtoLineItemPatch,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions} from '../lib/json.js';
 import {
   WireError,
   buyerFieldCodec,
-  catalogSyncModeCodec,
   jsonObject,
+  lineItemSyncModeCodec,
   type BuyerField,
-  type CatalogSyncMode,
+  type LineItemSyncMode,
 } from '../lib/proto.js';
 import {LaneManagedApiError, answerOf, processorClients, type ProcessorClients} from '../transport/connect.js';
 import {BasePrice, DiscountPrice, type LineItem, type LineItemPrice} from './prices.js';
@@ -186,7 +186,7 @@ export function isDiscountLineItem(lineItem: unknown): lineItem is DiscountLineI
  * `DiscountLineItem`, or an ad-hoc line item definition.
  */
 export type LineItemInput = {
-  /** Catalog line item identifier to resolve from `CatalogService`. */
+  /** Registered line item identifier to resolve from `LineItemService`. */
   lineItemId?: string;
   /** Inline `LineItemDefinition`, `LineItemDefinitionInput`, `DiscountLineItem`, or catalog line item id string. */
   item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
@@ -256,7 +256,7 @@ export type ListLineItemsQuery = {
  * The answer of `LaneLineItems.sync`: the mode and the counts of the line items that it created, updated, and archived.
  */
 export type LineItemSyncResult = {
-  mode: CatalogSyncMode;
+  mode: LineItemSyncMode;
   created: number;
   updated: number;
   archived: number;
@@ -289,7 +289,7 @@ export function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMe
  */
 export function lineItemHash(lineItem: LineItemDefinition): string {
   const canonical = stableJson({
-    ...(isDiscountLineItem(lineItem) ? {applies_to_product_id: lineItem.appliesToLineItemId} : {}),
+    ...(isDiscountLineItem(lineItem) ? {applies_to_line_item_id: lineItem.appliesToLineItemId} : {}),
     ...(lineItem.description ? {description: lineItem.description} : {}),
     ...(lineItem.extensions ? {extensions: lineItem.extensions} : {}),
     fulfillment: lineItem.fulfillment,
@@ -325,8 +325,8 @@ const fulfillmentFromProto = (f: ProtoFulfillment | undefined, field: string): L
 const fulfillmentToProto = (f: LineItemFulfillment | undefined) =>
   f?.requiredBuyerFields?.length ? {requiredBuyerFields: f.requiredBuyerFields.map((bf) => buyerFieldCodec.toProto(bf))} : {};
 
-/** Converts a `LineItemDefinition` to the proto `ProductUpload` / `CreateProductRequest` init shape with its `product_hash`. */
-export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof ProductUploadSchema> & MessageInitShape<typeof CreateProductRequestSchema> {
+/** Converts a `LineItemDefinition` to the proto `LineItemUpload` / `CreateLineItemRequest` init shape with its `line_item_hash`. */
+export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof LineItemUploadSchema> & MessageInitShape<typeof CreateLineItemRequestSchema> {
   return {
     id: p.id,
     version: p.version,
@@ -335,14 +335,14 @@ export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof P
     ...(p.extensions ? {extensions: jsonObject(p.extensions, 'extensions')} : {}),
     fulfillment: fulfillmentToProto(p.fulfillment),
     ...(p.metadata ? {metadata: {entries: {...p.metadata}}} : {}),
-    productHash: lineItemHash(p),
-    ...(isDiscountLineItem(p) ? {appliesToProductId: p.appliesToLineItemId} : {}),
+    lineItemHash: lineItemHash(p),
+    ...(isDiscountLineItem(p) ? {appliesToLineItemId: p.appliesToLineItemId} : {}),
   };
 }
 
-/** Converts a proto `ProductRecord`, `ProductUpload`, or `CreateProductRequest` to a `LineItemDefinition` (or `DiscountLineItem`). */
+/** Converts a proto `LineItemRecord`, `LineItemUpload`, or `CreateLineItemRequest` to a `LineItemDefinition` (or `DiscountLineItem`). */
 export function lineItemOf(
-  p: Pick<ProductRecord | ProductUpload | CreateProductRequest, 'id' | 'version' | 'title' | 'description' | 'extensions' | 'fulfillment' | 'metadata' | 'appliesToProductId'>,
+  p: Pick<LineItemRecord | LineItemUpload | CreateLineItemRequest, 'id' | 'version' | 'title' | 'description' | 'extensions' | 'fulfillment' | 'metadata' | 'appliesToLineItemId'>,
   field = 'lineItem',
 ): LineItemDefinition {
   const base: LineItemDefinitionInput = {
@@ -354,19 +354,19 @@ export function lineItemOf(
     fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`),
     ...(p.metadata ? {metadata: {...p.metadata.entries}} : {}),
   };
-  return p.appliesToProductId !== undefined
-    ? new DiscountLineItem({...base, appliesToLineItemId: p.appliesToProductId})
+  return p.appliesToLineItemId !== undefined
+    ? new DiscountLineItem({...base, appliesToLineItemId: p.appliesToLineItemId})
     : defineLineItem(base);
 }
 
-/** Converts a partial `LineItemDefinitionInput` patch to the proto `UpdateProductRequest` fields (without `productId`). */
+/** Converts a partial `LineItemDefinitionInput` patch to the proto `UpdateLineItemRequest` fields (without `lineItemId`). */
 export function patchFields(patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string}): {
   title?: string;
   description?: string;
   extensions?: JsonObject;
   fulfillment?: MessageInitShape<typeof FulfillmentSchema>;
-  metadata?: MessageInitShape<typeof ProductMetadataSchema>;
-  appliesToProductId?: string;
+  metadata?: MessageInitShape<typeof LineItemMetadataSchema>;
+  appliesToLineItemId?: string;
 } {
   return {
     ...(patch.title !== undefined ? {title: patch.title} : {}),
@@ -374,13 +374,13 @@ export function patchFields(patch: Partial<LineItemDefinitionInput> & {appliesTo
     ...(patch.extensions !== undefined ? {extensions: jsonObject(patch.extensions, 'extensions')} : {}),
     ...(patch.fulfillment !== undefined ? {fulfillment: fulfillmentToProto(patch.fulfillment)} : {}),
     ...(patch.metadata !== undefined ? {metadata: {entries: {...patch.metadata}}} : {}),
-    ...(patch.appliesToLineItemId !== undefined ? {appliesToProductId: patch.appliesToLineItemId} : {}),
+    ...(patch.appliesToLineItemId !== undefined ? {appliesToLineItemId: patch.appliesToLineItemId} : {}),
   };
 }
 
-/** Reads a partial `LineItemDefinitionInput` patch from a proto `UpdateProductRequest`. */
+/** Reads a partial `LineItemDefinitionInput` patch from a proto `UpdateLineItemRequest`. */
 export function patchOf(
-  p: Omit<ProtoProductPatch, 'productId' | '$typeName' | '$unknown'>,
+  p: Omit<ProtoLineItemPatch, 'lineItemId' | '$typeName' | '$unknown'>,
   field = 'lineItem',
 ): Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string} {
   return {
@@ -389,7 +389,7 @@ export function patchOf(
     ...(p.extensions !== undefined ? {extensions: p.extensions as JsonExtensions} : {}),
     ...(p.fulfillment !== undefined ? {fulfillment: fulfillmentFromProto(p.fulfillment, `${field}.fulfillment`)} : {}),
     ...(p.metadata !== undefined ? {metadata: {...p.metadata.entries}} : {}),
-    ...(p.appliesToProductId !== undefined ? {appliesToLineItemId: p.appliesToProductId} : {}),
+    ...(p.appliesToLineItemId !== undefined ? {appliesToLineItemId: p.appliesToLineItemId} : {}),
   };
 }
 
@@ -463,8 +463,8 @@ export function itemRef(
   lineItemId: string | undefined,
   item: string | LineItemDefinition | LineItemDefinitionInput | undefined,
 ): MessageInitShape<typeof LineItemInputSchema>['itemRef'] {
-  if (lineItemId !== undefined) return {case: 'productId', value: lineItemId};
-  if (typeof item === 'string') return {case: 'productId', value: item};
+  if (lineItemId !== undefined) return {case: 'lineItemId', value: lineItemId};
+  if (typeof item === 'string') return {case: 'lineItemId', value: item};
   return item === undefined ? undefined : {case: 'item', value: definitionFields(item)};
 }
 
@@ -500,35 +500,35 @@ export function lineOf(line: ProtoLineFields, field: string): LineItemInput {
   if ((line.price === undefined) === (line.priceId === undefined)) {
     throw new WireError(`${field} needs exactly one of price and price_id`);
   }
-  if (line.priceId !== undefined && (ref.case !== 'productId' || line.priceId.trim() === '')) {
-    throw new WireError(`${field}.price_id must be a non-empty price id, with the line_item_id of a catalog line item`);
+  if (line.priceId !== undefined && (ref.case !== 'lineItemId' || line.priceId.trim() === '')) {
+    throw new WireError(`${field}.price_id must be a non-empty price id, with the line_item_id of a registered line item`);
   }
   const price = line.price === undefined ? undefined : BasePrice.fromProto(line.price, `${field}.price`);
   const item = ref.case === 'item' ? definitionOf(ref.value, `${field}.item`) : undefined;
   if (item !== undefined && price !== undefined) assertLineItemPrice(item, price);
   return {
-    ...(ref.case === 'productId' ? {lineItemId: ref.value} : {item}),
+    ...(ref.case === 'lineItemId' ? {lineItemId: ref.value} : {item}),
     ...(line.quantity !== undefined ? {quantity: line.quantity} : {}),
     ...(price !== undefined ? {price} : {priceId: line.priceId!.trim()}),
     ...(line.extensions ? {extensions: line.extensions as JsonExtensions} : {}),
   };
 }
 
-/** Reads a proto `CatalogSyncResult` into the SDK `LineItemSyncResult`. */
-export function catalogSyncResultFromProto(r: ProtoCatalogSyncResult, field = 'result'): LineItemSyncResult {
+/** Reads a proto `LineItemSyncResult` into the SDK `LineItemSyncResult`. */
+export function lineItemSyncResultFromProto(r: ProtoLineItemSyncResult, field = 'result'): LineItemSyncResult {
   return {
-    mode: catalogSyncModeCodec.fromProto(r.mode, `${field}.mode`),
+    mode: lineItemSyncModeCodec.fromProto(r.mode, `${field}.mode`),
     created: r.created,
     updated: r.updated,
     archived: r.archived,
-    refusedLineItemIds: [...r.refusedProductIds],
+    refusedLineItemIds: [...r.refusedLineItemIds],
   };
 }
 
 /**
- * The line item catalog of one merchant. A line item definition carries no price; each billing session line carries
+ * The registered line items of one merchant. A line item definition carries no price; each billing session line carries
  * its own. The merchant receives it as `lane.lineItems`, and never constructs or implements it. `startBillingSession`
- * and `BillingSession.add` call `get` when a line names a catalog item by id, and refuse an id that `get` does not
+ * and `BillingSession.add` call `get` when a line names a registered item by id, and refuse an id that `get` does not
  * find. An archived line item does not exist for reads: `get` answers `null` for it, and `list` omits it.
  *
  * `get` answers `null` and `list` answers `[]` when nothing matches, never `undefined`; `update` and `archive` throw
@@ -564,30 +564,29 @@ export interface LaneLineItems {
    */
   sync(
     items: readonly (LineItemDefinition | LineItemDefinitionInput)[],
-    options?: {mode?: CatalogSyncMode},
+    options?: {mode?: LineItemSyncMode},
   ): Promise<LineItemSyncResult>;
 }
 
 /**
- * `LaneLineItems` over Lane's hosted catalog: each method is one `CatalogService` call (`CreateProduct`,
- * `GetProduct`, …) over `transport`, the channel to the processor. `lane.lineItems` of the thin client and Lane's
- * managed store answer it. A refusal or a failed request throws `LaneManagedApiError`; `get` answers `null` for
- * `not_found`.
+ * `LaneLineItems` over Lane's hosted line item service: each method is one `LineItemService` call (`CreateLineItem`,
+ * `GetLineItem`, …) over `transport`, the channel to the processor. `lane.lineItems` of the thin client answers it.
+ * A refusal or a failed request throws `LaneManagedApiError`; `get` answers `null` for `not_found`.
  */
 export class HttpLineItems implements LaneLineItems {
-  readonly #lane: ProcessorClients['catalog'];
+  readonly #lane: ProcessorClients['lineItem'];
 
   constructor(transport: Transport) {
-    this.#lane = processorClients(transport).catalog;
+    this.#lane = processorClients(transport).lineItem;
   }
 
   async create(input: LineItemDefinitionInput | LineItemDefinition): Promise<LineItemDefinition> {
-    return lineItemOf(answerOf((await this.#lane.createProduct(lineItemFields(defineLineItem(input)))).outcome).value);
+    return lineItemOf(answerOf((await this.#lane.createLineItem(lineItemFields(defineLineItem(input)))).outcome).value);
   }
 
   async get(id: string): Promise<LineItemDefinition | null> {
     try {
-      return lineItemOf(answerOf((await this.#lane.getProduct({productId: id})).outcome).value);
+      return lineItemOf(answerOf((await this.#lane.getLineItem({lineItemId: id})).outcome).value);
     } catch (err) {
       if (err instanceof LaneManagedApiError && err.code === 'not_found') return null;
       throw err;
@@ -596,7 +595,7 @@ export class HttpLineItems implements LaneLineItems {
 
   async list(query?: ListLineItemsQuery): Promise<LineItemDefinition[]> {
     const {cursor, limit} = query ?? {};
-    return answerOf((await this.#lane.listProducts({cursor, limit})).outcome).value.products.map((p, i) =>
+    return answerOf((await this.#lane.listLineItems({cursor, limit})).outcome).value.lineItems.map((p, i) =>
       lineItemOf(p, `lineItems[${i}]`),
     );
   }
@@ -605,28 +604,28 @@ export class HttpLineItems implements LaneLineItems {
     id: string,
     patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string},
   ): Promise<LineItemDefinition> {
-    return lineItemOf(answerOf((await this.#lane.updateProduct({...patchFields(patch), productId: id})).outcome).value);
+    return lineItemOf(answerOf((await this.#lane.updateLineItem({...patchFields(patch), lineItemId: id})).outcome).value);
   }
 
   async archive(id: string): Promise<void> {
-    answerOf((await this.#lane.archiveProduct({productId: id})).outcome);
+    answerOf((await this.#lane.archiveLineItem({lineItemId: id})).outcome);
   }
 
   async sync(
     items: readonly (LineItemDefinition | LineItemDefinitionInput)[],
-    options?: {mode?: CatalogSyncMode},
+    options?: {mode?: LineItemSyncMode},
   ): Promise<LineItemSyncResult> {
     const seen = new Set<string>();
     const records = items.map((raw) => {
       const p = defineLineItem(raw);
-      if (seen.has(p.id)) throw new RangeError(`duplicate line item id in catalog sync: "${p.id}"`);
+      if (seen.has(p.id)) throw new RangeError(`duplicate line item id in line item sync: "${p.id}"`);
       seen.add(p.id);
       return lineItemFields(p);
     });
     const res = answerOf(
-      (await this.#lane.syncCatalog({mode: catalogSyncModeCodec.toProto(options?.mode ?? 'upsert'), products: records}))
+      (await this.#lane.syncLineItems({mode: lineItemSyncModeCodec.toProto(options?.mode ?? 'upsert'), lineItems: records}))
         .outcome,
     ).value;
-    return catalogSyncResultFromProto(res);
+    return lineItemSyncResultFromProto(res);
   }
 }

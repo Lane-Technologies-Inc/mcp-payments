@@ -81,7 +81,13 @@ describe('a client of a processor and a wallet that are not Lane', () => {
   it('calls only that processor with its version header, advertises its issuer, and accepts a handoff to that wallet', async () => {
     let tool = ACME_TOOL;
     const {mock, elsewhere, fetchImpl} = acmeProcessor(() => tool);
-    const lane = createLanePayments({apiKey: KEY, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: [ACME_WALLET], fetchImpl});
+    const lane = createLanePayments({
+      headers: {authorization: `Bearer ${KEY}`},
+      resource: RESOURCE,
+      provider: ACME_PROCESSOR,
+      wallets: [ACME_WALLET],
+      fetchImpl,
+    });
 
     const handoff = await pay(lane);
     if (handoff.paid || handoff.stage !== 'handoff') throw new Error('expected the handoff');
@@ -101,11 +107,11 @@ describe('a client of a processor and a wallet that are not Lane', () => {
   it('accepts only the Lane wallet when the config names no wallets', async () => {
     let tool = LANE_TOOL;
     const {fetchImpl} = acmeProcessor(() => tool);
-    const lane = createLanePayments({apiKey: KEY, resource: RESOURCE, provider: ACME_PROCESSOR, fetchImpl});
+    const lane = createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, fetchImpl});
     expect(await pay(lane)).toMatchObject({paid: false, stage: 'handoff'});
     tool = ACME_TOOL;
     await expect(pay(lane)).rejects.toThrow(WireError);
-    expect(createLanePayments({apiKey: KEY, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: [], fetchImpl})).toBeDefined();
+    expect(createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: [], fetchImpl})).toBeDefined();
   });
 
   it.each([
@@ -114,13 +120,14 @@ describe('a client of a processor and a wallet that are not Lane', () => {
     ['wallets[1].wallet.approval_mcp_tool', [ACME_WALLET, {...ACME_WALLET, id: 'other'}]],
     ['wallets[0].keys', [{...ACME_WALLET, keys: undefined}]],
   ] as const)('refuses a wallets entry it cannot use with a TypeError that names %s', (field, wallets) => {
-    const make = () => createLanePayments({apiKey: KEY, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: wallets as readonly Provider[]});
+    const make = () =>
+      createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: wallets as readonly Provider[]});
     expect(make).toThrow(TypeError);
     expect(make).toThrow(field);
   });
 
   it('refuses a provider entry whose role is not processor, naming the field', () => {
-    expect(() => createLanePayments({apiKey: KEY, resource: RESOURCE, provider: ACME_WALLET})).toThrow(/provider\.role/);
-    expect(() => createLanePayments({apiKey: KEY, resource: RESOURCE, provider: {...LANE_PROCESSOR, keys: undefined}})).toThrow(/provider\.keys/);
+    expect(() => createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_WALLET})).toThrow(/provider\.role/);
+    expect(() => createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: {...LANE_PROCESSOR, keys: undefined}})).toThrow(/provider\.keys/);
   });
 });

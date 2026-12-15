@@ -18,7 +18,7 @@ import {
   type LineItem,
   type LineItemPrice,
 } from './prices.js';
-import {isDiscountLineItem, type LineItemDefinition} from './products.js';
+import {isDiscountLineItem, type LineItemDefinition} from './line-items.js';
 
 /** The line options of `BillingSessionSnapshot.line`: the quantity (1 when absent), the price and the line extensions. */
 export type BillingSessionLineOptions = {

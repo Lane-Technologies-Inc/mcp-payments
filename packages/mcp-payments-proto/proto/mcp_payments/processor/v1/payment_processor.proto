@@ -13,7 +13,7 @@ import "mcp_payments/processor/v1/payment_method.proto";
 
 // Mandate-only payment processor services.
 //
-// A payment processor holds no product catalog, no session carts, no merchant
+// A payment processor holds no registered line items, no session carts, no merchant
 // CRM (`customer_id`) bindings, and no merchant signing keys. Every transition
 // crosses the wire as a signed AP2 mandate or charge receipt JWS verified via
 // public JWKS, so a processor can run in a separate host, cloud, and database
@@ -31,7 +31,7 @@ service ProcessorSessionService {
   // - Verify the merchant JWS signature against the merchant's JWKS.
   // - Recompute canonical `cart_hash` from the mandate claims and refuse with
   //   `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` if it differs from `cart_hash`.
-  // - Verify `maximum_total_cents` equals the quoted sum of `products`.
+  // - Verify `maximum_total_cents` equals the quoted sum of `line_items`.
   // - Enforce write-once immutability per `checkout_id`: a repeat call with
   //   the same verified `cart_hash` returns the existing session idempotently;
   //   a call with a different cart refuses with `REFUSAL_CODE_AP2_CART_FROZEN`.
@@ -68,8 +68,8 @@ service ProcessorSessionService {
 // payment mandate budget.
 service ProcessorBillingService {
   // Record one charge from a merchant-signed `ChargeReceipt` JWS against the
-  // live payment mandate budget. Verify `product_id` belongs to the frozen
-  // `CartMandate.products` and enforce fixed/variable line pricing rules
+  // live payment mandate budget. Verify `line_item_id` belongs to the frozen
+  // `CartMandate.line_items` and enforce fixed/variable line pricing rules
   // (refuse with `REFUSAL_CODE_AP2_CHARGE_INVALID` otherwise).
   rpc RecordCharge(RecordChargeRequest) returns (RecordChargeResponse);
   // Start a recurring subscription on a recurring line of the signed cart and
@@ -107,7 +107,7 @@ service ProcessorDisputeService {
 
 message CreateSessionRequest {
   string checkout_id = 1;
-  // Merchant-signed `CartMandate` compact JWS containing self-contained product
+  // Merchant-signed `CartMandate` compact JWS containing self-contained line item
   // snapshots, prices, `maximum_total_cents`, `requested_buyer_fields`, and
   // `cart_hash`.
   string cart_mandate_jws = 2;

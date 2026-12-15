@@ -11,11 +11,13 @@ export type ConformanceCliArgs = {
   services: string[];
   domain?: ConformanceDomain | 'all' | string;
   issuer?: string;
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
   headers: Record<string, string>;
   headersJson?: string;
   resource?: string;
-  refusedApiKey?: string;
+  refusedClientId?: string;
+  refusedClientSecret?: string;
   refusedHeaders: Record<string, string>;
   refusedHeadersJson?: string;
   signingKeyJwk?: string;

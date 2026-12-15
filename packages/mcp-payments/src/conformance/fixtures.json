@@ -10,113 +10,113 @@
   },
   "scenarios": [
     {
-      "name": "catalog.round_trip",
-      "description": "CatalogService supports create, get, update, list, sync (including DiscountProduct), and archive.",
+      "name": "line_items.round_trip",
+      "description": "LineItemService supports create, get, update, list, sync (including DiscountLineItem), and archive.",
       "vars": {
-        "productId": "conformance-{{run}}",
+        "lineItemId": "conformance-{{run}}",
         "promoId": "conformance-promo-{{run}}"
       },
       "steps": [
         {
-          "id": "create_product",
-          "service": "CatalogService",
-          "method": "CreateProduct",
+          "id": "create_line_item",
+          "service": "LineItemService",
+          "method": "CreateLineItem",
           "prepare": [
             {
-              "as": "productHash",
-              "type": "product_hash",
-              "product": {
-                "id": "{{vars.productId}}",
-                "title": "Conformance product"
+              "as": "lineItemHash",
+              "type": "line_item_hash",
+              "lineItem": {
+                "id": "{{vars.lineItemId}}",
+                "title": "Conformance line item"
               }
             }
           ],
           "request": {
-            "id": "{{vars.productId}}",
+            "id": "{{vars.lineItemId}}",
             "version": 1,
-            "productHash": "{{artifacts.productHash}}",
-            "title": "Conformance product",
+            "lineItemHash": "{{artifacts.lineItemHash}}",
+            "title": "Conformance line item",
             "fulfillment": {}
           },
           "expect": {
-            "outcome": "product",
+            "outcome": "lineItem",
             "equals": {
-              "product.id": "{{vars.productId}}",
-              "product.title": "Conformance product"
+              "lineItem.id": "{{vars.lineItemId}}",
+              "lineItem.title": "Conformance line item"
             }
           }
         },
         {
-          "service": "CatalogService",
-          "method": "GetProduct",
+          "service": "LineItemService",
+          "method": "GetLineItem",
           "request": {
-            "productId": "{{vars.productId}}"
+            "lineItemId": "{{vars.lineItemId}}"
           },
           "expect": {
-            "outcome": "product",
+            "outcome": "lineItem",
             "equals": {
-              "product.title": "Conformance product"
+              "lineItem.title": "Conformance line item"
             }
           }
         },
         {
-          "service": "CatalogService",
-          "method": "UpdateProduct",
+          "service": "LineItemService",
+          "method": "UpdateLineItem",
           "request": {
-            "productId": "{{vars.productId}}",
-            "title": "Conformance product updated"
+            "lineItemId": "{{vars.lineItemId}}",
+            "title": "Conformance line item updated"
           },
           "expect": {
-            "outcome": "product",
+            "outcome": "lineItem",
             "equals": {
-              "product.title": "Conformance product updated"
+              "lineItem.title": "Conformance line item updated"
             }
           }
         },
         {
-          "service": "CatalogService",
-          "method": "ListProducts",
+          "service": "LineItemService",
+          "method": "ListLineItems",
           "request": {},
           "expect": {
             "outcome": "page",
             "contains": {
-              "page.products": {
-                "id": "{{vars.productId}}"
+              "page.lineItems": {
+                "id": "{{vars.lineItemId}}"
               }
             }
           }
         },
         {
-          "service": "CatalogService",
-          "method": "SyncCatalog",
+          "service": "LineItemService",
+          "method": "SyncLineItems",
           "prepare": [
             {
               "as": "promoHash",
-              "type": "product_hash",
-              "product": {
+              "type": "line_item_hash",
+              "lineItem": {
                 "id": "{{vars.promoId}}",
                 "title": "Conformance promo",
-                "appliesToProductId": "{{vars.productId}}"
+                "appliesToLineItemId": "{{vars.lineItemId}}"
               }
             }
           ],
           "request": {
-            "mode": "CATALOG_SYNC_MODE_UPSERT",
-            "products": [
+            "mode": "LINE_ITEM_SYNC_MODE_UPSERT",
+            "lineItems": [
               {
                 "id": "{{vars.promoId}}",
                 "version": 1,
-                "productHash": "{{artifacts.promoHash}}",
+                "lineItemHash": "{{artifacts.promoHash}}",
                 "title": "Conformance promo",
                 "fulfillment": {},
-                "appliesToProductId": "{{vars.productId}}"
+                "appliesToLineItemId": "{{vars.lineItemId}}"
               }
             ]
           },
           "expect": {
             "outcome": "result",
             "equals": {
-              "result.mode": "CATALOG_SYNC_MODE_UPSERT"
+              "result.mode": "LINE_ITEM_SYNC_MODE_UPSERT"
             },
             "minSum": {
               "paths": ["result.created", "result.updated"],
@@ -125,57 +125,57 @@
           }
         },
         {
-          "service": "CatalogService",
-          "method": "GetProduct",
+          "service": "LineItemService",
+          "method": "GetLineItem",
           "request": {
-            "productId": "{{vars.promoId}}"
+            "lineItemId": "{{vars.promoId}}"
           },
           "expect": {
-            "outcome": "product",
+            "outcome": "lineItem",
             "equals": {
-              "product.appliesToProductId": "{{vars.productId}}"
+              "lineItem.appliesToLineItemId": "{{vars.lineItemId}}"
             }
           }
         },
         {
-          "service": "CatalogService",
-          "method": "ArchiveProduct",
+          "service": "LineItemService",
+          "method": "ArchiveLineItem",
           "request": {
-            "productId": "{{vars.promoId}}"
+            "lineItemId": "{{vars.promoId}}"
           },
           "expect": {
             "outcome": "archived"
           }
         },
         {
-          "service": "CatalogService",
-          "method": "ArchiveProduct",
+          "service": "LineItemService",
+          "method": "ArchiveLineItem",
           "request": {
-            "productId": "{{vars.productId}}"
+            "lineItemId": "{{vars.lineItemId}}"
           },
           "expect": {
             "outcome": "archived"
           }
         },
         {
-          "service": "CatalogService",
-          "method": "GetProduct",
+          "service": "LineItemService",
+          "method": "GetLineItem",
           "request": {
-            "productId": "{{vars.productId}}"
+            "lineItemId": "{{vars.lineItemId}}"
           },
           "expect": {
             "outcome": "refusal:not_found"
           }
         },
         {
-          "service": "CatalogService",
-          "method": "ListProducts",
+          "service": "LineItemService",
+          "method": "ListLineItems",
           "request": {},
           "expect": {
             "outcome": "page",
             "notContains": {
-              "page.products": {
-                "id": "{{vars.productId}}"
+              "page.lineItems": {
+                "id": "{{vars.lineItemId}}"
               }
             }
           }
@@ -290,7 +290,7 @@
     },
     {
       "name": "cart.conflicting_lines",
-      "description": "CartService refuses conflicting price shapes for the same product_id with ap2_cart_lines_conflict.",
+      "description": "CartService refuses conflicting price shapes for the same line_item_id with ap2_cart_lines_conflict.",
       "vars": {
         "cartId": "conformance-conflict-{{run}}"
       },
@@ -405,7 +405,7 @@
     },
     {
       "name": "cart.discount_rules",
-      "description": "CartService applies DiscountProduct discounts to target lines and refuses invalid discount attachments.",
+      "description": "CartService applies DiscountLineItem discounts to target lines and refuses invalid discount attachments.",
       "vars": {
         "cartId": "conformance-discount-{{run}}"
       },

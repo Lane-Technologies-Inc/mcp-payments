@@ -37,13 +37,13 @@ export type ConformanceLineItemSpec = {
 export type ConformanceArtifactSpec =
   | {
       readonly as: string;
-      readonly type: 'product_hash';
-      readonly product: {
+      readonly type: 'line_item_hash';
+      readonly lineItem: {
         readonly id: string;
         readonly title: string;
         readonly version?: number;
         readonly description?: string;
-        readonly appliesToProductId?: string;
+        readonly appliesToLineItemId?: string;
       };
     }
   | {

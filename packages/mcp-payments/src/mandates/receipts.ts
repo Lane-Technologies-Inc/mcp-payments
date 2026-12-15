@@ -17,8 +17,8 @@ import type {
   OrderLineTotal as ProtoOrderLineTotal,
   OrderLineTotalSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {discountCentsFor} from '../catalog/cart.js';
-import {addDecimalQuantities, parsePositiveDecimal, type LineItem} from '../catalog/prices.js';
+import {discountCentsFor} from '../line-items/cart.js';
+import {addDecimalQuantities, parsePositiveDecimal, type LineItem} from '../line-items/prices.js';
 import {
   ALLOWED_SIG_ALGS,
   MAX_BILLING_UNIT_LENGTH,

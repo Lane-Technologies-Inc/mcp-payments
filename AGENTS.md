@@ -48,10 +48,9 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   / `.on('*', cb)` / `.off(...)`, or per delivery in `lane.webhooks.handle(req, callbacks)`
   (or standalone via `createWebhookHandler`); a handler gets `delivery.id`
   (`webhook-id`) as its idempotency key.
-- The SDK sends no telemetry. Lane sends the payment events of the merchant's
-  calls as the `telemetry.events` webhook, and as a bare OTLP/JSON logs export
-  to a separate telemetry export endpoint with its own secret
-  (`lane.webhooks.handleOtlpLogs`).
+- The SDK sends no telemetry and has no telemetry or OTLP logging webhook
+  handlers. Configure `telemetry.events` and bare OTLP/JSON log export
+  webhooks in the Lane Console under Settings -> Webhooks.
 - `lane.paidTool(definition, handler)` is the simple abstraction for fixed-price
   paid tools (`price` in integer cents or `FixedPrice`). It registers the
   contract hash, authorizes via `startBillingSession` before running `handler`,

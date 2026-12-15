@@ -6,8 +6,8 @@
  */
 
 import {createHash} from 'node:crypto';
-import type {LineItemPrice} from '../catalog/prices.js';
-import type {DiscountLineItem, LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../catalog/products.js';
+import type {LineItemPrice} from '../line-items/prices.js';
+import type {DiscountLineItem, LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../line-items/line-items.js';
 import {authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
 import {methodOf, requiredOf, type CheckoutHandoffPayload, type SupportedPaymentMethodDescriptor} from '../checkout/handoff.js';
 import {normalizeCaller, type CallerIdentity, type CheckoutActor} from '../checkout/identities.js';
@@ -62,6 +62,7 @@ export class ToolContracts {
  */
 export type LaneClient = {
   readonly merchant: MerchantConfig;
+  readonly explicitResource?: boolean;
   readonly provider: Provider;
   readonly wallets: readonly Provider[];
   readonly rpc: ProcessorClients;

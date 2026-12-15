@@ -9,8 +9,8 @@ const READS = [
   'GetCheckout',
   'ListCheckoutMandates',
   'GetCheckoutMandateGraph',
-  'ListProducts',
-  'GetProduct',
+  'ListLineItems',
+  'GetLineItem',
   'ListIdentities',
   'GetIdentity',
   'GetIdentityHistory',
@@ -21,7 +21,7 @@ const READS = [
   'ListBuyerPaymentMethods',
   'GetApprovalCheckout',
 ];
-const IDEMPOTENT = ['ArchiveProduct', 'DetachPaymentMethod', 'EmitCharges', 'DetachBuyerPaymentMethod'];
+const IDEMPOTENT = ['ArchiveLineItem', 'DetachPaymentMethod', 'EmitCharges', 'DetachBuyerPaymentMethod'];
 
 describe('the idempotency level of each rpc', () => {
   it('marks every read NO_SIDE_EFFECTS, the keyed batch and the deletes IDEMPOTENT, and no other rpc', () => {

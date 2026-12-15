@@ -5,12 +5,12 @@ import {z} from 'zod';
 import {authenticateRequest} from './caller.js';
 import {readTemplateConfig} from './config.js';
 
-const {port: PORT, apiKey: LANE_API_KEY, clientId: LANE_CLIENT_ID, resource: RESOURCE} = readTemplateConfig();
+const {port: PORT, clientId: LANE_CLIENT_ID, clientSecret: LANE_CLIENT_SECRET, resource: RESOURCE} = readTemplateConfig();
 
 const lane = createLanePayments({
-  apiKey: LANE_API_KEY,
+  clientId: LANE_CLIENT_ID,
+  clientSecret: LANE_CLIENT_SECRET,
   resource: RESOURCE,
-  ...(LANE_CLIENT_ID ? {headers: {'x-lane-client-id': LANE_CLIENT_ID}} : {}),
   resolveCaller: (ctx: unknown) => {
     const raw = (ctx as {req?: {raw?: Request}} | undefined)?.req?.raw;
     return raw ? authenticateRequest(raw) : null;

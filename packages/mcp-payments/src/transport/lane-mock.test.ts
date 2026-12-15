@@ -14,10 +14,10 @@ describe('the Lane mock of the mcp_payments.processor.v1 services', () => {
       'BillingService',
       'BuyerVaultService',
       'CartService',
-      'CatalogService',
       'CheckoutService',
       'DisputeService',
       'IdentityService',
+      'LineItemService',
       'MandateSigningService',
       'PaymentMethodService',
       'ProcessorBillingService',
@@ -30,7 +30,7 @@ describe('the Lane mock of the mcp_payments.processor.v1 services', () => {
 
   it('answers every rpc with the empty message of its response, over the router transport and over fetch, and records each request', async () => {
     const mock = laneMock();
-    const http = channelFor(LANE_PROCESSOR, {apiKey: 'sk_test_mock', fetchImpl: mock.fetch});
+    const http = channelFor(LANE_PROCESSOR, {clientId: 'mcpc_mock', clientSecret: 'mcps_test_mock', fetchImpl: mock.fetch});
     for (const service of LANE_SERVICES) {
       for (const method of service.methods) {
         for (const transport of [mock.transport, http]) {

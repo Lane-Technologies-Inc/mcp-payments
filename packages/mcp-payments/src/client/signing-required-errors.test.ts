@@ -36,7 +36,7 @@ async function emitAgainst(mandates: readonly WireMandate[], signer: SignerConfi
       }),
     });
   });
-  const lane = createLanePayments({apiKey: 'sk_test_errors', resource: RESOURCE, signer, fetchImpl: server.fetch});
+  const lane = createLanePayments({clientId: 'mcpc_errors', clientSecret: 'mcps_test_errors', resource: RESOURCE, signer, fetchImpl: server.fetch});
   try {
     return await lane.as(CALLER).emitCharge({checkoutId: 'chk_err_1', lineItemId: 'p_1', amountCents: 250, idempotencyKey: 'k_err_1'});
   } finally {
@@ -86,7 +86,7 @@ describe('missing optional proto3 response messages fail closed with 502 interna
         cancelCheckout: async () => ({outcome: {case: 'cancelled' as const, value: {checkoutId: 'chk_1'}}}),
       });
     });
-    const lane = createLanePayments({apiKey: 'sk_test_missing', resource: RESOURCE, fetchImpl: server.fetch});
+    const lane = createLanePayments({clientId: 'mcpc_missing', clientSecret: 'mcps_test_missing', resource: RESOURCE, fetchImpl: server.fetch});
     const actor = lane.as(CALLER);
 
     await expect(actor.emitCharge({checkoutId: 'chk_1', lineItemId: 'p_1', amountCents: 100})).rejects.toMatchObject({

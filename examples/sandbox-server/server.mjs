@@ -12,8 +12,11 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 4200);
 const BASE_URL = `http://${HOST}:${PORT}`;
 const RESOURCE = process.env.LANE_MERCHANT_RESOURCE ?? `${BASE_URL}/mcp`;
-const LANE_API_KEY = process.env.LANE_API_KEY;
-if (!LANE_API_KEY) throw new Error('Set LANE_API_KEY to a Lane sandbox key (lane_org_sk_test_...)');
+const LANE_CLIENT_ID = process.env.LANE_CLIENT_ID;
+const LANE_CLIENT_SECRET = process.env.LANE_CLIENT_SECRET;
+if (!LANE_CLIENT_ID || !LANE_CLIENT_SECRET) {
+  throw new Error('Set LANE_CLIENT_ID (mcpc_...) and LANE_CLIENT_SECRET (mcps_test_...) to start the demo server');
+}
 
 function resolveDemoCaller(extra) {
   const auth = extra?.authInfo ?? extra?.http?.authInfo;
@@ -25,7 +28,6 @@ function resolveDemoCaller(extra) {
 }
 
 const lane = createLanePayments({
-  apiKey: LANE_API_KEY,
   resource: new URL(RESOURCE),
   resolveCaller: resolveDemoCaller,
 });

@@ -4,7 +4,7 @@
  */
 
 import type {Transport} from '@connectrpc/connect';
-import {VariablePrice, type LineItem} from '../catalog/prices.js';
+import {VariablePrice, type LineItem} from '../line-items/prices.js';
 import {CURRENCY} from '../definitions.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
 import {refusalCodeCodec} from '../lib/proto.js';

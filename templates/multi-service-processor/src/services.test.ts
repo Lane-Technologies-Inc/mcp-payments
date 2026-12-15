@@ -13,8 +13,9 @@ import {channelFor, processorClients} from '../../../packages/mcp-payments/src/t
 import {createSinglePortServer} from './single-port.js';
 import {REVERSE_PROXY_ROUTES, createSplitServiceRouters} from './split-processes.js';
 
-const API_KEY = 'dev-processor-key';
-const AUTH = {type: 'bearer_api_key', apiKey: API_KEY} as const;
+const CLIENT_ID = 'mcpc_dev_processor';
+const CLIENT_SECRET = 'mcps_test_dev_processor';
+const AUTH = {type: 'basic', username: CLIENT_ID, password: CLIENT_SECRET} as const;
 const RESOURCE = new URL('https://merchant.template.example/mcp');
 const EXPECTED_PASSED = [
   'rpcs.ProcessorSessionService',
@@ -46,7 +47,8 @@ describe('multi-service-processor template', () => {
       walletPublicKey: walletKey.publicKey as CryptoKey,
     });
     const report = await runConformance(defineProvider(single.providerJson), {
-      apiKey: API_KEY,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -69,7 +71,8 @@ describe('multi-service-processor template', () => {
     });
     const splitProvider = defineProvider(split.providerJson);
     const report = await runConformance(splitProvider, {
-      apiKey: API_KEY,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       resource: RESOURCE,
       signingKeys: merchantKey,
       walletKey,
@@ -92,7 +95,9 @@ describe('multi-service-processor template', () => {
     expect((await split.vault(sessionRequest.clone())).status).toBe(404);
     expect((await split.wallet(sessionRequest.clone())).status).toBe(404);
 
-    const rpc = processorClients(channelFor(splitProvider, {apiKey: API_KEY, fetchImpl: split.fetch}));
+    const rpc = processorClients(
+      channelFor(splitProvider, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl: split.fetch}),
+    );
     const buyerId = `sha256:${'9'.repeat(64)}`;
     const vaulted = await rpc.buyerVault.vaultBuyerPaymentMethod({
       buyerId,
@@ -105,7 +110,8 @@ describe('multi-service-processor template', () => {
     const isolatedVault = await runServiceConformance({
       baseUrl: 'http://127.0.0.1:3010',
       services: ['BuyerVaultService'],
-      apiKey: API_KEY,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       fetchImpl: ((input: string | URL | Request, init?: RequestInit) => split.vault(new Request(input, init))) as typeof fetch,
     });
     expect(isolatedVault.ok).toBe(true);

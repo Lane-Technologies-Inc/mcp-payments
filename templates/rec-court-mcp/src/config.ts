@@ -45,9 +45,8 @@ export type BrowserUseConfig = {
 /** Validated runtime configuration required before the rec court MCP server starts listening. */
 export type RecCourtConfig = {
   readonly port: number;
-  readonly apiKey?: string;
-  readonly clientId?: string;
-  readonly clientSecret?: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
   readonly webhookSecret?: string;
   readonly resource: URL;
   readonly rec: RecApiConfig;
@@ -94,23 +93,19 @@ function isTruthy(raw: string | undefined): boolean {
 }
 
 /**
- * Reads and validates Lane MCP payment settings (`LANE_API_KEY`, `LANE_CLIENT_ID`, `LANE_WEBHOOK_SECRET`, `PORT`,
+ * Reads and validates Lane MCP payment settings (`LANE_CLIENT_ID`, `LANE_CLIENT_SECRET`, `LANE_WEBHOOK_SECRET`, `PORT`,
  * `RESOURCE`), live Rec.us API settings (`REC_API_BASE`, `REC_ORG_SLUG`, `REC_REGION_ID`, `REC_EMAIL`, `REC_PASSWORD`,
  * `REC_FIREBASE_API_KEY`, `REC_ID_TOKEN`, `REC_REFRESH_TOKEN`, `REC_LOCAL_ID`, `REC_COMMIT_BOOKING`, `REC_HOLD_ONLY`),
  * and optional Browser Use v4 settings (`BROWSER_USE_API_KEY`, `BROWSER_USE_API_BASE`, `BROWSER_USE_PROFILE_ID`,
  * `BROWSER_USE_MODEL`, `BROWSER_USE_MAX_COST_USD`).
  */
 export function readTemplateConfig(env: Readonly<Record<string, string | undefined>> = process.env): RecCourtConfig {
-  const apiKey = env.LANE_API_KEY?.trim() || undefined;
   const rawClientId = env.LANE_CLIENT_ID?.trim() || undefined;
   const rawClientSecret = env.LANE_CLIENT_SECRET?.trim() || undefined;
 
-  if ((rawClientId && !rawClientSecret && !apiKey) || (!rawClientId && rawClientSecret)) {
-    throw new Error('Set both LANE_CLIENT_ID and LANE_CLIENT_SECRET together (or set LANE_API_KEY).');
-  }
-  if (!apiKey && !(rawClientId && rawClientSecret)) {
+  if (!rawClientId || !rawClientSecret) {
     throw new Error(
-      'Missing LANE_CLIENT_ID/LANE_CLIENT_SECRET or LANE_API_KEY. Create an org and credentials in the Lane Console (https://console.getonlane.com/onboarding?products=acceptance), enable sandbox or live payments under Payouts, and configure your credentials.',
+      'Missing LANE_CLIENT_ID and LANE_CLIENT_SECRET. Create an org and server credentials in the Lane Console (https://console.getonlane.com/onboarding?products=acceptance), enable sandbox or live payments under Payouts, and configure your credentials.',
     );
   }
 
@@ -192,9 +187,8 @@ export function readTemplateConfig(env: Readonly<Record<string, string | undefin
 
   return {
     port,
-    ...(apiKey ? {apiKey} : {}),
-    ...(rawClientId ? {clientId: rawClientId} : {}),
-    ...(rawClientSecret ? {clientSecret: rawClientSecret} : {}),
+    clientId: rawClientId,
+    clientSecret: rawClientSecret,
     ...(rawWebhookSecret ? {webhookSecret: rawWebhookSecret} : {}),
     resource,
     rec,

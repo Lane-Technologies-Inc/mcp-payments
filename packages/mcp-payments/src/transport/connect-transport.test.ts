@@ -9,7 +9,9 @@ import {channelFor, LaneManagedApiError, processorClients} from './connect.js';
 import {LANE_PROCESSOR, LANE_WALLET, type Provider} from './providers.js';
 import {laneMock} from '../../fixtures/lane-mock.fixture.js';
 
-const KEY = 'sk_test_transport';
+const CLIENT_ID = 'mcpc_transport';
+const CLIENT_SECRET = 'mcps_test_transport';
+const EXPECTED_BASIC = `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64')}`;
 const ACTOR = {type: {case: 'merchant' as const, value: {}}};
 
 const served = () =>
@@ -35,7 +37,8 @@ function failing(status: number, body: object | string, after?: typeof fetch) {
   return {fetch: fetchImpl, urls};
 }
 
-const rpcOver = (fetchImpl: typeof fetch) => processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl}));
+const rpcOver = (fetchImpl: typeof fetch) =>
+  processorClients(channelFor(LANE_PROCESSOR, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl}));
 
 async function settle<T>(p: Promise<T>): Promise<T> {
   const done = p.then(
@@ -57,24 +60,27 @@ describe('the HTTP transport', () => {
     expect(sent[0]!.url).toBe('https://pay.getonlane.com/mcp_payments.processor.v1.CheckoutService/GetCheckout');
     expect(sent[0]!.method).toBe('POST');
     expect(sent[0]!.headers.get('content-type')).toBe('application/proto');
-    expect(sent[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(sent[0]!.headers.get('authorization')).toBe(EXPECTED_BASIC);
     expect(sent[0]!.headers.get('user-agent')).toBe(LANE_USER_AGENT);
     expect(sent[0]!.headers.get(API_VERSION_HEADER)).toBe(API_VERSION);
   });
 
-  it('sends the headers on every call, and trims the key', async () => {
+  it('sends the headers on every call, and trims the client credentials', async () => {
     const {fetch, sent} = served();
-    const rpc = processorClients(channelFor(LANE_PROCESSOR, {apiKey: `  ${KEY} `, fetchImpl: fetch}));
+    const rpc = processorClients(
+      channelFor(LANE_PROCESSOR, {clientId: `  ${CLIENT_ID} `, clientSecret: ` ${CLIENT_SECRET}  `, fetchImpl: fetch}),
+    );
     await rpc.checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR});
     await rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}});
     expect(sent.map((s) => [s.headers.get('authorization'), s.headers.get(API_VERSION_HEADER)])).toEqual([
-      [`Bearer ${KEY}`, API_VERSION],
-      [`Bearer ${KEY}`, API_VERSION],
+      [EXPECTED_BASIC, API_VERSION],
+      [EXPECTED_BASIC, API_VERSION],
     ]);
   });
 
-  it('refuses an empty apiKey', () => {
-    expect(() => channelFor(LANE_PROCESSOR, {apiKey: ' '})).toThrow(TypeError);
+  it('refuses an empty clientId or half-specified credentials', () => {
+    expect(() => channelFor(LANE_PROCESSOR, {clientId: ' ', clientSecret: CLIENT_SECRET})).toThrow(TypeError);
+    expect(() => channelFor(LANE_PROCESSOR, {clientId: CLIENT_ID})).toThrow(TypeError);
   });
 
   it('opens the channel that a provider describes: its base URL, its version header and no key when omitted', async () => {
@@ -87,9 +93,9 @@ describe('the HTTP transport', () => {
       return new Response(null, {status: 404});
     }) as typeof fetch;
     await processorClients(channelFor(other, {fetchImpl}))
-      .catalog.getProduct({productId: 'p'})
+      .lineItem.getLineItem({lineItemId: 'p'})
       .catch(() => null);
-    expect(urls).toEqual(['https://pay.acme.example/mcp_payments.processor.v1.CatalogService/GetProduct']);
+    expect(urls).toEqual(['https://pay.acme.example/mcp_payments.processor.v1.LineItemService/GetLineItem']);
     expect([headers[0]!.get('authorization'), headers[0]!.get('acme-version')]).toEqual([null, API_VERSION]);
   });
 
@@ -103,8 +109,8 @@ describe('the HTTP transport', () => {
     ['base_url', {...LANE_PROCESSOR, baseUrl: 'not a url'}],
     ['base_url', {...LANE_PROCESSOR, baseUrl: 'http://pay.acme.example'}],
   ] as const)('refuses a provider whose %s it cannot use, with a TypeError that names the field', (field, provider) => {
-    expect(() => channelFor(provider as Provider, {apiKey: KEY})).toThrow(new RegExp(field));
-    expect(() => channelFor(provider as Provider, {apiKey: KEY})).toThrow(TypeError);
+    expect(() => channelFor(provider as Provider, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET})).toThrow(new RegExp(field));
+    expect(() => channelFor(provider as Provider, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET})).toThrow(TypeError);
   });
 });
 
@@ -160,10 +166,14 @@ describe('the retry rule', () => {
     await settle(rpcOver(blank.fetch).cart.addCartLine({cartId: 'c', idempotencyKey: ' ', caller: {sub: 's'}})).catch(() => null);
     expect(blank.urls).toHaveLength(1);
     const batch = failing(503, unavailable);
-    await settle(processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl: batch.fetch})).billing.emitCharges({charges: []})).catch(() => null);
+    await settle(
+      processorClients(channelFor(LANE_PROCESSOR, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl: batch.fetch})).billing.emitCharges({
+        charges: [],
+      }),
+    ).catch(() => null);
     expect(batch.urls).toHaveLength(BACKOFF.maxRetries + 1);
     const archive = failing(503, unavailable);
-    await settle(rpcOver(archive.fetch).catalog.archiveProduct({productId: 'p'})).catch(() => null);
+    await settle(rpcOver(archive.fetch).lineItem.archiveLineItem({lineItemId: 'p'})).catch(() => null);
     expect(archive.urls).toHaveLength(BACKOFF.maxRetries + 1);
   });
 
@@ -212,7 +222,9 @@ describe('the retry rule', () => {
           reject(init.signal!.reason);
         }),
       )) as typeof fetch;
-    const rpc = processorClients(channelFor(LANE_PROCESSOR, {apiKey: KEY, fetchImpl: hanging, attemptTimeoutMs: 1000}));
+    const rpc = processorClients(
+      channelFor(LANE_PROCESSOR, {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, fetchImpl: hanging, attemptTimeoutMs: 1000}),
+    );
     await settle(rpc.cart.addCartLine({cartId: 'c', caller: {sub: 's'}})).catch(() => null);
     expect(at).toBe(1000);
   });
@@ -253,10 +265,10 @@ describe('the error of a service client', () => {
       'billing',
       'buyerVault',
       'cart',
-      'catalog',
       'checkout',
       'dispute',
       'identity',
+      'lineItem',
       'mandateSigning',
       'paymentMethod',
       'processorBilling',

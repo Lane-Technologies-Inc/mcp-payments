@@ -1,7 +1,7 @@
 import {create, fromBinary, toBinary, type DescMessage, type MessageInitShape, type MessageShape} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
-import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../catalog/prices.js';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
+import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../line-items/prices.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
 import {Checkout} from '../checkout/checkout.js';
 import {CartSchema, ChargeReceiptSchema, CheckoutSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {LineItemPriceSchema, LineItemSchema} from '@getonlane/mcp-payments-proto/common/v1';

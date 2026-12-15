@@ -22,7 +22,7 @@ import type {
   VaultIdentityPaymentMethodRequest as ProtoVaultIdentityPaymentMethodRequest,
   VaultIdentityPaymentMethodRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {LINE_ITEM, type LineItem} from '../catalog/prices.js';
+import {LINE_ITEM, type LineItem} from '../line-items/prices.js';
 import {safeScheme} from '../lib/common.js';
 import type {Instant} from '../lib/instant.js';
 import type {JsonValue} from '../lib/json.js';

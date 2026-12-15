@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {defineLineItem, FixedPrice, generateLaneKeyPair, RecurringPrice, VariablePrice, type LineItem, type LineItemPrice} from '../index.js';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
 import {CartMandate, computeCartHash, decodeCartMandateJws, verifyCartMandateIntegrity, verifyCartMandateJws} from './cart-mandate.js';
 import {signJws} from './mandate.js';
 

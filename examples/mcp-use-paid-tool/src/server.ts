@@ -13,7 +13,8 @@ import {z} from 'zod';
 
 export type McpUsePaidToolOptions = {
   resource: URL;
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
   headers?: RequestHeaders;
   signingKeys: LaneKeyPair;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
@@ -44,7 +45,8 @@ export function createMcpUsePaidToolServer(opts: McpUsePaidToolOptions): McpUseP
   };
 
   const lane = createLanePayments({
-    apiKey: opts.apiKey,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
     headers: opts.headers,
     resource: opts.resource,
     signingKeys: opts.signingKeys,

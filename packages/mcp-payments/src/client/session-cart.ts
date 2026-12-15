@@ -7,8 +7,8 @@
  * `resolveBillingSessionTarget`, `resolveBillingSessionHandle`).
  */
 
-import {BillingSessionSnapshot, type VariablePriceAdjustment} from '../catalog/cart.js';
-import {lineFields, type LineItemInput} from '../catalog/products.js';
+import {BillingSessionSnapshot, type VariablePriceAdjustment} from '../line-items/cart.js';
+import {lineFields, type LineItemInput} from '../line-items/line-items.js';
 import {Checkout} from '../checkout/checkout.js';
 import type {StartBillingSessionOptions} from '../checkout/handoff.js';
 import {ACTOR, callerToProto, type CallerIdentity} from '../checkout/identities.js';
@@ -692,7 +692,7 @@ export class BillingSession extends ActorClient {
   /**
    * Adds one line item and answers the billing session snapshot. A line item whose id the session already holds merges
    * into it at the same price type, terms and unit price. Throws `ap2_cart_lines_conflict` for a line item of that id
-   * at any other price, `ap2_cart_frozen` on a frozen session and `ap2_product_unavailable` on an unknown catalog item.
+   * at any other price, `ap2_cart_frozen` on a frozen session and `ap2_line_item_unavailable` on an unknown line item.
    */
   async add(options: AddLineItemOptions): Promise<BillingSessionSnapshot> {
     return addLine(await callerOf(this), this.#requireSessionId('add'), options);

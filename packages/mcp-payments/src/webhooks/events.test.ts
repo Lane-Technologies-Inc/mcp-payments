@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {WEBHOOK_EVENT_TYPES, type WebhookEventType} from '../definitions.js';
-import {webhookEventOf, type BodyEventType} from './events.js';
+import {webhookEventOf} from './events.js';
 import {WEBHOOK_EVENTS} from '../../fixtures/webhook.fixture.js';
 
 const REQUIRED = {
@@ -14,7 +14,6 @@ const REQUIRED = {
   'subscription.paused': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'paused_at'],
   'subscription.resumed': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'paid_through', 'resumed_at'],
   'subscription.cancelled': ['checkout_id', 'line_item_id', 'payment_mandate_id', 'cancelled_by', 'paid_through', 'cancelled_at'],
-  'telemetry.events': ['batch_id', 'window_start', 'window_end', 'events', 'dropped_count'],
   'settlement.succeeded': ['checkout_id', 'order_id', 'payment_mandate_id', 'payment_id', 'cart_hash', 'amount_cents', 'currency', 'settled_at'],
   'settlement.failed': ['checkout_id', 'order_id', 'payment_mandate_id', 'cart_hash', 'amount_cents', 'currency', 'failure_code', 'failed_at'],
 } as const;
@@ -29,12 +28,14 @@ const OPTIONAL: Partial<Record<WebhookEventType, readonly string[]>> = {
   'settlement.failed': ['cart_id', 'payment_id', 'failure_message', 'customer_id', 'buyer_id', 'payment_receipt_jws'],
 };
 
-const BODY: readonly BodyEventType[] = WEBHOOK_EVENT_TYPES;
+const BODY: readonly WebhookEventType[] = WEBHOOK_EVENT_TYPES;
 const LIFECYCLE = BODY.filter((name) => name.startsWith('mandate.') || name.startsWith('subscription.'));
 
 describe('the webhook events', () => {
-  it('cover every event name', () => {
-    expect(Object.keys(WEBHOOK_EVENTS)).toEqual([...WEBHOOK_EVENT_TYPES, 'telemetry.otlp_logs']);
+  it('cover every event name and exclude telemetry webhooks', () => {
+    expect(Object.keys(WEBHOOK_EVENTS)).toEqual([...WEBHOOK_EVENT_TYPES]);
+    expect(WEBHOOK_EVENT_TYPES as readonly string[]).not.toContain('telemetry.events');
+    expect(WEBHOOK_EVENT_TYPES as readonly string[]).not.toContain('telemetry.otlp_logs');
   });
 
   it.each(BODY)('accept the exact snake_case %s payload that the sender builds', (name) => {

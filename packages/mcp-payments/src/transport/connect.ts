@@ -88,7 +88,7 @@ const REFUSAL_STATUS: Record<Exclude<Ap2ErrorCode | RequestErrorCode, 'unauthori
   ap2_payment_receipt_missing: 422,
   ap2_payment_receipt_invalid: 422,
   ap2_processor_not_accepted: 422,
-  ap2_product_unavailable: 422,
+  ap2_line_item_unavailable: 422,
   ap2_cart_hash_mismatch: 422,
   ap2_mandate_expired: 422,
   ap2_environment_mismatch: 422,
@@ -124,11 +124,14 @@ export function httpApiError(status: number, body: unknown, fallback: string): L
 }
 
 /**
- * The options of `channelFor`: an optional bearer `apiKey`, optional custom `headers` (static map or per-request
- * callback), a `fetch` to use in place of the global one, the timeout of one attempt, and the retry rule.
+ * The options of `channelFor`: optional server `clientId` and `clientSecret` sent as HTTP Basic auth, optional custom
+ * `headers` (static map or per-request callback), a `fetch` to use in place of the global one, the timeout of one
+ * attempt, and the retry rule.
  */
 export type ChannelOptions = {
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
+  resource?: URL;
   headers?: RequestHeaders;
   fetchImpl?: typeof fetch;
   attemptTimeoutMs?: number;
@@ -188,19 +191,22 @@ const retrying =
 /**
  * The Connect transport to the processor `provider`, in the binary protobuf format over `fetch`, so it runs where
  * only `fetch` exists. Every call attaches the SDK user agent, the API version of the provider in its version header,
- * an optional bearer `apiKey`, and any custom `headers`. Each attempt waits at most `attemptTimeoutMs`
- * (`RPC_ATTEMPT_TIMEOUT_MS`). A call that `retrySafe` allows is retried after a network failure (a `TypeError` of
- * `fetch`), a timeout, `unavailable`, `resource_exhausted` or `unknown`, at most `backoff.maxRetries` times with the
- * delays of `BACKOFF`. `internal`, which also stands for an answer that is not the Connect protocol, is never retried.
+ * optional HTTP Basic `clientId` and `clientSecret` credentials, and any custom `headers`. Each attempt waits at most
+ * `attemptTimeoutMs` (`RPC_ATTEMPT_TIMEOUT_MS`). A call that `retrySafe` allows is retried after a network failure (a
+ * `TypeError` of `fetch`), a timeout, `unavailable`, `resource_exhausted` or `unknown`, at most `backoff.maxRetries`
+ * times with the delays of `BACKOFF`. `internal`, which also stands for an answer that is not the Connect protocol, is
+ * never retried.
  *
  * Throws a `TypeError` that names the field of the provider when `checkProvider` refuses it as a processor (its
- * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when `options.apiKey`
- * or `options.headers` is malformed.
+ * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when
+ * `options.clientId`, `options.clientSecret`, or `options.headers` is malformed.
  */
 export function channelFor(provider: Provider, options: ChannelOptions = {}): Transport {
   checkProvider(provider, 'provider', Role.PROCESSOR);
   const attachHeaders = buildHeadersInterceptor({
-    ...(options.apiKey !== undefined ? {apiKey: options.apiKey} : {}),
+    ...(options.clientId !== undefined ? {clientId: options.clientId} : {}),
+    ...(options.clientSecret !== undefined ? {clientSecret: options.clientSecret} : {}),
+    ...(options.resource !== undefined ? {resource: options.resource} : {}),
     ...(options.headers !== undefined ? {headers: options.headers} : {}),
   });
   return createConnectTransport({

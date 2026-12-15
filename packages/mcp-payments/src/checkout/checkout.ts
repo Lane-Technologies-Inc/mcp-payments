@@ -12,7 +12,7 @@ import type {
   Checkout as ProtoCheckout,
   CheckoutSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
 import type {CURRENCY} from '../definitions.js';
 import {instantFromUnixSeconds, type Instant} from '../lib/instant.js';
 import {

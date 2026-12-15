@@ -21,7 +21,7 @@ import {
   ReauthorizationRequiredSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {CartSchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {CatalogSyncMode, CatalogSyncResultSchema, ProductRecordSchema} from '@getonlane/mcp-payments-proto/processor/v1';
+import {LineItemRecordSchema, LineItemSyncMode, LineItemSyncResultSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {
   ChargeReceiptSchema,
   CheckoutCancelledSchema,
@@ -59,10 +59,10 @@ import {MandateSignedSchema} from '@getonlane/mcp-payments-proto/processor/v1';
 import {
   BillingService,
   CartService,
-  CatalogService,
   CheckoutService,
   DisputeService,
   IdentityService,
+  LineItemService,
   MandateSigningService,
   PaymentMethodService,
 } from '@getonlane/mcp-payments-proto/processor/v1';
@@ -94,9 +94,6 @@ export {
   BuyerVaultService,
   CartSchema,
   CartService,
-  CatalogService,
-  CatalogSyncMode,
-  CatalogSyncResultSchema,
   ChargeReceiptSchema,
   ChargeRecordedSchema,
   CheckoutCancelledSchema,
@@ -115,6 +112,10 @@ export {
   IdentityHistorySchema,
   IdentityRecordSchema,
   IdentityService,
+  LineItemRecordSchema,
+  LineItemService,
+  LineItemSyncMode,
+  LineItemSyncResultSchema,
   MandateGraphSchema,
   MandateKind,
   MandateListSchema,
@@ -132,7 +133,6 @@ export {
   ProcessorReauthorizationRequiredSchema,
   ProcessorSessionService,
   ProcessorSubscriptionRecordedSchema,
-  ProductRecordSchema,
   ReauthorizationRequiredSchema,
   ReceiptUpdatedSchema,
   RecurrenceFrequency,
@@ -151,7 +151,7 @@ export {
 /** Merchant-domain services defined in `merchant.proto`. */
 export const MERCHANT_SERVICES = {
   cart: CartService,
-  catalog: CatalogService,
+  lineItem: LineItemService,
   checkout: CheckoutService,
   billing: BillingService,
   identity: IdentityService,
@@ -182,8 +182,8 @@ export const PROCESSOR_SERVICES = {
 
 /** Merchant-domain RPC handlers for `CartService` (`merchant.proto`). */
 export type CartServiceHandlers = ServiceImpl<typeof CartService>;
-/** Merchant-domain RPC handlers for `CatalogService` (`merchant.proto`). */
-export type CatalogServiceHandlers = ServiceImpl<typeof CatalogService>;
+/** Merchant-domain RPC handlers for `LineItemService` (`merchant.proto`). */
+export type LineItemServiceHandlers = ServiceImpl<typeof LineItemService>;
 /** Merchant-domain RPC handlers for `CheckoutService` (`merchant.proto`). */
 export type CheckoutServiceHandlers = ServiceImpl<typeof CheckoutService>;
 /** Merchant-domain RPC handlers for `BillingService` (`merchant.proto`). */

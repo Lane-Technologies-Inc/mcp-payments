@@ -8,7 +8,7 @@ It requires zero `buf generate` setup, holds zero product catalogs, holds zero s
 
 | Proto File | Services | Host | Responsibility |
 | --- | --- | --- | --- |
-| `merchant.proto` | `CartService`, `CatalogService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` | Merchant or hosted ledger | Product catalog, session carts, checkout ledger, `customer_id <-> buyer_id` CRM bindings |
+| `merchant.proto` | `CartService`, `LineItemService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` | Merchant or hosted ledger | Registered line items, session carts, checkout ledger, `customer_id <-> buyer_id` CRM bindings |
 | `payment_processor.proto` | `ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` | This server (or split across processes behind Caddy/nginx) | Sessions, holds/captures, charges, subscriptions, PCI-isolated buyer card vault, dispute attribution |
 | `wallet.proto` | `WalletService` | This server (or separate wallet process sharing session state) | Checkout inspection, signed `OpenPaymentMandate` acceptance, checkout decline |
 

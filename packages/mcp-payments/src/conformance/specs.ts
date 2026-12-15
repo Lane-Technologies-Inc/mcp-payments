@@ -67,14 +67,15 @@ export type ConformanceReport = {
 };
 
 /**
- * The options of `runConformance`: the channel options (`apiKey`, `headers`, and optional `fetchImpl`), optional
- * `refusedApiKey` / `refusedHeaders` credentials expected to fail authentication, optional merchant `resource`,
- * optional merchant `signingKeys`, optional `walletKey`, optional `services` or `domain` filter to verify a subset of
- * services, optional custom `fixtures` JSON suite, and an optional `openDispute` callback for in-process dispute
- * proof-hash attribution checks.
+ * The options of `runConformance`: the channel options (`clientId`, `clientSecret`, `headers`, and optional
+ * `fetchImpl`), optional `refusedClientId` / `refusedClientSecret` / `refusedHeaders` credentials expected to fail
+ * authentication, optional merchant `resource`, optional merchant `signingKeys`, optional `walletKey`, optional
+ * `services` or `domain` filter to verify a subset of services, optional custom `fixtures` JSON suite, and an optional
+ * `openDispute` callback for in-process dispute proof-hash attribution checks.
  */
 export type ConformanceOptions = ChannelOptions & {
-  refusedApiKey?: string;
+  refusedClientId?: string;
+  refusedClientSecret?: string;
   refusedHeaders?: RequestHeaders;
   resource?: URL;
   signingKeys?: LaneKeyPair | readonly LaneKeyPair[];
@@ -107,7 +108,7 @@ const serviceIdOf = (key: (typeof SERVICE_DEFINITIONS)[number]['key']): string =
 /** Canonical protobuf service type names for all 13 `mcp_payments.processor.v1` services derived from `SERVICE_DEFINITIONS`. */
 export const SERVICE_IDS = Object.freeze({
   cart: serviceIdOf('cart'),
-  catalog: serviceIdOf('catalog'),
+  lineItem: serviceIdOf('lineItem'),
   checkout: serviceIdOf('checkout'),
   billing: serviceIdOf('billing'),
   identity: serviceIdOf('identity'),
@@ -171,10 +172,10 @@ export const SMOKE_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze(
     description: 'createLanePayments (managed, self_managed, custom SignerConfig hook), actor binders, and webhook verification work with zero network calls.',
   }),
   Object.freeze({
-    name: 'smoke.catalog_and_pricing',
+    name: 'smoke.line_items_and_pricing',
     domain: 'smoke' as const,
     services: Object.freeze([]),
-    description: 'Catalog line items, DiscountLineItem/DiscountPrice, FixedPrice, RecurringPrice, VariablePrice unit rates, proof hashes, and buyer IDs validate cleanly.',
+    description: 'Line items, DiscountLineItem/DiscountPrice, FixedPrice, RecurringPrice, VariablePrice unit rates, proof hashes, and buyer IDs validate cleanly.',
   }),
   Object.freeze({
     name: 'smoke.proto_round_trip',
@@ -255,11 +256,14 @@ export function listConformanceChecks(filter?: {
 /** Infers the protobuf `AuthScheme` string for lightweight service conformance options without a full `Provider`. */
 export function inferAuthScheme(options: ServiceConformanceOptions): {authScheme: string} {
   if (
-    options.apiKey === undefined &&
-    options.headers === undefined &&
-    options.refusedApiKey === undefined &&
-    options.refusedHeaders === undefined
+    options.clientId !== undefined ||
+    options.clientSecret !== undefined ||
+    options.refusedClientId !== undefined ||
+    options.refusedClientSecret !== undefined
   ) {
+    return {authScheme: 'AUTH_SCHEME_BASIC'};
+  }
+  if (options.headers === undefined && options.refusedHeaders === undefined) {
     return {authScheme: 'AUTH_SCHEME_NONE'};
   }
   return {authScheme: 'AUTH_SCHEME_BEARER_API_KEY'};

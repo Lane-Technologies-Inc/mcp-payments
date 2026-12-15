@@ -122,7 +122,7 @@ async function makeAuthorizedCheckout(lineItems: CartMandate['line_items'], chec
 
 describe('unified emitCharge subscription derivation and cancelSubscription', () => {
   it('omits separate emitSubscription and subscription() methods on clients and exposes emitCharge + cancelSubscription', () => {
-    const lane = createLanePayments({apiKey: 'sk_test_sub', resource: RESOURCE});
+    const lane = createLanePayments({clientId: 'mcpc_sub', clientSecret: 'mcps_test_sub', resource: RESOURCE});
     const buyer = lane.as(CALLER);
     const merchant = lane.asMerchant();
     expect('emitSubscription' in buyer).toBe(false);
@@ -199,7 +199,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
       });
     });
 
-    const lane = createLanePayments({apiKey: 'sk_test_sub', resource: RESOURCE, fetchImpl: mock.fetch});
+    const lane = createLanePayments({clientId: 'mcpc_sub', clientSecret: 'mcps_test_sub', resource: RESOURCE, fetchImpl: mock.fetch});
     const started = await lane.as(CALLER).emitCharge({checkoutId: 'chk_1', lineItemId: 'plan', idempotencyKey: 'plan-1'});
     expect(started.status).toBe(RecordStatus.Recorded);
     if (started.status !== RecordStatus.Recorded || started.kind !== 'subscription') {
@@ -320,7 +320,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
     });
 
     const lane = createLanePayments<{caller: CallerIdentity}>({
-      apiKey: 'sk_test_sub',
+      clientId: 'mcpc_sub', clientSecret: 'mcps_test_sub',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -468,7 +468,7 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
       });
     });
 
-    const lane = createLanePayments({apiKey: 'sk_test_sub', resource: RESOURCE, fetchImpl: mock.fetch});
+    const lane = createLanePayments({clientId: 'mcpc_sub', clientSecret: 'mcps_test_sub', resource: RESOURCE, fetchImpl: mock.fetch});
     const buyer = lane.as(CALLER);
 
     const fromSession = await buyer.emitCharge({sessionId: 'sess_sub_1', lineItemId: 'plan', idempotencyKey: 'sub-cart'});

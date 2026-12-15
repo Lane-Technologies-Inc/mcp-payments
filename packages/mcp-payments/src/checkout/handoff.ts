@@ -22,7 +22,7 @@ import type {
   SessionSubscription as ProtoSessionSubscription,
   SessionSubscriptionSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
-import {DiscountPrice, LINE_ITEM, type LineItem, type LineItemPrice} from '../catalog/prices.js';
+import {DiscountPrice, LINE_ITEM, type LineItem, type LineItemPrice} from '../line-items/prices.js';
 import {
   assertLineItemPrice,
   isDiscountLineItem,
@@ -32,7 +32,7 @@ import {
   type LineItemDefinition,
   type LineItemDefinitionInput,
   type LineItemInput,
-} from '../catalog/products.js';
+} from '../line-items/line-items.js';
 import {CURRENCY, HandoffStatus} from '../definitions.js';
 import type {BuyerInfo, PostalAddress} from '../lib/buyer-fields.js';
 import type {JsonExtensions} from '../lib/json.js';
@@ -462,7 +462,7 @@ export function startBillingSessionFields(
     argsHash: call.argsHash,
     ...(call.resource !== undefined ? {resource: call.resource.href} : {}),
     ...(call.contractHash !== undefined ? {contractHash: call.contractHash} : {}),
-    ...(ref?.case === 'productId' ? {productId: ref.value} : ref ? {item: ref.value} : {}),
+    ...(ref?.case === 'lineItemId' ? {lineItemId: ref.value} : ref ? {item: ref.value} : {}),
     ...(call.quantity !== undefined ? {quantity: call.quantity} : {}),
     ...(call.price !== undefined ? {price: call.price.toProto()} : {}),
     ...(call.extensions ? {extensions: jsonObject(call.extensions, 'extensions')} : {}),

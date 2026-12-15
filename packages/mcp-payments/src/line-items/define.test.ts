@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {defineLineItem} from '../index.js';
-import {lineItemHash} from './products.js';
-import type {LineItemDefinitionInput} from './products.js';
+import {lineItemHash} from './line-items.js';
+import type {LineItemDefinitionInput} from './line-items.js';
 
 const fullShape = {
   version: 1,

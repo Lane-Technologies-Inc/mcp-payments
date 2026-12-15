@@ -247,7 +247,7 @@ describe('stateless billing sessions and single paid-tool capture', () => {
 
     type Extra = {caller: CallerIdentity; threadId?: string};
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_session',
+      clientId: 'mcpc_session', clientSecret: 'mcps_test_session',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -326,7 +326,7 @@ describe('stateless billing sessions and single paid-tool capture', () => {
 
     type Extra = {caller: CallerIdentity; sessionId?: string; dbSessionId?: string | null};
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_fail_closed',
+      clientId: 'mcpc_fail_closed', clientSecret: 'mcps_test_fail_closed',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -417,7 +417,7 @@ describe('stateless billing sessions and single paid-tool capture', () => {
 
     type Extra = {caller: CallerIdentity; billingSession?: BillingSession};
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_session_swap',
+      clientId: 'mcpc_session_swap', clientSecret: 'mcps_test_session_swap',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,

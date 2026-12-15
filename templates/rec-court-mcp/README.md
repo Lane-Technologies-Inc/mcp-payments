@@ -57,14 +57,13 @@ Copy-and-deploy starter template for a public recreation court booking MCP serve
 
 ## Environment variables
 
-Keep secrets in `.env` (gitignored by `.gitignore`) or your deployment platform's secret manager. Never commit `.env` files, `LANE_API_KEY`, `LANE_CLIENT_SECRET`, `REC_REFRESH_TOKEN`, `REC_ID_TOKEN`, `REC_PASSWORD`, or `BROWSER_USE_API_KEY`.
+Keep secrets in `.env` (gitignored by `.gitignore`) or your deployment platform's secret manager. Never commit `.env` files, `LANE_CLIENT_SECRET`, `REC_REFRESH_TOKEN`, `REC_ID_TOKEN`, `REC_PASSWORD`, or `BROWSER_USE_API_KEY`.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `LANE_API_KEY` | Yes* | Lane merchant API key (`lane_org_sk_test_...` or `lane_org_sk_live_...`); required unless `LANE_CLIENT_ID` + `LANE_CLIENT_SECRET` are set |
+| `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET` | Yes | Per-server Lane merchant credentials (`lane_cid_...` and `lane_cs_...`) |
 | `RESOURCE` | Deploy | Public HTTPS MCP endpoint URL (defaults to `http://localhost:${PORT}/mcp`) |
 | `PORT` | No | Listening port (default `3000`) |
-| `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET` | Yes* | Alternative HTTP Basic server credentials (or `LANE_CLIENT_ID` alone as `x-lane-client-id` with `LANE_API_KEY`) |
 | `LANE_WEBHOOK_SECRET` | No | Standard Webhooks secret (`whsec_...`) enabling `POST /webhooks/lane` |
 | `REC_ORG_SLUG` | No | Rec.us parks organization slug (default `san-francisco-rec-park`) |
 | `REC_REGION_ID` | No | Optional Rec.us region UUID when querying without an org slug |
@@ -84,7 +83,7 @@ Keep secrets in `.env` (gitignored by `.gitignore`) or your deployment platform'
 
 ```bash
 pnpm install
-LANE_API_KEY=lane_org_sk_test_... pnpm dev
+LANE_CLIENT_ID=lane_cid_test_... LANE_CLIENT_SECRET=lane_cs_test_... pnpm dev
 ```
 
 Run tests and typecheck (zero network calls):

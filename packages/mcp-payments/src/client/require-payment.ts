@@ -3,7 +3,7 @@
  * and `CheckoutService/OpenCheckout`), together with `PaidCheckoutFields` and non-admitted result shapes.
  */
 
-import {lineFields, type LineItemInput} from '../catalog/products.js';
+import {lineFields, type LineItemInput} from '../line-items/line-items.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {
   authorizedOf,
@@ -175,8 +175,14 @@ export async function startBillingSession<Args = unknown, P = PaidCheckoutFields
   options: StartBillingSessionOptions<Args>,
   paid: (fields: PaidCheckoutFields) => P,
 ): Promise<BillingSessionNotAdmitted | P> {
-  const {merchant, rpc, toolContracts, paymentMethods, savePaymentMethod, clientSigning} = on.client;
-  const resource = merchant.resolveResource(options.resource);
+  const {merchant, explicitResource, rpc, toolContracts, paymentMethods, savePaymentMethod, clientSigning} = on.client;
+  const resolvedResource =
+    options.resource !== undefined
+      ? merchant.resolveResource(options.resource)
+      : explicitResource
+        ? merchant.resource
+        : undefined;
+  const checkResource = resolvedResource ?? merchant.resource;
   const sessionId = typeof options.sessionId === 'string' ? options.sessionId.trim() : '';
   if (!sessionId) {
     throw new TypeError(`lane.startBillingSession${options.tool ? `("${options.tool}")` : ''} requires a non-empty sessionId`);
@@ -209,7 +215,7 @@ export async function startBillingSession<Args = unknown, P = PaidCheckoutFields
       ...(options.tool !== undefined ? {tool: options.tool} : {}),
       ...(hash !== undefined ? {argsHash: hash} : {}),
       ...(contractHash ? {contractHash} : {}),
-      resource: resource.href,
+      ...(resolvedResource !== undefined ? {resource: resolvedResource.href} : {}),
       lineItems: lineItems.map(lineFields),
       ...(options.budgetCents !== undefined ? {budgetCents: centsToProto(options.budgetCents, 'budget_cents')} : {}),
       ...(options.predictedBudgetCents !== undefined
@@ -222,7 +228,7 @@ export async function startBillingSession<Args = unknown, P = PaidCheckoutFields
       ...(clientSigning ? {clientSigning: true} : {}),
     };
     const cart = cartCheckFor(on.client, {
-      resource: resource.href,
+      resource: checkResource.href,
       sub: on.caller.sub,
       ...(options.tool !== undefined ? {tool: options.tool} : {}),
       ...(hash !== undefined ? {argsHash: hash} : {}),
@@ -245,7 +251,7 @@ export async function startBillingSession<Args = unknown, P = PaidCheckoutFields
   const baseRequest = {
     ...call,
     tool: toolName,
-    resource,
+    ...(resolvedResource !== undefined ? {resource: resolvedResource} : {}),
     caller: on.caller,
     contractHash: toolContracts.get(toolName) ?? undefined,
     paymentMethods: options.paymentMethods?.length ? options.paymentMethods : paymentMethods,
@@ -255,7 +261,7 @@ export async function startBillingSession<Args = unknown, P = PaidCheckoutFields
   };
   const lines = callLines(options);
   const cart = cartCheckFor(on.client, {
-    resource: resource.href,
+    resource: checkResource.href,
     sub: on.caller.sub,
     tool: toolName,
     argsHash: baseRequest.argsHash,

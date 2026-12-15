@@ -204,7 +204,7 @@ async function createMockLaneProcessor(merchantKey: LaneKeyPair) {
 
       const lineItems: ProtoLineItem[] = req.lineItems.map((l) => {
         const def = l.itemRef.case === 'item' ? l.itemRef.value : undefined;
-        const id = def?.id ?? (l.itemRef.case === 'productId' ? l.itemRef.value : 'item');
+        const id = def?.id ?? (l.itemRef.case === 'lineItemId' ? l.itemRef.value : 'item');
         return {
           $typeName: 'mcp_payments.common.v1.LineItem',
           id,
@@ -528,20 +528,25 @@ describe('oauth-client-server template', () => {
   });
 
   it('validates server and client startup config fail-closed', () => {
-    expect(() => readOAuthServerConfig({})).toThrow(/LANE_API_KEY/);
+    expect(() => readOAuthServerConfig({})).toThrow(/LANE_CLIENT_ID/);
     expect(() =>
       readOAuthServerConfig({
-        LANE_API_KEY: 'lane_org_sk_test_1',
+        LANE_CLIENT_ID: 'lane_cid_test_1',
+        LANE_CLIENT_SECRET: 'lane_cs_test_1',
         RESOURCE: 'https://prod.example/mcp',
       }),
     ).toThrow(/OAUTH_ISSUER/);
 
-    const local = readOAuthServerConfig({LANE_API_KEY: 'lane_org_sk_test_1'});
+    const local = readOAuthServerConfig({
+      LANE_CLIENT_ID: 'lane_cid_test_1',
+      LANE_CLIENT_SECRET: 'lane_cs_test_1',
+    });
     expect(local.devAuthServer).toBe(true);
     expect(local.resource.href).toBe('http://127.0.0.1:3001/mcp');
 
     const prod = readOAuthServerConfig({
-      LANE_API_KEY: 'lane_org_sk_test_1',
+      LANE_CLIENT_ID: 'lane_cid_test_1',
+      LANE_CLIENT_SECRET: 'lane_cs_test_1',
       RESOURCE: 'https://mcp.example/mcp',
       OAUTH_ISSUER: 'https://auth.example',
     });
@@ -562,7 +567,8 @@ describe('oauth-client-server template', () => {
     const mockLane = await createMockLaneProcessor(merchantKey);
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       signingKeys: merchantKey,
       fetchImpl: mockLane.fetchImpl,
     });
@@ -590,7 +596,8 @@ describe('oauth-client-server template', () => {
     const mockLane = await createMockLaneProcessor(merchantKey);
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       signingKeys: merchantKey,
       fetchImpl: mockLane.fetchImpl,
       devAuthServer: {defaultSubject: 'usr_alice_oauth'},
@@ -675,7 +682,8 @@ describe('oauth-client-server template', () => {
     const mockLane = await createMockLaneProcessor(merchantKey);
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       signingKeys: merchantKey,
       fetchImpl: mockLane.fetchImpl,
       devAuthServer: {
@@ -864,7 +872,8 @@ describe('oauth-client-server template', () => {
     const mockLane = await createMockLaneProcessor(merchantKey);
     const app = await createOAuthPaidServer({
       resource: RESOURCE,
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       signingKeys: merchantKey,
       fetchImpl: mockLane.fetchImpl,
       devAuthServer: {defaultSubject: 'usr_readonly'},

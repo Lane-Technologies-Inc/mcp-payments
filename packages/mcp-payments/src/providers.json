@@ -6,7 +6,7 @@
       "role": "ROLE_PROCESSOR",
       "baseUrl": "https://pay.getonlane.com",
       "protocol": "PROTOCOL_CONNECT",
-      "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+      "authScheme": "AUTH_SCHEME_BASIC",
       "apiVersion": "2026-12-08",
       "apiVersionHeader": "mcp-payments-version",
       "keys": {
@@ -18,7 +18,7 @@
         "hostedCheckoutUrl": "https://checkout.getonlane.com/ap2",
         "services": [
           "mcp_payments.processor.v1.CartService",
-          "mcp_payments.processor.v1.CatalogService"
+          "mcp_payments.processor.v1.LineItemService"
         ]
       }
     },
@@ -27,7 +27,7 @@
       "displayName": "Lane Wallet",
       "role": "ROLE_WALLET",
       "protocol": "PROTOCOL_CONNECT",
-      "authScheme": "AUTH_SCHEME_BEARER_API_KEY",
+      "authScheme": "AUTH_SCHEME_BASIC",
       "apiVersion": "2026-12-08",
       "apiVersionHeader": "mcp-payments-version",
       "keys": {

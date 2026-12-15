@@ -24,13 +24,15 @@ function callerFromExtra(extra: unknown): CallerIdentity | null {
 
 export function createMultiToolCartServer(opts: {
   resource: URL;
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
   headers?: RequestHeaders;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
   fetchImpl?: typeof fetch;
 }) {
   const lane = createLanePayments({
-    apiKey: opts.apiKey,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
     headers: opts.headers,
     resource: opts.resource,
     ...(opts.fetchImpl ? {fetchImpl: opts.fetchImpl} : {}),

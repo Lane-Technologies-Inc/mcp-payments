@@ -80,7 +80,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_tool',
+      clientId: 'mcpc_tool', clientSecret: 'mcps_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -138,7 +138,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_tool',
+      clientId: 'mcpc_tool', clientSecret: 'mcps_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -201,7 +201,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_tool',
+      clientId: 'mcpc_tool', clientSecret: 'mcps_test_tool',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -282,7 +282,7 @@ describe('lane.tool', () => {
 
     type SessionExtra = Extra & {sessionId?: string; requestInfo?: {headers?: Record<string, string>}};
     const lane = createLanePayments<SessionExtra>({
-      apiKey: 'sk_test_auto',
+      clientId: 'mcpc_auto', clientSecret: 'mcps_test_auto',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -305,7 +305,7 @@ describe('lane.tool', () => {
     });
 
     const laneWithResolver = createLanePayments<SessionExtra>({
-      apiKey: 'sk_test_auto',
+      clientId: 'mcpc_auto', clientSecret: 'mcps_test_auto',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,
@@ -501,7 +501,7 @@ describe('lane.tool', () => {
     });
 
     const lane = createLanePayments<Extra>({
-      apiKey: 'sk_test_flex',
+      clientId: 'mcpc_flex', clientSecret: 'mcps_test_flex',
       resource: RESOURCE,
       fetchImpl: mock.fetch,
       resolveCaller: (x) => x.caller,

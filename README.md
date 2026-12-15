@@ -56,11 +56,11 @@ import {
 } from '@getonlane/mcp-payments';
 
 const lane = createLanePayments({
-  apiKey: process.env.LANE_API_KEY!,
+  // Automatically reads LANE_CLIENT_ID and LANE_CLIENT_SECRET from process.env when omitted,
+  // or pass clientId and clientSecret explicitly per server:
+  // clientId: process.env.LANE_CLIENT_ID,
+  // clientSecret: process.env.LANE_CLIENT_SECRET,
   resource: new URL('https://reports.acme.example/mcp'),
-  // Optional: set custom static or per-request headers (undefined entries are skipped).
-  // Use x-lane-client-id when multiple MCP servers share one Lane company API key.
-  // headers: {'x-lane-client-id': process.env.LANE_CLIENT_ID},
   resolveCaller: (extra) => callerFromAuth(extra),
 });
 
@@ -349,13 +349,10 @@ return payment.withReceipt({orderId: 'ord_1', proofHash: computeProofHash(jobLog
   more on the checkout: Lane refuses a later charge. Lane can deliver an event
   more than once and out of order, so make each handler idempotent, and read
   the checkout when the order matters. Lane does not emit these eight events yet.
-- The SDK sends no telemetry. Lane sees each call on its server and can send
-  the payment events in batches as two webhooks: `telemetry.events`, Lane's
-  typed form, and `telemetry.otlp_logs`, an OpenTelemetry logs export that you
-  can POST unchanged to a collector. Lane sends the OTLP export, with no
-  envelope, to a separate telemetry export endpoint with its own secret:
-  call `lane.webhooks.handleOtlpLogs` from that route. Lane does not send
-  these events yet.
+- The SDK sends no telemetry and exposes no telemetry or OTLP logging webhook
+  handlers. Configure batched payment telemetry (`telemetry.events`) and bare
+  OTLP/JSON log export (`telemetry.otlp_logs`) webhooks in the Lane Console
+  under Settings -> Webhooks.
 - `lane.fromContext(extra).billingSession(sessionId).add({item | lineItemId | id, price, …})`
   builds a billing session across tools and answers the `BillingSessionSnapshot` with its totals, and
   `billingSession(sessionId).status()` answers `{sessionId, status, session, checkout}` where
@@ -467,7 +464,8 @@ that is not https; a signature of the wrong length rejects with
 
 ```ts
 const lane = createLanePayments({
-  apiKey: process.env.LANE_API_KEY!,
+  clientId: process.env.LANE_CLIENT_ID!,
+  clientSecret: process.env.LANE_CLIENT_SECRET!,
   resource: new URL('https://shop.example/mcp'),
   signer: {
     kid: 'shop-sig-2026',
@@ -498,10 +496,11 @@ The record holds `merchant`, `lineItems`, `identities`,
 your own reference to a `signer` hook that you pass. An operation refuses
 a record that `createLanePayments` did not return.
 
-`createLanePayments` refuses blank `apiKey`, malformed `headers`, `signingKeys`
-together with `signer`, `signingJwksUri` without `signingKeys`, also when
-`merchant` carries it, and a `provider` whose role, protocol, API version,
-version header or base URL it cannot use, with a `TypeError` that names the
+`createLanePayments` refuses blank or half-specified `clientId`/`clientSecret`,
+malformed `headers`, `signingKeys` together with `signer`, `signingJwksUri`
+without `signingKeys`, also when `merchant` carries it, and a `provider` whose
+role, protocol, API version, version header or base URL it cannot use, with a
+`TypeError` that names the
 field. A conflicting top-level `resource`, `merchantId`, or `signingJwksUri`
 throws `RangeError`; set each field once.
 
@@ -552,7 +551,7 @@ defines the wire between a merchant and a payment processor, in four packages:
 
 | Package | Holds |
 |---|---|
-| `mcp_payments.processor.v1` | 13 focused microservices grouped into three domain `.proto` files (52 unary RPCs total): `merchant.proto` defines 8 merchant-facing services (`CartService`, `CatalogService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` — 34 RPCs called by `@getonlane/mcp-payments`); `payment_processor.proto` defines 4 mandate-only processor services (`ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` — 15 RPCs with zero catalog, cart, or CRM state and an isolated PCI vault boundary); and `wallet.proto` defines `WalletService` (3 RPCs for buyer checkout approval and mandate acceptance) |
+| `mcp_payments.processor.v1` | 13 focused microservices grouped into three domain `.proto` files (54 unary RPCs total): `merchant.proto` defines 8 merchant-facing services (`CartService`, `LineItemService`, `CheckoutService`, `BillingService`, `IdentityService`, `PaymentMethodService`, `DisputeService`, `MandateSigningService` — 35 RPCs called by `@getonlane/mcp-payments`); `payment_processor.proto` defines 4 mandate-only processor services (`ProcessorSessionService`, `ProcessorBillingService`, `BuyerVaultService`, `ProcessorDisputeService` — 16 RPCs with zero line item, cart, or CRM state and an isolated PCI vault boundary); and `wallet.proto` defines `WalletService` (3 RPCs for buyer checkout approval and mandate acceptance) |
 | `mcp_payments.common.v1` | the messages that more than one package shares: the refusal, the caller and the actor, the cart line and its prices, the saved card, the mandate envelopes of client signing, and the buyer fields |
 | `mcp_payments.webhook.v1` | `WebhookEvent`, the body of each webhook event |
 | `mcp_payments.registry.v1` | `Provider` and `ProviderRegistry`, the config of a provider (section 8) |
@@ -566,13 +565,16 @@ serializes and deserializes generated protobuf messages directly.
 
 Over HTTP, the SDK posts each call in the binary protobuf format to
 `<base URL>/mcp_payments.processor.v1.<Service>/<Method>` of the provider
-(`https://pay.getonlane.com` for `LANE_PROCESSOR`), sending `authorization: Bearer <apiKey>`
-when `apiKey` is set, any entries returned by `headers` (which can add custom headers such as
-`x-lane-client-id` or override `authorization`), the SDK `user-agent`, and the API version in
-the header of the provider (`mcp-payments-version: 2026-12-08`). Each attempt
+(`https://pay.getonlane.com` for `LANE_PROCESSOR`), sending
+`authorization: Basic <base64(clientId:clientSecret)>` when `clientId` and
+`clientSecret` are passed (or resolved from `LANE_CLIENT_ID` and
+`LANE_CLIENT_SECRET`), any entries returned by `headers` (which can add custom
+headers or override `authorization` for third-party processors), the SDK
+`user-agent`, and the API version in the header of the provider
+(`mcp-payments-version: 2026-12-08`). Each attempt
 waits at most 30 seconds by default (`attemptTimeoutMs`). The SDK retries a call
 only when a repeat cannot do harm: a read (`NO_SIDE_EFFECTS` in the proto), an
-`IDEMPOTENT` rpc (`ArchiveProduct`, `DetachPaymentMethod`, `EmitCharges`), or a
+`IDEMPOTENT` rpc (`ArchiveLineItem`, `DetachPaymentMethod`, `EmitCharges`), or a
 request with a non-blank idempotency key. It retries a network failure, a
 timeout, `unavailable`, `resource_exhausted` and `unknown`, at most five times
 with jittered exponential backoff. A server that answers the SDK mounts the
@@ -635,7 +637,7 @@ import acmeWallet from './acme-wallet.provider.json' with {type: 'json'};
 export const lane = createLanePayments({
   provider: defineProvider(acmePay),
   wallets: [defineProvider(acmeWallet)],
-  apiKey: process.env.ACME_PAY_API_KEY!,
+  headers: {authorization: `Bearer ${process.env.ACME_PAY_API_KEY!}`},
   resource: new URL('https://shop.example/mcp'),
 });
 ```
@@ -671,7 +673,7 @@ const localProcessor = defineProvider({
   processor: {
     services: [
       'mcp_payments.processor.v1.CartService',
-      'mcp_payments.processor.v1.CatalogService',
+      'mcp_payments.processor.v1.LineItemService',
       'mcp_payments.processor.v1.CheckoutService',
       'mcp_payments.processor.v1.BillingService',
       'mcp_payments.processor.v1.IdentityService',
@@ -685,7 +687,8 @@ const localProcessor = defineProvider({
 export const lane = createLanePayments({
   provider: localProcessor,
   wallets: [LANE_WALLET],
-  apiKey: process.env.LANE_API_KEY!,
+  clientId: process.env.LANE_CLIENT_ID!,
+  clientSecret: process.env.LANE_CLIENT_SECRET!,
   resource: new URL('https://shop.example/mcp'),
 });
 ```
@@ -756,7 +759,8 @@ To build a custom payment processor (with zero catalog, cart, or CRM state):
    const report = await runServiceConformance({
      baseUrl: 'http://127.0.0.1:3010',
      services: ['BuyerVaultService'],
-     apiKey: process.env.PROCESSOR_API_KEY!,
+     clientId: process.env.LANE_CLIENT_ID!,
+     clientSecret: process.env.LANE_CLIENT_SECRET!,
    });
    if (!report.ok) throw new Error(JSON.stringify(report.checks, null, 2));
    ```

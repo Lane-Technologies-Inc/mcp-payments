@@ -5,7 +5,7 @@
  * wallet/card reauthorization handoff when buyer approval is required.
  */
 
-import type {VariablePriceAdjustment} from '../catalog/cart.js';
+import type {VariablePriceAdjustment} from '../line-items/cart.js';
 import {authorizationOf, Checkout, type AuthorizationSummary} from '../checkout/checkout.js';
 import {ACTOR} from '../checkout/identities.js';
 import {centsFromProto} from '../lib/proto.js';

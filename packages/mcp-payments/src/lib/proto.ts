@@ -16,13 +16,13 @@ import {
   AttributionStatus as ProtoAttributionStatus,
   BuyerCheckoutStatus as ProtoBuyerCheckoutStatus,
   BuyerIdentitiesSort as ProtoBuyerIdentitiesSort,
-  CatalogSyncMode as ProtoCatalogSyncMode,
   CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   CheckoutState as ProtoCheckoutState,
   CloseStatus as ProtoCloseStatus,
   CreateSessionRequestSchema,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
+  LineItemSyncMode as ProtoLineItemSyncMode,
   PaymentMethodRail as ProtoPaymentMethodRail,
   ReversalStatus as ProtoReversalStatus,
   SavePaymentMethodMode as ProtoSavePaymentMethodMode,
@@ -32,7 +32,6 @@ import {
 import {
   CancellationSource as ProtoCancellationSource,
   DisputeSource as ProtoDisputeSource,
-  TelemetryEventType as ProtoTelemetryEventType,
 } from '@getonlane/mcp-payments-proto/webhook/v1';
 import {REQUEST_ERROR_CODES, type RequestErrorCode} from '../definitions.js';
 import type {Instant} from './instant.js';
@@ -143,7 +142,7 @@ export const refusalCodeCodec = protoEnum('RefusalCode', [
   [ProtoRefusalCode.AP2_PAYMENT_RECEIPT_MISSING, 'ap2_payment_receipt_missing'],
   [ProtoRefusalCode.AP2_PAYMENT_RECEIPT_INVALID, 'ap2_payment_receipt_invalid'],
   [ProtoRefusalCode.AP2_PROCESSOR_NOT_ACCEPTED, 'ap2_processor_not_accepted'],
-  [ProtoRefusalCode.AP2_PRODUCT_UNAVAILABLE, 'ap2_product_unavailable'],
+  [ProtoRefusalCode.AP2_LINE_ITEM_UNAVAILABLE, 'ap2_line_item_unavailable'],
   [ProtoRefusalCode.AP2_CART_EMPTY, 'ap2_cart_empty'],
   [ProtoRefusalCode.AP2_CART_FROZEN, 'ap2_cart_frozen'],
   [ProtoRefusalCode.AP2_CART_LINES_CONFLICT, 'ap2_cart_lines_conflict'],
@@ -191,10 +190,10 @@ export const recurrenceFrequencyCodec = protoEnum('RecurrenceFrequency', [
   [ProtoRecurrenceFrequency.ANNUALLY, 'ANNUALLY'],
 ] as const);
 
-/** Codec for proto `CatalogSyncMode`. */
-export const catalogSyncModeCodec = protoEnum('CatalogSyncMode', [
-  [ProtoCatalogSyncMode.UPSERT, 'upsert'],
-  [ProtoCatalogSyncMode.REPLACE, 'replace'],
+/** Codec for proto `LineItemSyncMode`. */
+export const lineItemSyncModeCodec = protoEnum('LineItemSyncMode', [
+  [ProtoLineItemSyncMode.UPSERT, 'upsert'],
+  [ProtoLineItemSyncMode.REPLACE, 'replace'],
 ] as const);
 
 /** Codec for proto `CheckoutState`. */
@@ -306,18 +305,6 @@ export const cancellationSourceCodec = protoEnum('CancellationSource', [
   [ProtoCancellationSource.PROCESSOR, 'processor'],
 ] as const);
 
-/** Codec for proto `TelemetryEventType` and webhook telemetry event names. */
-export const telemetryEventTypeCodec = protoEnum('TelemetryEventType', [
-  [ProtoTelemetryEventType.PAYMENT_HANDOFF, 'payment.handoff'],
-  [ProtoTelemetryEventType.PAYMENT_REFUSED, 'payment.refused'],
-  [ProtoTelemetryEventType.PAYMENT_AUTHORIZED, 'payment.authorized'],
-  [ProtoTelemetryEventType.PAYMENT_CHARGED, 'payment.charged'],
-  [ProtoTelemetryEventType.PAYMENT_REAUTHORIZATION_REQUIRED, 'payment.reauthorization_required'],
-  [ProtoTelemetryEventType.PAYMENT_CANCELLED, 'payment.cancelled'],
-  [ProtoTelemetryEventType.PAYMENT_CONFIRMED, 'payment.confirmed'],
-  [ProtoTelemetryEventType.PAYMENT_DELIVERED, 'payment.delivered'],
-] as const);
-
 /** Extracts the external string union type from a `ProtoEnumCodec`. */
 type CodecValue<C> = C extends ProtoEnumCodec<number, infer S> ? S : never;
 
@@ -337,8 +324,8 @@ export type SignableMandateKind = CodecValue<typeof mandateKindCodec>;
 export type PeriodFrequency = CodecValue<typeof recurrenceFrequencyCodec>;
 /** One AP2 `payment.agent_recurrence` frequency: `ON_DEMAND` or the frequency of a recurring cart line. */
 export type RecurrenceFrequency = 'ON_DEMAND' | PeriodFrequency;
-/** How a catalog sync treats the products that it leaves out: `upsert` keeps them, and `replace` archives them. */
-export type CatalogSyncMode = CodecValue<typeof catalogSyncModeCodec>;
+/** How a line item sync treats registered line items that it leaves out: `upsert` keeps them, and `replace` archives them. */
+export type LineItemSyncMode = CodecValue<typeof lineItemSyncModeCodec>;
 /** One rail that a checkout handoff can offer: `wallet` or `hosted_card`. */
 export type PaymentMethodRail = CodecValue<typeof paymentMethodRailCodec>;
 /** What the hosted card form offers to do with the card. */
@@ -364,8 +351,6 @@ export type DisputeFileContentType = CodecValue<typeof disputeFileContentTypeCod
 export type DisputeSource = CodecValue<typeof disputeSourceCodec>;
 /** Who cancelled a mandate or a subscription. */
 export type CancellationSource = CodecValue<typeof cancellationSourceCodec>;
-/** One type of a payment telemetry event that Lane sends in `telemetry.events`. */
-export type TelemetryEventType = CodecValue<typeof telemetryEventTypeCodec>;
 
 /** Status of a `BuyerHistoryEntry`: the step of the checkout that the SDK recorded last. */
 export const BuyerCheckoutStatus = Object.freeze({

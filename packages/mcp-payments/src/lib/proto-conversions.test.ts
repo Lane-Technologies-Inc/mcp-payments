@@ -9,18 +9,18 @@ import {
   DisputeEvidenceReceiptSchema,
   LineItemDefinitionSchema,
   LineItemInputSchema,
+  LineItemRecordSchema,
   MandateGraphSchema,
   PaymentAuthorizedSchema,
   PaymentMethodOptionSchema,
   PaymentRequiredSchema,
-  ProductRecordSchema,
   ProofEvidenceSchema,
   SubmitDisputeEvidenceRequestSchema,
-  UpdateProductRequestSchema,
+  UpdateLineItemRequestSchema,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
-import {defineLineItem, definitionFields, definitionOf, lineItemFields, lineItemOf, lineOf, patchFields, patchOf} from '../catalog/products.js';
+import {BasePrice, FixedPrice, LINE_ITEM, RecurringPrice, VariablePrice, type LineItem} from '../line-items/prices.js';
+import {defineLineItem, definitionFields, definitionOf, lineItemFields, lineItemOf, lineOf, patchFields, patchOf} from '../line-items/line-items.js';
 import {Checkout, type CheckoutData as CheckoutRecord, type CheckoutSession} from '../checkout/checkout.js';
 import {
   PROOF_EVIDENCE,
@@ -125,10 +125,10 @@ describe('prices and line items', () => {
   it('reads a line input with a catalog id or an inline item, and refuses one with neither', () => {
     const price = {type: {case: 'fixed' as const, value: {amountCents: 10n}}};
     const read = (init: MessageInitShape<typeof LineItemInputSchema>, field: string) => lineOf(wire(LineItemInputSchema, init), field);
-    expect(read({itemRef: {case: 'productId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
+    expect(read({itemRef: {case: 'lineItemId', value: 'report'}, quantity: 2, price}, 'line_items[0]')).toEqual({lineItemId: 'report', quantity: 2, price: new FixedPrice({amount_cents: 10})});
     expect(read({itemRef: {case: 'item', value: {id: 'adhoc', title: 'Ad hoc'}}, price}, 'line').item).toEqual({id: 'adhoc', title: 'Ad hoc'});
     expect(() => read({price}, 'line')).toThrow(/exactly one of line_item_id and item/);
-    expect(() => read({itemRef: {case: 'productId', value: 'report'}}, 'line')).toThrow(/line needs exactly one of price and price_id/);
+    expect(() => read({itemRef: {case: 'lineItemId', value: 'report'}}, 'line')).toThrow(/line needs exactly one of price and price_id/);
   });
 });
 
@@ -143,16 +143,16 @@ describe('line items', () => {
     version: 3,
   });
 
-  it('round trips a catalog record, with the hash and the metadata entries', () => {
-    const record = wire(ProductRecordSchema, lineItemFields(lineItem));
-    expect(record.productHash).toMatch(/^sha256:/);
+  it('round trips a line item record, with the hash and the metadata entries', () => {
+    const record = wire(LineItemRecordSchema, lineItemFields(lineItem));
+    expect(record.lineItemHash).toMatch(/^sha256:/);
     expect(record.metadata?.entries).toEqual({sku: 'R-1'});
     expect(lineItemOf(record)).toEqual(lineItem);
   });
 
   it('reads an empty buyer field list as no list, so the line item hashes the same on both sides', () => {
     const bare = defineLineItem({id: 'p', title: 'P'});
-    expect(lineItemOf(wire(ProductRecordSchema, lineItemFields(bare)))).toEqual(bare);
+    expect(lineItemOf(wire(LineItemRecordSchema, lineItemFields(bare)))).toEqual(bare);
   });
 
   it('round trips an inline line item definition without metadata', () => {
@@ -162,9 +162,9 @@ describe('line items', () => {
 
   it('round trips a patch with only the fields that it sets', () => {
     const patch = {title: 'New', fulfillment: {requiredBuyerFields: ['phone' as const]}, metadata: {sku: 'X'}};
-    const msg = wire(UpdateProductRequestSchema, {...patchFields(patch), productId: 'report'});
-    expect([msg.productId, patchOf(msg)]).toEqual(['report', patch]);
-    const empty = wire(UpdateProductRequestSchema, {...patchFields({}), productId: 'report'});
+    const msg = wire(UpdateLineItemRequestSchema, {...patchFields(patch), lineItemId: 'report'});
+    expect([msg.lineItemId, patchOf(msg)]).toEqual(['report', patch]);
+    const empty = wire(UpdateLineItemRequestSchema, {...patchFields({}), lineItemId: 'report'});
     expect(patchOf(empty)).toEqual({});
   });
 });

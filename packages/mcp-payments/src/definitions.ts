@@ -26,6 +26,8 @@ export const LANE_USER_AGENT = 'lane-mcp-payments/0.2.0';
 export const API_VERSION = '2026-12-08';
 /** The request header that carries `API_VERSION`. */
 export const API_VERSION_HEADER = 'mcp-payments-version';
+/** The request header that carries the MCP server's canonical primary resource URL. */
+export const RESOURCE_HEADER = 'x-lane-resource';
 /** Hash domain of the `buyerId` derivation in `identities/buyer-id.ts`. */
 export const BUYER_ID_DOMAIN = 'lane:buyer-id:v1';
 
@@ -58,11 +60,6 @@ export const CURRENCY = 'USD';
  * `mandates/data/normalize.ts` check it.
  */
 export const MAX_RECEIPT_METADATA_KEYS = 50;
-/**
- * Most events that one `telemetry.events` batch, and log records that one `telemetry.otlp_logs` delivery, may carry;
- * `verifyWebhook` refuses a larger batch.
- */
-export const MAX_TELEMETRY_EVENTS_PER_BATCH = 500;
 /** Deepest nesting that `normalizeJsonExtensions` accepts. */
 export const MAX_EXTENSIONS_DEPTH = 12;
 /** Largest size of the canonical JSON of an extensions map, in bytes, that `normalizeJsonExtensions` accepts. */
@@ -111,7 +108,6 @@ export const WEBHOOK_EVENT_TYPES = [
   'subscription.paused',
   'subscription.resumed',
   'subscription.cancelled',
-  'telemetry.events',
   'settlement.succeeded',
   'settlement.failed',
 ] as const;

@@ -1,15 +1,13 @@
 /**
  * @file `WebhookHandler` and `createWebhookHandler`: event-driven Standard Webhooks dispatcher supporting
  * declarative config callbacks, chainable `.on(event, callback)` / `.off(event, callback)` subscriptions, wildcard
- * `'*'` listeners, per-call `handle(input, callbacks)` overrides, and OTLP telemetry log callbacks.
+ * `'*'` listeners, and per-call `handle(input, callbacks)` overrides.
  */
 
 import {WEBHOOK_EVENT_TYPES} from '../definitions.js';
-import type {TelemetryOtlpLogsEvent, WebhookEvent} from './events.js';
+import type {WebhookEvent} from './events.js';
 import {
-  verifyOtlpLogsWebhook,
   verifyWebhook,
-  type OtlpLogsCallback,
   type VerifiedWebhook,
   type WebhookAnswer,
   type WebhookCallback,
@@ -62,21 +60,17 @@ const failed = (err: unknown): WebhookAnswer => ({
 /**
  * Event-driven Standard Webhooks handler backed by private signing secrets and typed per-event callback registries.
  * Register callbacks at construction (`webhooks.on`), imperatively via `.on(event, callback)` / `.on(map)` /
- * `.on('*', callback)` / `.onOtlpLogs(callback)`, or per delivery via `handle(input, callbacks)`.
+ * `.on('*', callback)`, or per delivery via `handle(input, callbacks)`.
  */
 export class WebhookHandler<TActions extends boolean = false> {
   readonly #secret?: string | readonly string[];
-  readonly #otlpSecret?: string | readonly string[];
   readonly #listeners = new Map<WebhookEventKey, Set<AnyCallback>>();
-  readonly #otlpListeners = new Set<OtlpLogsCallback>();
   readonly #executeAction?: WebhookActionExecutor;
 
   constructor(config?: WebhooksConfig<TActions>, executeAction?: WebhookActionExecutor) {
     this.#secret = config?.secret;
-    this.#otlpSecret = config?.otlpLogs?.secret;
     this.#executeAction = executeAction;
     if (config?.on) this.on(config.on);
-    if (config?.otlpLogs?.handler) this.onOtlpLogs(config.otlpLogs.handler);
   }
 
   /** Subscribes a typed callback to one specific webhook event (or `'*'` for every verified event). Chainable. */
@@ -104,19 +98,6 @@ export class WebhookHandler<TActions extends boolean = false> {
       set.delete(callback as AnyCallback);
       if (set.size === 0) this.#listeners.delete(event);
     }
-    return this;
-  }
-
-  /** Subscribes a callback to verified `telemetry.otlp_logs` export deliveries. Chainable. */
-  onOtlpLogs(callback: OtlpLogsCallback): this {
-    assertCallback('telemetry.otlp_logs', callback);
-    this.#otlpListeners.add(callback);
-    return this;
-  }
-
-  /** Removes a previously registered `telemetry.otlp_logs` callback. Chainable. */
-  offOtlpLogs(callback: OtlpLogsCallback): this {
-    this.#otlpListeners.delete(callback);
     return this;
   }
 
@@ -165,34 +146,6 @@ export class WebhookHandler<TActions extends boolean = false> {
           throw new Error(`webhook handler for ${verified.event.event} returned an action answer without a Lane client`);
         }
         return await this.#executeAction(verified.event, actionAnswer);
-      }
-      return {status: 200};
-    } catch (err) {
-      return failed(err);
-    }
-  }
-
-  /**
-   * Verifies one Standard Webhooks delivery to the telemetry export endpoint against `webhooks.otlpLogs.secret`,
-   * invokes every registered OTLP logs callback (plus an optional per-call `callback`), and answers the HTTP status.
-   * Throws `TypeError` when no valid `webhooks.otlpLogs.secret` is configured.
-   */
-  async handleOtlpLogs(input: WebhookRequest, callback?: OtlpLogsCallback): Promise<WebhookAnswer> {
-    if (callback !== undefined) assertCallback('telemetry.otlp_logs', callback);
-    if (!this.#otlpSecret) {
-      throw new TypeError('lane.webhooks.handleOtlpLogs needs `webhooks.otlpLogs` in the config of createLanePayments');
-    }
-    let logs: TelemetryOtlpLogsEvent;
-    try {
-      logs = verifyOtlpLogsWebhook({rawBody: input.rawBody, headers: input.headers, secret: this.#otlpSecret});
-    } catch (err) {
-      if (err instanceof TypeError) throw err;
-      return {status: 400, error: (err as Error).message};
-    }
-    const listeners = [...this.#otlpListeners, ...(callback ? [callback] : [])];
-    try {
-      for (const listener of listeners) {
-        await listener(logs);
       }
       return {status: 200};
     } catch (err) {

@@ -36,7 +36,7 @@ export type CreateSessionRequest = Message<"mcp_payments.processor.v1.CreateSess
   checkoutId: string;
 
   /**
-   * Merchant-signed `CartMandate` compact JWS containing self-contained product
+   * Merchant-signed `CartMandate` compact JWS containing self-contained line item
    * snapshots, prices, `maximum_total_cents`, `requested_buyer_fields`, and
    * `cart_hash`.
    *
@@ -1268,7 +1268,7 @@ export const ProcessorSessionService: GenService<{
    * - Verify the merchant JWS signature against the merchant's JWKS.
    * - Recompute canonical `cart_hash` from the mandate claims and refuse with
    *   `REFUSAL_CODE_AP2_CART_HASH_MISMATCH` if it differs from `cart_hash`.
-   * - Verify `maximum_total_cents` equals the quoted sum of `products`.
+   * - Verify `maximum_total_cents` equals the quoted sum of `line_items`.
    * - Enforce write-once immutability per `checkout_id`: a repeat call with
    *   the same verified `cart_hash` returns the existing session idempotently;
    *   a call with a different cart refuses with `REFUSAL_CODE_AP2_CART_FROZEN`.
@@ -1369,8 +1369,8 @@ export const ProcessorSessionService: GenService<{
 export const ProcessorBillingService: GenService<{
   /**
    * Record one charge from a merchant-signed `ChargeReceipt` JWS against the
-   * live payment mandate budget. Verify `product_id` belongs to the frozen
-   * `CartMandate.products` and enforce fixed/variable line pricing rules
+   * live payment mandate budget. Verify `line_item_id` belongs to the frozen
+   * `CartMandate.line_items` and enforce fixed/variable line pricing rules
    * (refuse with `REFUSAL_CODE_AP2_CHARGE_INVALID` otherwise).
    *
    * @generated from rpc mcp_payments.processor.v1.ProcessorBillingService.RecordCharge

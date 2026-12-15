@@ -38,10 +38,12 @@ Target options (choose --smoke, --provider, or --url):
   --fixtures-file <path|json>     Run a custom JSON conformance fixture suite instead of the built-in fixtures
 
 Credentials & headers:
-  --api-key <key>                 Bearer API key (falls back to LANE_API_KEY)
+  --client-id <id>                Server client ID (falls back to LANE_CLIENT_ID)
+  --client-secret <secret>        Server client secret (falls back to LANE_CLIENT_SECRET)
   --header <Name: Value>          Custom request header (repeatable)
   --headers-json <json>           JSON object of custom request headers
-  --refused-api-key <key>         Bearer API key expected to be rejected as unauthenticated
+  --refused-client-id <id>        Server client ID expected to be rejected as unauthenticated
+  --refused-client-secret <sec>   Server client secret expected to be rejected as unauthenticated
   --refused-header <Name: Value>  Custom request header expected to be rejected (repeatable)
   --refused-headers-json <json>   JSON object of custom headers expected to be rejected
   --resource <url>                Merchant MCP resource URL
@@ -78,11 +80,13 @@ export function parseConformanceArgs(argv) {
     services: [],
     domain: undefined,
     issuer: undefined,
-    apiKey: undefined,
+    clientId: undefined,
+    clientSecret: undefined,
     headers: {},
     headersJson: undefined,
     resource: undefined,
-    refusedApiKey: undefined,
+    refusedClientId: undefined,
+    refusedClientSecret: undefined,
     refusedHeaders: {},
     refusedHeadersJson: undefined,
     signingKeyJwk: undefined,
@@ -151,9 +155,14 @@ export function parseConformanceArgs(argv) {
       out.fixturesFile = fixturesFile;
       continue;
     }
-    const apiKey = readValue('--api-key');
-    if (apiKey !== undefined) {
-      out.apiKey = apiKey;
+    const clientId = readValue('--client-id');
+    if (clientId !== undefined) {
+      out.clientId = clientId;
+      continue;
+    }
+    const clientSecret = readValue('--client-secret');
+    if (clientSecret !== undefined) {
+      out.clientSecret = clientSecret;
       continue;
     }
     const header = readValue('--header');
@@ -172,9 +181,14 @@ export function parseConformanceArgs(argv) {
       out.resource = resource;
       continue;
     }
-    const refusedApiKey = readValue('--refused-api-key');
-    if (refusedApiKey !== undefined) {
-      out.refusedApiKey = refusedApiKey;
+    const refusedClientId = readValue('--refused-client-id');
+    if (refusedClientId !== undefined) {
+      out.refusedClientId = refusedClientId;
+      continue;
+    }
+    const refusedClientSecret = readValue('--refused-client-secret');
+    if (refusedClientSecret !== undefined) {
+      out.refusedClientSecret = refusedClientSecret;
       continue;
     }
     const refusedHeader = readValue('--refused-header');
@@ -365,7 +379,8 @@ export async function runConformanceCli(argv, deps = {}) {
     headers = args.headers;
   }
 
-  const apiKey = args.apiKey ?? (headers === undefined ? env.LANE_API_KEY : undefined);
+  const clientId = args.clientId ?? (headers === undefined ? env.LANE_CLIENT_ID : undefined);
+  const clientSecret = args.clientSecret ?? (headers === undefined ? env.LANE_CLIENT_SECRET : undefined);
 
   let refusedHeaders;
   if (args.refusedHeadersJson !== undefined) {
@@ -420,10 +435,12 @@ export async function runConformanceCli(argv, deps = {}) {
   }
 
   const sharedOptions = {
-    ...(apiKey !== undefined ? {apiKey} : {}),
+    ...(clientId !== undefined ? {clientId} : {}),
+    ...(clientSecret !== undefined ? {clientSecret} : {}),
     ...(headers !== undefined ? {headers} : {}),
     ...(resource !== undefined ? {resource} : {}),
-    ...(args.refusedApiKey !== undefined ? {refusedApiKey: args.refusedApiKey} : {}),
+    ...(args.refusedClientId !== undefined ? {refusedClientId: args.refusedClientId} : {}),
+    ...(args.refusedClientSecret !== undefined ? {refusedClientSecret: args.refusedClientSecret} : {}),
     ...(refusedHeaders !== undefined ? {refusedHeaders} : {}),
     ...(args.services.length > 0 ? {services: args.services} : {}),
     ...(args.domain !== undefined ? {domain: args.domain} : {}),

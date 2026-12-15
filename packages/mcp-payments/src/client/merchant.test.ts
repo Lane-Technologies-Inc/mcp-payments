@@ -28,9 +28,15 @@ describe('merchantConfigFrom with a MerchantConfig instance', () => {
 
   it('refuses signingJwksUri without signingKeys in createLanePayments for the instance form too', async () => {
     const merchant = MerchantConfig.create({resource: RESOURCE, signingJwksUri: JWKS});
-    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant})).toThrow(/signingJwksUri.*signingKeys/);
-    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant: MerchantConfig.create({resource: RESOURCE}), signingJwksUri: JWKS})).toThrow(RangeError);
+    expect(() => createLanePayments({clientId: 'mcpc_1', clientSecret: 'mcps_test_1', merchant})).toThrow(/signingJwksUri.*signingKeys/);
+    expect(() => createLanePayments({clientId: 'mcpc_1', clientSecret: 'mcps_test_1', merchant: MerchantConfig.create({resource: RESOURCE}), signingJwksUri: JWKS})).toThrow(RangeError);
     const signingKeys = await generateLaneKeyPair();
-    expect(() => createLanePayments({apiKey: 'sk_test_1', merchant, signingJwksUri: JWKS, signingKeys})).not.toThrow();
+    expect(() => createLanePayments({clientId: 'mcpc_1', clientSecret: 'mcps_test_1', merchant, signingJwksUri: JWKS, signingKeys})).not.toThrow();
+    expect(() => createLanePayments({clientId: 'mcpc_1', clientSecret: 'mcps_test_1', signingKeys})).toThrow(/signingKeys.*resource/);
+  });
+
+  it('allows omitting resource in createLanePayments and defaults to the provider sandbox resource', () => {
+    const lane = createLanePayments();
+    expect(lane.merchant.resource.href).toBe('https://pay.getonlane.com/sandbox/mcp');
   });
 });

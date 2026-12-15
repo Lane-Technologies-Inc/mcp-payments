@@ -8,9 +8,8 @@ import {isAllowedOAuthUrl, parseScopeList} from './oauth-types.js';
 export type OAuthServerTemplateConfig = {
   readonly port: number;
   readonly resource: URL;
-  readonly apiKey?: string;
-  readonly clientId?: string;
-  readonly clientSecret?: string;
+  readonly clientId: string;
+  readonly clientSecret: string;
   readonly oauthIssuer?: string;
   readonly oauthJwksUri?: URL;
   readonly oauthScopes: readonly string[];
@@ -60,16 +59,12 @@ function parseAllowedUrl(raw: string, name: string): URL {
 export function readOAuthServerConfig(env: NodeJS.ProcessEnv = process.env): OAuthServerTemplateConfig {
   const port = parsePort(env.PORT, 3001);
   const resource = parseAllowedUrl(optionalTrimmed(env, 'RESOURCE') ?? `http://127.0.0.1:${port}/mcp`, 'RESOURCE');
-  const apiKey = optionalTrimmed(env, 'LANE_API_KEY');
   const clientId = optionalTrimmed(env, 'LANE_CLIENT_ID');
   const clientSecret = optionalTrimmed(env, 'LANE_CLIENT_SECRET');
-  if (!apiKey && !(clientId && clientSecret)) {
+  if (!clientId || !clientSecret) {
     throw new Error(
-      'Missing LANE_API_KEY (or LANE_CLIENT_ID + LANE_CLIENT_SECRET). Keep credentials in a gitignored .env file or secret manager.',
+      'Missing LANE_CLIENT_ID and LANE_CLIENT_SECRET. Keep credentials in a gitignored .env file or secret manager.',
     );
-  }
-  if ((clientId && !clientSecret && !apiKey) || (!clientId && clientSecret)) {
-    throw new Error('Set both LANE_CLIENT_ID and LANE_CLIENT_SECRET for HTTP Basic auth, or set LANE_API_KEY.');
   }
 
   const oauthIssuerRaw = optionalTrimmed(env, 'OAUTH_ISSUER');
@@ -99,9 +94,8 @@ export function readOAuthServerConfig(env: NodeJS.ProcessEnv = process.env): OAu
   return {
     port,
     resource,
-    ...(apiKey ? {apiKey} : {}),
-    ...(clientId ? {clientId} : {}),
-    ...(clientSecret ? {clientSecret} : {}),
+    clientId,
+    clientSecret,
     ...(oauthIssuer ? {oauthIssuer} : {}),
     ...(oauthJwksUri ? {oauthJwksUri} : {}),
     oauthScopes,

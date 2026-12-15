@@ -30,7 +30,8 @@ export type DeliveredReportStore = {
 
 export type PaidToolServerOptions = {
   resource: URL;
-  apiKey?: string;
+  clientId?: string;
+  clientSecret?: string;
   headers?: RequestHeaders;
   signingKeys: LaneKeyPair;
   authenticateRequest: (req: Request) => CallerIdentity | null | Promise<CallerIdentity | null>;
@@ -92,7 +93,8 @@ export function createPaidToolServer(opts: PaidToolServerOptions) {
   const delivered: DeliveredReportStore = opts.deliveredStore ?? new Map<string, DeliveredReportRecord>();
 
   const lane = createLanePayments({
-    apiKey: opts.apiKey,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
     headers: opts.headers,
     resource: opts.resource,
     signingKeys: opts.signingKeys,

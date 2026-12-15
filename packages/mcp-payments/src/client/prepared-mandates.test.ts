@@ -234,7 +234,7 @@ const RPCS: Rpc[] = ['requirePayment', 'emitCharge', 'emitChargeOnCart', 'emitCh
 async function attempt(rpc: Rpc, tamper: Tamper) {
   const hook = webCryptoHook(await generateLaneKeyPair({kid: `k_${rpc}`}));
   const server = tamperingServer(tamper);
-  const lane = createLanePayments({apiKey: 'sk_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
+  const lane = createLanePayments({clientId: 'mcpc_prepared', clientSecret: 'mcps_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
   try {
     return {hook, outcome: await CALLS[rpc](lane.as(CALLER)).then((value) => ({value}), (error: unknown) => ({error}))};
   } finally {
@@ -315,7 +315,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
   it('refuses a cart that drops requested buyer fields or mismatches expiresInSeconds', async () => {
     const hook = webCryptoHook(await generateLaneKeyPair({kid: 'k_fields'}));
     const server = tamperingServer((a) => a);
-    const lane = createLanePayments({apiKey: 'sk_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
+    const lane = createLanePayments({clientId: 'mcpc_prepared', clientSecret: 'mcps_test_prepared', resource: RESOURCE, signer: hook, fetchImpl: server.fetch});
     await expect(
       lane.as(CALLER).startBillingSession({
         tool: 'buy_widget',

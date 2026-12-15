@@ -7,11 +7,11 @@ import {
   BillingService,
   BuyerVaultService,
   CartService,
-  CatalogService,
   CheckoutService,
   CreateSessionRequestSchema,
   DisputeService,
   IdentityService,
+  LineItemService,
   MandateSigningService,
   PaymentMethodService,
   ProcessorBillingService,
@@ -28,7 +28,7 @@ const bin = join(root, 'node_modules', '.bin');
 
 const ALL_SERVICES = [
   CartService,
-  CatalogService,
+  LineItemService,
   CheckoutService,
   BillingService,
   IdentityService,

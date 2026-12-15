@@ -4,9 +4,9 @@
  * helpers, binary protobuf round-trips, and the `./conformance` surface.
  */
 
-import type {BillingSessionSnapshot} from '../catalog/cart.js';
-import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type VariableUnitRate} from '../catalog/prices.js';
-import {DiscountLineItem, defineLineItem, type LaneLineItems} from '../catalog/products.js';
+import type {BillingSessionSnapshot} from '../line-items/cart.js';
+import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type VariableUnitRate} from '../line-items/prices.js';
+import {DiscountLineItem, defineLineItem, type LaneLineItems} from '../line-items/line-items.js';
 import {extractBuyerId} from '../checkout/buyer-id.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {LaneIdentities} from '../checkout/identities.js';
@@ -171,9 +171,10 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       const refuseFetch: typeof fetch = async (input) => {
         throw new Error(`the smoke check sent a request to ${String(input)}`);
       };
-      const apiKey = 'sk_test_smoke';
+      const clientId = 'mcpc_smoke';
+      const clientSecret = 'mcps_test_smoke';
       const resource = new URL('https://shop.example/mcp');
-      const lane = createLanePayments({apiKey, resource, fetchImpl: refuseFetch});
+      const lane = createLanePayments({clientId, clientSecret, resource, fetchImpl: refuseFetch});
       expectThat(
         Object.keys(lane).sort().join(',') === 'disputes,identities,lineItems,merchant,paymentMethods,webhooks',
         `unexpected LanePayments keys: ${Object.keys(lane).sort().join(',')}`,
@@ -184,11 +185,11 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       expectThat(lane.capability().signing_mode === 'managed', 'default signing_mode was not managed');
       expectThrows(() => lane.capability.call({...lane} as typeof lane), TypeError, 'detached capability() did not throw TypeError');
 
-      const ignored = createLanePayments({apiKey, resource, fetchImpl: refuseFetch, ...({store: {}} as object)});
+      const ignored = createLanePayments({clientId, clientSecret, resource, fetchImpl: refuseFetch, ...({store: {}} as object)});
       expectThat(ignored.capability().signing_mode === 'managed', 'legacy store option altered signing_mode');
 
       const signingKeys = await generateLaneKeyPair();
-      const inProcess = createLanePayments({apiKey, resource, signingKeys, fetchImpl: refuseFetch});
+      const inProcess = createLanePayments({clientId, clientSecret, resource, signingKeys, fetchImpl: refuseFetch});
       expectThat(inProcess.capability().signing_mode === 'self_managed', 'signingKeys did not enable self_managed mode');
       expectThat(typeof inProcess.lineItems.get === 'function', 'inProcess.lineItems.get is not a function');
       expectThat(typeof inProcess.identities.get === 'function', 'inProcess.identities.get is not a function');
@@ -209,7 +210,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
           return new Uint8Array(signature);
         },
       };
-      const hooked = createLanePayments({apiKey, resource, signer, fetchImpl: refuseFetch});
+      const hooked = createLanePayments({clientId, clientSecret, resource, signer, fetchImpl: refuseFetch});
       const signed = await hooked.signMandate(new SmokeMandate({iss: resource.href}));
       const verified = await AP2Mandate.verify(signed.jws!, signingKeys.publicKey, 'smoke+jwt');
       expectThat(verified.kid === signingKeys.kid, 'AP2Mandate.verify returned a different kid');
@@ -217,7 +218,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         new TextDecoder().decode(seen[0]) === signed.jws!.split('.').slice(0, 2).join('.'),
         'custom signer hook did not receive exact JWS signing input',
       );
-      expectThrows(() => createLanePayments({apiKey, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
+      expectThrows(() => createLanePayments({clientId, clientSecret, resource, signingKeys, signer}), /signingKeys/, 'passing both signingKeys and signer did not throw');
       expectThat(lane.capability().version === '1.0', `unexpected capability version: ${lane.capability().version}`);
       expectThat(typeof lane.as(null).startBillingSession === 'function', 'lane.as(null).startBillingSession is not a function');
       expectThat(!('startBillingSession' in lane.asMerchant()), 'lane.asMerchant() exposed startBillingSession');
@@ -225,12 +226,13 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
       await expectRejects(lane.webhooks.handle({rawBody: '{}', headers: {}}), TypeError, 'webhooks.handle without secret did not reject with TypeError');
       expectThat(
-        createLanePayments({resource, headers: {'x-lane-client-id': 'mcpc_smoke'}, fetchImpl: refuseFetch}).capability().version === '1.0',
-        'createLanePayments with custom headers and no apiKey failed',
+        createLanePayments({resource, headers: {'x-custom-auth': 'smoke'}, fetchImpl: refuseFetch}).capability().version === '1.0',
+        'createLanePayments with custom headers and no client credentials failed',
       );
-      expectThrows(() => createLanePayments({apiKey: '  ', resource}), TypeError, 'createLanePayments with blank apiKey did not throw TypeError');
+      expectThrows(() => createLanePayments({clientId: '  ', clientSecret, resource}), TypeError, 'createLanePayments with blank clientId did not throw TypeError');
+      expectThrows(() => createLanePayments({clientId, resource}), TypeError, 'createLanePayments without clientSecret did not throw TypeError');
       expectThrows(
-        () => createLanePayments({apiKey, resource: resource.href as unknown as URL}),
+        () => createLanePayments({clientId, clientSecret, resource: resource.href as unknown as URL}),
         TypeError,
         'createLanePayments with string resource did not throw TypeError',
       );
@@ -238,7 +240,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
   );
 
   checks.push(
-    await runSmokeCheck('smoke.catalog_and_pricing', () => {
+    await runSmokeCheck('smoke.line_items_and_pricing', () => {
       const lineItem = defineLineItem({id: 'smoke', title: 'Smoke check'});
       expectThat(lineItem.id === 'smoke', 'defineLineItem did not preserve id');
       const promo = new DiscountLineItem({id: 'promo-smoke', title: '$1 off', appliesToLineItemId: 'smoke'});

@@ -5,9 +5,9 @@
  */
 
 import {fromJson, toJson, type JsonValue as ProtoJsonValue, type Message} from '@bufbuild/protobuf';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
-import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type LineItem} from '../catalog/prices.js';
-import {DiscountLineItem, defineLineItem, lineItemHash} from '../catalog/products.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
+import {DiscountPrice, FixedPrice, RecurringPrice, VariablePrice, type LineItem} from '../line-items/prices.js';
+import {DiscountLineItem, defineLineItem, lineItemHash} from '../line-items/line-items.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import {generateLaneKeyPair, type LaneKeyPair} from '../lib/crypto.js';
 import type {CartMandate} from '../mandates/cart-mandate.js';
@@ -348,22 +348,22 @@ export async function runFixtureScenario(
     const prepareArtifact = async (rawSpec: ConformanceArtifactSpec): Promise<void> => {
       const spec = resolveTemplates(rawSpec, baseScope()) as ConformanceArtifactSpec;
       switch (spec.type) {
-        case 'product_hash': {
-          const p = spec.product;
+        case 'line_item_hash': {
+          const item = spec.lineItem;
           const lineItem =
-            p.appliesToProductId !== undefined
+            item.appliesToLineItemId !== undefined
               ? new DiscountLineItem({
-                  id: p.id,
-                  title: p.title,
-                  appliesToLineItemId: p.appliesToProductId,
-                  ...(p.version !== undefined ? {version: p.version} : {}),
-                  ...(p.description !== undefined ? {description: p.description} : {}),
+                  id: item.id,
+                  title: item.title,
+                  appliesToLineItemId: item.appliesToLineItemId,
+                  ...(item.version !== undefined ? {version: item.version} : {}),
+                  ...(item.description !== undefined ? {description: item.description} : {}),
                 })
               : defineLineItem({
-                  id: p.id,
-                  title: p.title,
-                  ...(p.version !== undefined ? {version: p.version} : {}),
-                  ...(p.description !== undefined ? {description: p.description} : {}),
+                  id: item.id,
+                  title: item.title,
+                  ...(item.version !== undefined ? {version: item.version} : {}),
+                  ...(item.description !== undefined ? {description: item.description} : {}),
                 });
           artifacts[spec.as] = lineItemHash(lineItem);
           return;

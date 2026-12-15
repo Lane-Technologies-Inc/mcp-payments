@@ -808,7 +808,7 @@ async function createMockLaneProcessor() {
 
       const inlineItems: ProtoLineItem[] = req.lineItems.map((l) => {
         const def = l.itemRef.case === 'item' ? l.itemRef.value : undefined;
-        const id = def?.id ?? (l.itemRef.case === 'productId' ? l.itemRef.value : 'item');
+        const id = def?.id ?? (l.itemRef.case === 'lineItemId' ? l.itemRef.value : 'item');
         return {
           $typeName: 'mcp_payments.common.v1.LineItem',
           id,
@@ -1235,29 +1235,30 @@ function testTokenAuth(req: Request): CallerIdentity | null {
 
 describe('rec-court-mcp template', () => {
   it('validates startup config for Lane, Rec.us, and Browser Use settings', () => {
-    expect(() => readTemplateConfig({})).toThrow(/LANE_API_KEY/);
-    expect(() => readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_EMAIL: 'a@b.com'})).toThrow(
+    expect(() => readTemplateConfig({})).toThrow(/LANE_CLIENT_ID/);
+    const baseLane = {LANE_CLIENT_ID: 'lane_cid_test_1', LANE_CLIENT_SECRET: 'lane_cs_test_1'};
+    expect(() => readTemplateConfig({...baseLane, REC_EMAIL: 'a@b.com'})).toThrow(
       /REC_EMAIL and REC_PASSWORD/,
     );
     expect(() =>
       readTemplateConfig({
-        LANE_API_KEY: 'lane_org_sk_test_1',
+        ...baseLane,
         BROWSER_USE_API_KEY: 'bu_key',
         BROWSER_USE_MAX_COST_USD: '0',
       }),
     ).toThrow(/BROWSER_USE_MAX_COST_USD/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_API_BASE: 'http://api.rec.us'}),
+      readTemplateConfig({...baseLane, REC_API_BASE: 'http://api.rec.us'}),
     ).toThrow(/https/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_CDP_URL: 'http://remote.example:9222'}),
+      readTemplateConfig({...baseLane, REC_CDP_URL: 'http://remote.example:9222'}),
     ).toThrow(/REC_CDP_URL/);
     expect(() =>
-      readTemplateConfig({LANE_API_KEY: 'lane_org_sk_test_1', REC_CDP_URL: 'ws://remote.example:9222'}),
+      readTemplateConfig({...baseLane, REC_CDP_URL: 'ws://remote.example:9222'}),
     ).toThrow(/REC_CDP_URL/);
 
     const full = readTemplateConfig({
-      LANE_API_KEY: 'lane_org_sk_test_1',
+      ...baseLane,
       LANE_WEBHOOK_SECRET: WEBHOOK_SECRET,
       RESOURCE: 'https://courts.example.com/mcp',
       PORT: '4040',
@@ -1306,7 +1307,8 @@ describe('rec-court-mcp template', () => {
     const processor = await createMockLaneProcessor();
     const recMock = createMockRecAndBrowserUse();
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backendFetchImpl: recMock.fetchImpl,
@@ -1399,7 +1401,8 @@ describe('rec-court-mcp template', () => {
 
     const fallbackMock = createMockRecAndBrowserUse({useScheduleFallback: true});
     const fallbackApp = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backendFetchImpl: fallbackMock.fetchImpl,
@@ -1427,7 +1430,8 @@ describe('rec-court-mcp template', () => {
     const processor = await createMockLaneProcessor();
     const recMock = createMockRecAndBrowserUse();
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       webhookSecret: WEBHOOK_SECRET,
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
@@ -1568,7 +1572,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1643,7 +1648,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1723,7 +1729,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,
@@ -1840,7 +1847,8 @@ describe('rec-court-mcp template', () => {
       now: () => FIXED_NOW,
     });
     const app = createRecCourtServer({
-      apiKey: 'lane_org_sk_test_1',
+      clientId: 'lane_cid_test_1',
+      clientSecret: 'lane_cs_test_1',
       resource: RESOURCE,
       fetchImpl: processor.fetchImpl,
       backend,

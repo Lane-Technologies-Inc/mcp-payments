@@ -4,10 +4,10 @@ package mcp_payments.processor.v1;
 
 import "mcp_payments/processor/v1/billing.proto";
 import "mcp_payments/processor/v1/cart.proto";
-import "mcp_payments/processor/v1/catalog.proto";
 import "mcp_payments/processor/v1/checkout.proto";
 import "mcp_payments/processor/v1/dispute.proto";
 import "mcp_payments/processor/v1/identity.proto";
+import "mcp_payments/processor/v1/line_item.proto";
 import "mcp_payments/processor/v1/mandate_signing.proto";
 import "mcp_payments/processor/v1/payment_method.proto";
 
@@ -29,20 +29,20 @@ service CartService {
   }
 }
 
-// Declarative merchant product catalog (prices live on cart lines, not products).
-service CatalogService {
-  rpc CreateProduct(CreateProductRequest) returns (CreateProductResponse);
-  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse) {
+// Declarative merchant line items (prices live on billing session lines, not line item definitions).
+service LineItemService {
+  rpc CreateLineItem(CreateLineItemRequest) returns (CreateLineItemResponse);
+  rpc ListLineItems(ListLineItemsRequest) returns (ListLineItemsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc GetProduct(GetProductRequest) returns (GetProductResponse) {
+  rpc GetLineItem(GetLineItemRequest) returns (GetLineItemResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc UpdateProduct(UpdateProductRequest) returns (UpdateProductResponse);
-  rpc ArchiveProduct(ArchiveProductRequest) returns (ArchiveProductResponse) {
+  rpc UpdateLineItem(UpdateLineItemRequest) returns (UpdateLineItemResponse);
+  rpc ArchiveLineItem(ArchiveLineItemRequest) returns (ArchiveLineItemResponse) {
     option idempotency_level = IDEMPOTENT;
   }
-  rpc SyncCatalog(SyncCatalogRequest) returns (SyncCatalogResponse);
+  rpc SyncLineItems(SyncLineItemsRequest) returns (SyncLineItemsResponse);
 }
 
 // Checkout lifecycle and merchant mandate ledger.

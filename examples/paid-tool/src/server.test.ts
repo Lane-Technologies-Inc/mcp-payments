@@ -23,8 +23,8 @@ import {
 import {SigningRequiredSchema, type SignedMandate as ProtoSignedMandate} from '@getonlane/mcp-payments-proto/common/v1';
 import {Checkout, type CheckoutSession} from '../../../packages/mcp-payments/src/checkout/checkout.js';
 import {authorizedFields, requiredFields} from '../../../packages/mcp-payments/src/checkout/handoff.js';
-import {BasePrice, lineItemFromWire} from '../../../packages/mcp-payments/src/catalog/prices.js';
-import {definitionOf} from '../../../packages/mcp-payments/src/catalog/products.js';
+import {BasePrice, lineItemFromWire} from '../../../packages/mcp-payments/src/line-items/prices.js';
+import {definitionOf} from '../../../packages/mcp-payments/src/line-items/line-items.js';
 import {instantFromUnixSeconds} from '../../../packages/mcp-payments/src/lib/instant.js';
 import {stableJson} from '../../../packages/mcp-payments/src/lib/json.js';
 import {
@@ -406,7 +406,8 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     const outbound = fakeLaneConnectApi({merchant: merchantSig, wallet: walletIss, processor: procSig});
     const srv = createPaidToolServer({
       resource: new URL(RESOURCE),
-      apiKey: 'sk_test_paid_tool',
+      clientId: 'mcpc_paid_tool',
+      clientSecret: 'mcps_test_paid_tool',
       signingKeys: merchantSig,
       fetchImpl: outbound.fetchImpl,
       webhookSecret: WEBHOOK_SECRET,
@@ -642,7 +643,8 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     const outbound = fakeLaneConnectApi({merchant: merchantSig, wallet: walletIss, processor: procSig});
     const srv = createPaidToolServer({
       resource: new URL(RESOURCE),
-      apiKey: 'sk_test_paid_tool',
+      clientId: 'mcpc_paid_tool',
+      clientSecret: 'mcps_test_paid_tool',
       signingKeys: merchantSig,
       fetchImpl: outbound.fetchImpl,
       authenticateRequest: () => ({sub: BUYER_SUB, clientResource: AGENT_CLIENT}),

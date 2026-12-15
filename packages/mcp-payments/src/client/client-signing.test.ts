@@ -337,7 +337,7 @@ describe('thin client SigningRequired flow over Connect', () => {
       const {receivedJws, server} = buildMockSigningServer(merchantKey.publicKey);
 
       const lane = createLanePayments({
-        apiKey: 'sk_test_client_signing',
+        clientId: 'mcpc_client_signing', clientSecret: 'mcps_test_client_signing',
         resource: RESOURCE,
         ...(mode === 'signingKeys' ? {signingKeys: merchantKey} : {signer: hook!.signer}),
         fetchImpl: server.fetch,
@@ -417,7 +417,7 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
 
     const lane = createLanePayments({
-      apiKey: 'sk_test_managed',
+      clientId: 'mcpc_managed', clientSecret: 'mcps_test_managed',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });
@@ -454,7 +454,7 @@ describe('thin client SigningRequired flow over Connect', () => {
     });
 
     const lane = createLanePayments({
-      apiKey: 'sk_test_res',
+      clientId: 'mcpc_res', clientSecret: 'mcps_test_res',
       resource: RESOURCE,
       fetchImpl: server.fetch,
     });

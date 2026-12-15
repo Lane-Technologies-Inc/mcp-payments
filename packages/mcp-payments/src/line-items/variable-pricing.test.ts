@@ -12,7 +12,7 @@ import {
   parsePositiveDecimal,
   type LineItem,
 } from './prices.js';
-import {DiscountLineItem, defineLineItem} from './products.js';
+import {DiscountLineItem, defineLineItem} from './line-items.js';
 import {
   CHARGE_USAGE,
   ChargeReceipt,

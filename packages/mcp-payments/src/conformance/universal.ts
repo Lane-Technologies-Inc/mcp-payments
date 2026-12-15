@@ -12,10 +12,15 @@ import {SERVICE_IDS, type ConformanceCheck, type ConformanceOptions} from './spe
 function refusedChannelCredentials(
   provider: Provider,
   options: ConformanceOptions,
-): {apiKey?: string; headers?: RequestHeaders} | null {
-  if (options.refusedApiKey !== undefined || options.refusedHeaders !== undefined) {
+): {clientId?: string; clientSecret?: string; headers?: RequestHeaders} | null {
+  if (
+    options.refusedClientId !== undefined ||
+    options.refusedClientSecret !== undefined ||
+    options.refusedHeaders !== undefined
+  ) {
     return {
-      ...(options.refusedApiKey !== undefined ? {apiKey: options.refusedApiKey} : {}),
+      ...(options.refusedClientId !== undefined ? {clientId: options.refusedClientId} : {}),
+      ...(options.refusedClientSecret !== undefined ? {clientSecret: options.refusedClientSecret} : {}),
       ...(options.refusedHeaders !== undefined ? {headers: options.refusedHeaders} : {}),
     };
   }
@@ -23,10 +28,8 @@ function refusedChannelCredentials(
   switch (provider.authScheme) {
     case AuthScheme.API_KEY_HEADER:
       return {headers: {[provider.auth?.headerName ?? 'x-api-key']: 'conformance-refused-key'}};
-    case AuthScheme.BASIC: {
-      const encoded = Buffer.from('conformance-refused-user:conformance-refused-password', 'utf8').toString('base64');
-      return {headers: {authorization: `Basic ${encoded}`}};
-    }
+    case AuthScheme.BASIC:
+      return {clientId: 'conformance-refused-client', clientSecret: 'conformance-refused-secret'};
     case AuthScheme.HMAC_SHA256:
       return {
         headers: {
@@ -36,7 +39,7 @@ function refusedChannelCredentials(
         },
       };
     default:
-      return {apiKey: 'conformance-refused-key'};
+      return {headers: {authorization: 'Bearer conformance-refused-key'}};
   }
 }
 
@@ -56,7 +59,7 @@ export async function runUnauthenticatedCheck(ctx: ConformanceContext): Promise<
   }
   return runCheck('unauthenticated', first ? [first.typeName] : [SERVICE_IDS.cart], ctx.activeDeclared, async () => {
     const method = first!.service.methods[0]!;
-    const {apiKey: _ignoredKey, headers: _ignoredHeaders, ...restOptions} = ctx.options;
+    const {clientId: _ignoredId, clientSecret: _ignoredSecret, headers: _ignoredHeaders, ...restOptions} = ctx.options;
     const refused = channelFor(ctx.provider, {...restOptions, ...refusedCreds});
     const client = processorClients(refused) as unknown as Record<string, Plainly>;
     const code = await client[first!.key]![method.localName]!({}).then(

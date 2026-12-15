@@ -13,7 +13,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file mcp_payments/processor/v1/cart.proto.
  */
 export const file_mcp_payments_processor_v1_cart: GenFile = /*@__PURE__*/
-  fileDesc("CiRtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2NhcnQucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiUAoLRnVsZmlsbG1lbnQSQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAEgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIq4CChJMaW5lSXRlbURlZmluaXRpb24SCgoCaWQYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgDIAEoCUgBiAEBEisKCmV4dGVuc2lvbnMYBSABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EjsKC2Z1bGZpbGxtZW50GAYgASgLMiYubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5GdWxmaWxsbWVudBIUCgd2ZXJzaW9uGAcgASgFSAKIAQESGgoNYXBwbGllc190b19pZBgIIAEoCUgDiAEBQggKBl90aXRsZUIOCgxfZGVzY3JpcHRpb25CCgoIX3ZlcnNpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgEEAVSBGtpbmQimwIKDUxpbmVJdGVtSW5wdXQSFAoKcHJvZHVjdF9pZBgBIAEoCUgAEj0KBGl0ZW0YAiABKAsyLS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkxpbmVJdGVtRGVmaW5pdGlvbkgAEhUKCHF1YW50aXR5GAMgASgFSAGIAQESNAoFcHJpY2UYBCABKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkxpbmVJdGVtUHJpY2USKwoKZXh0ZW5zaW9ucxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSFQoIcHJpY2VfaWQYBiABKAlIAogBAUIKCghpdGVtX3JlZkILCglfcXVhbnRpdHlCCwoJX3ByaWNlX2lkIvMDChJBZGRDYXJ0TGluZVJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAiABKAlIAYgBARIuCgZjYWxsZXIYAyABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlchIUCgpwcm9kdWN0X2lkGAQgASgJSAASPQoEaXRlbRgFIAEoCzItLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuTGluZUl0ZW1EZWZpbml0aW9uSAASFQoIcXVhbnRpdHkYBiABKAVIAogBARI0CgVwcmljZRgHIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuTGluZUl0ZW1QcmljZRIrCgpleHRlbnNpb25zGAggASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIVCghjdXJyZW5jeRgJIAEoCUgDiAEBEhEKBHRvb2wYCiABKAlIBIgBARITCgZyZWFzb24YCyABKAlIBYgBARIVCghwcmljZV9pZBgMIAEoCUgGiAEBQgoKCGl0ZW1fcmVmQhIKEF9pZGVtcG90ZW5jeV9rZXlCCwoJX3F1YW50aXR5QgsKCV9jdXJyZW5jeUIHCgVfdG9vbEIJCgdfcmVhc29uQgsKCV9wcmljZV9pZCKFAQoTQWRkQ2FydExpbmVSZXNwb25zZRIvCgRjYXJ0GAEgASgLMh8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUi5AEKFVJlbW92ZUNhcnRMaW5lUmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEhQKDGxpbmVfaXRlbV9pZBgCIAEoCRIcCg9pZGVtcG90ZW5jeV9rZXkYAyABKAlIAIgBARIuCgZjYWxsZXIYBCABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlchIVCghxdWFudGl0eRgFIAEoBUgBiAEBEhMKBnJlYXNvbhgGIAEoCUgCiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCCwoJX3F1YW50aXR5QgkKB19yZWFzb24iiAEKFlJlbW92ZUNhcnRMaW5lUmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIqUBChBDbGVhckNhcnRSZXF1ZXN0Eg8KB2NhcnRfaWQYASABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAIgASgJSACIAQESLgoGY2FsbGVyGAMgASgLMh4ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DYWxsZXISEwoGcmVhc29uGAQgASgJSAGIAQFCEgoQX2lkZW1wb3RlbmN5X2tleUIJCgdfcmVhc29uIoMBChFDbGVhckNhcnRSZXNwb25zZRIvCgRjYXJ0GAEgASgLMh8ubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5DYXJ0SAASMgoHcmVmdXNhbBgCIAEoCzIfLm1jcF9wYXltZW50cy5jb21tb24udjEuUmVmdXNhbEgAQgkKB291dGNvbWUiUQoOR2V0Q2FydFJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIuCgZjYWxsZXIYAiABKAsyHi5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkNhbGxlciKDAQoJQ2FydEVudHJ5EjMKCWxpbmVfaXRlbRgBIAEoCzIgLm1jcF9wYXltZW50cy5jb21tb24udjEuTGluZUl0ZW0SQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAIgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIp8BCgRDYXJ0Eg8KB2NhcnRfaWQYASABKAkSOAoKbGluZV9pdGVtcxgCIAMoCzIkLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEVudHJ5EhUKCGN1cnJlbmN5GAMgASgJSACIAQESGAoLY2hlY2tvdXRfaWQYBCABKAlIAYgBAUILCglfY3VycmVuY3lCDgoMX2NoZWNrb3V0X2lkIoEBCg9HZXRDYXJ0UmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lYgZwcm90bzM", [file_google_protobuf_struct, file_mcp_payments_common_v1_common]);
+  fileDesc("CiRtY3BfcGF5bWVudHMvcHJvY2Vzc29yL3YxL2NhcnQucHJvdG8SGW1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEiUAoLRnVsZmlsbG1lbnQSQQoVcmVxdWlyZWRfYnV5ZXJfZmllbGRzGAEgAygOMiIubWNwX3BheW1lbnRzLmNvbW1vbi52MS5CdXllckZpZWxkIq4CChJMaW5lSXRlbURlZmluaXRpb24SCgoCaWQYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgDIAEoCUgBiAEBEisKCmV4dGVuc2lvbnMYBSABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EjsKC2Z1bGZpbGxtZW50GAYgASgLMiYubWNwX3BheW1lbnRzLnByb2Nlc3Nvci52MS5GdWxmaWxsbWVudBIUCgd2ZXJzaW9uGAcgASgFSAKIAQESGgoNYXBwbGllc190b19pZBgIIAEoCUgDiAEBQggKBl90aXRsZUIOCgxfZGVzY3JpcHRpb25CCgoIX3ZlcnNpb25CEAoOX2FwcGxpZXNfdG9faWRKBAgEEAVSBGtpbmQinQIKDUxpbmVJdGVtSW5wdXQSFgoMbGluZV9pdGVtX2lkGAEgASgJSAASPQoEaXRlbRgCIAEoCzItLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuTGluZUl0ZW1EZWZpbml0aW9uSAASFQoIcXVhbnRpdHkYAyABKAVIAYgBARI0CgVwcmljZRgEIAEoCzIlLm1jcF9wYXltZW50cy5jb21tb24udjEuTGluZUl0ZW1QcmljZRIrCgpleHRlbnNpb25zGAUgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIVCghwcmljZV9pZBgGIAEoCUgCiAEBQgoKCGl0ZW1fcmVmQgsKCV9xdWFudGl0eUILCglfcHJpY2VfaWQi9QMKEkFkZENhcnRMaW5lUmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgBiAEBEi4KBmNhbGxlchgDIAEoCzIeLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FsbGVyEhYKDGxpbmVfaXRlbV9pZBgEIAEoCUgAEj0KBGl0ZW0YBSABKAsyLS5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkxpbmVJdGVtRGVmaW5pdGlvbkgAEhUKCHF1YW50aXR5GAYgASgFSAKIAQESNAoFcHJpY2UYByABKAsyJS5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkxpbmVJdGVtUHJpY2USKwoKZXh0ZW5zaW9ucxgIIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSFQoIY3VycmVuY3kYCSABKAlIA4gBARIRCgR0b29sGAogASgJSASIAQESEwoGcmVhc29uGAsgASgJSAWIAQESFQoIcHJpY2VfaWQYDCABKAlIBogBAUIKCghpdGVtX3JlZkISChBfaWRlbXBvdGVuY3lfa2V5QgsKCV9xdWFudGl0eUILCglfY3VycmVuY3lCBwoFX3Rvb2xCCQoHX3JlYXNvbkILCglfcHJpY2VfaWQihQEKE0FkZENhcnRMaW5lUmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIuQBChVSZW1vdmVDYXJ0TGluZVJlcXVlc3QSDwoHY2FydF9pZBgBIAEoCRIUCgxsaW5lX2l0ZW1faWQYAiABKAkSHAoPaWRlbXBvdGVuY3lfa2V5GAMgASgJSACIAQESLgoGY2FsbGVyGAQgASgLMh4ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DYWxsZXISFQoIcXVhbnRpdHkYBSABKAVIAYgBARITCgZyZWFzb24YBiABKAlIAogBAUISChBfaWRlbXBvdGVuY3lfa2V5QgsKCV9xdWFudGl0eUIJCgdfcmVhc29uIogBChZSZW1vdmVDYXJ0TGluZVJlc3BvbnNlEi8KBGNhcnQYASABKAsyHy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhcnRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZSKlAQoQQ2xlYXJDYXJ0UmVxdWVzdBIPCgdjYXJ0X2lkGAEgASgJEhwKD2lkZW1wb3RlbmN5X2tleRgCIAEoCUgAiAEBEi4KBmNhbGxlchgDIAEoCzIeLm1jcF9wYXltZW50cy5jb21tb24udjEuQ2FsbGVyEhMKBnJlYXNvbhgEIAEoCUgBiAEBQhIKEF9pZGVtcG90ZW5jeV9rZXlCCQoHX3JlYXNvbiKDAQoRQ2xlYXJDYXJ0UmVzcG9uc2USLwoEY2FydBgBIAEoCzIfLm1jcF9wYXltZW50cy5wcm9jZXNzb3IudjEuQ2FydEgAEjIKB3JlZnVzYWwYAiABKAsyHy5tY3BfcGF5bWVudHMuY29tbW9uLnYxLlJlZnVzYWxIAEIJCgdvdXRjb21lIlEKDkdldENhcnRSZXF1ZXN0Eg8KB2NhcnRfaWQYASABKAkSLgoGY2FsbGVyGAIgASgLMh4ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5DYWxsZXIigwEKCUNhcnRFbnRyeRIzCglsaW5lX2l0ZW0YASABKAsyIC5tY3BfcGF5bWVudHMuY29tbW9uLnYxLkxpbmVJdGVtEkEKFXJlcXVpcmVkX2J1eWVyX2ZpZWxkcxgCIAMoDjIiLm1jcF9wYXltZW50cy5jb21tb24udjEuQnV5ZXJGaWVsZCKfAQoEQ2FydBIPCgdjYXJ0X2lkGAEgASgJEjgKCmxpbmVfaXRlbXMYAiADKAsyJC5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhcnRFbnRyeRIVCghjdXJyZW5jeRgDIAEoCUgAiAEBEhgKC2NoZWNrb3V0X2lkGAQgASgJSAGIAQFCCwoJX2N1cnJlbmN5Qg4KDF9jaGVja291dF9pZCKBAQoPR2V0Q2FydFJlc3BvbnNlEi8KBGNhcnQYASABKAsyHy5tY3BfcGF5bWVudHMucHJvY2Vzc29yLnYxLkNhcnRIABIyCgdyZWZ1c2FsGAIgASgLMh8ubWNwX3BheW1lbnRzLmNvbW1vbi52MS5SZWZ1c2FsSABCCQoHb3V0Y29tZWIGcHJvdG8z", [file_google_protobuf_struct, file_mcp_payments_common_v1_common]);
 
 /**
  * Cart messages for `CartService`. A frozen cart refuses every change.
@@ -38,8 +38,8 @@ export const FulfillmentSchema: GenMessage<Fulfillment> = /*@__PURE__*/
   messageDesc(file_mcp_payments_processor_v1_cart, 0);
 
 /**
- * A line item that the merchant defines inline (product, service fee, variable
- * charge, surcharge, or discount) instead of referencing a catalog `product_id`.
+ * A line item that the merchant defines inline (fee, usage item, service,
+ * surcharge, or discount) instead of referencing a registered `line_item_id`.
  * Merchant-private `metadata` never reaches a cart, so it does not travel.
  *
  * @generated from message mcp_payments.processor.v1.LineItemDefinition
@@ -100,19 +100,19 @@ export const LineItemDefinitionSchema: GenMessage<LineItemDefinition> = /*@__PUR
  */
 export type LineItemInput = Message<"mcp_payments.processor.v1.LineItemInput"> & {
   /**
-   * The item of the line: a catalog product id or an inline line item. Send
+   * The item of the line: a registered line item id or an inline line item. Send
    * exactly one member.
    *
    * @generated from oneof mcp_payments.processor.v1.LineItemInput.item_ref
    */
   itemRef: {
     /**
-     * The id of a catalog product.
+     * The id of a registered line item.
      *
-     * @generated from field: string product_id = 1;
+     * @generated from field: string line_item_id = 1;
      */
     value: string;
-    case: "productId";
+    case: "lineItemId";
   } | {
     /**
      * @generated from field: mcp_payments.processor.v1.LineItemDefinition item = 2;
@@ -141,7 +141,7 @@ export type LineItemInput = Message<"mcp_payments.processor.v1.LineItemInput"> &
   extensions?: JsonObject | undefined;
 
   /**
-   * The id of a stored active price of the catalog product in `product_id`.
+   * The id of a stored active price of the registered line item in `line_item_id`.
    * Send exactly one of `price` and `price_id`.
    *
    * @generated from field: optional string price_id = 6;
@@ -182,19 +182,19 @@ export type AddCartLineRequest = Message<"mcp_payments.processor.v1.AddCartLineR
   caller?: Caller | undefined;
 
   /**
-   * The item of the line: a catalog product id or an inline line item. Send
+   * The item of the line: a registered line item id or an inline line item. Send
    * exactly one member.
    *
    * @generated from oneof mcp_payments.processor.v1.AddCartLineRequest.item_ref
    */
   itemRef: {
     /**
-     * The id of a catalog product.
+     * The id of a registered line item.
      *
-     * @generated from field: string product_id = 4;
+     * @generated from field: string line_item_id = 4;
      */
     value: string;
-    case: "productId";
+    case: "lineItemId";
   } | {
     /**
      * @generated from field: mcp_payments.processor.v1.LineItemDefinition item = 5;
@@ -242,7 +242,7 @@ export type AddCartLineRequest = Message<"mcp_payments.processor.v1.AddCartLineR
   reason?: string | undefined;
 
   /**
-   * The id of a stored active price of the catalog product in `product_id`.
+   * The id of a stored active price of the registered line item in `line_item_id`.
    * Send exactly one of `price` and `price_id`.
    *
    * @generated from field: optional string price_id = 12;

@@ -4,7 +4,7 @@
  * `EmitSubscription` versus `EmitCharge`.
  */
 
-import type {LineItem} from '../catalog/prices.js';
+import type {LineItem} from '../line-items/prices.js';
 import {authorizationOf, type AuthorizationSummary, type SessionSubscription} from '../checkout/checkout.js';
 import {subscriptionOf} from '../checkout/handoff.js';
 import {ACTOR} from '../checkout/identities.js';

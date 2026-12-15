@@ -18,7 +18,7 @@ enum RefusalCode {
   REFUSAL_CODE_AP2_PAYMENT_RECEIPT_MISSING = 4;
   REFUSAL_CODE_AP2_PAYMENT_RECEIPT_INVALID = 5;
   REFUSAL_CODE_AP2_PROCESSOR_NOT_ACCEPTED = 6;
-  REFUSAL_CODE_AP2_PRODUCT_UNAVAILABLE = 7;
+  REFUSAL_CODE_AP2_LINE_ITEM_UNAVAILABLE = 7;
   REFUSAL_CODE_AP2_CART_EMPTY = 8;
   REFUSAL_CODE_AP2_CART_FROZEN = 9;
   REFUSAL_CODE_AP2_CART_LINES_CONFLICT = 10;
@@ -256,7 +256,7 @@ message LineItem {
   google.protobuf.Struct extensions = 6;
   int32 quantity = 7;
   LineItemPrice price = 8;
-  // Set exclusively on discount line items (`DiscountProduct` +
+  // Set exclusively on discount line items (`DiscountLineItem` +
   // `DiscountPrice`): the `id` of the target line item in the cart that this
   // discount applies to.
   optional string applies_to_id = 9;

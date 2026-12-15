@@ -91,8 +91,8 @@ export {
   type VariablePriceOptions,
   type VariableRateOptions,
   type VariableUnitRate,
-} from './catalog/prices.js';
-export {type BillingSessionSnapshot, type VariablePriceAdjustment} from './catalog/cart.js';
+} from './line-items/prices.js';
+export {type BillingSessionSnapshot, type VariablePriceAdjustment} from './line-items/cart.js';
 export {
   DiscountLineItem,
   defineLineItem,
@@ -102,7 +102,7 @@ export {
   type LineItemDefinitionInput,
   type LineItemInput,
   type LineItemSyncResult,
-} from './catalog/products.js';
+} from './line-items/line-items.js';
 export {type RequestHeaderContext, type RequestHeaders} from './transport/auth.js';
 export {LaneManagedApiError} from './transport/connect.js';
 export {defineProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from './transport/providers.js';
@@ -168,15 +168,11 @@ export type {
   MandateDeclinedEvent,
   MandateExpiredEvent,
   MandateReauthorizedEvent,
-  OtlpExportLogsServiceRequest,
   SettlementFailedEvent,
   SettlementSucceededEvent,
   SubscriptionCancelledEvent,
   SubscriptionPausedEvent,
   SubscriptionResumedEvent,
-  TelemetryEvent,
-  TelemetryEventsEvent,
-  TelemetryOtlpLogsEvent,
   WebhookEvent,
   WebhookEventMap,
 } from './webhooks/events.js';
@@ -184,7 +180,6 @@ export {createWebhookHandler, type WebhookHandler} from './webhooks/handler.js';
 export {
   verifyWebhook,
   type DisputeWebhookAnswer,
-  type OtlpLogsCallback,
   type SettlementWebhookAnswer,
   type VerifiedWebhook,
   type WebhookAnswer,

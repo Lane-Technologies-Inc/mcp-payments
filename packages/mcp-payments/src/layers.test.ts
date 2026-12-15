@@ -6,7 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 const srcDir = join(__dirname, '.');
 
 const LEAVES = ['lib'];
-const SHARED = ['transport', 'catalog', 'mandates', 'signer', 'checkout', 'webhooks'];
+const SHARED = ['transport', 'line-items', 'mandates', 'signer', 'checkout', 'webhooks'];
 const SIDES = ['client', 'conformance'];
 const ROOT_DATA = ['definitions.ts', 'providers.json'];
 

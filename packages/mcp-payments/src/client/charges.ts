@@ -5,9 +5,9 @@
  */
 
 import {randomUUID} from 'node:crypto';
-import {BillingSessionSnapshot} from '../catalog/cart.js';
-import type {LineItem} from '../catalog/prices.js';
-import {lineFields, type LineItemInput} from '../catalog/products.js';
+import {BillingSessionSnapshot} from '../line-items/cart.js';
+import type {LineItem} from '../line-items/prices.js';
+import {lineFields, type LineItemInput} from '../line-items/line-items.js';
 import {Checkout, authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
 import type {CheckoutHandoffPayload} from '../checkout/handoff.js';
 import {ACTOR, callerToProto} from '../checkout/identities.js';
@@ -186,7 +186,7 @@ function target(options: {checkoutId?: string; sessionId?: string}, rpc: string)
 }
 
 const opening = (on: Extract<Acting, {ok: true}>, options: SessionChargeOptions) => ({
-  resource: on.client.merchant.resource.href,
+  ...(on.client.explicitResource ? {resource: on.client.merchant.resource.href} : {}),
   ...(options.tool !== undefined ? {tool: options.tool, contractHash: on.client.toolContracts.get(options.tool) ?? undefined} : {}),
   ...(options.args !== undefined ? {argsHash: argsHash(options.args)} : {}),
   ...(options.lineItems?.length ? {lineItems: options.lineItems.map(lineFields)} : {}),

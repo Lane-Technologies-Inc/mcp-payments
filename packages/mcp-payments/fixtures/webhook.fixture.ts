@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import type {WebhookEventType} from '../src/definitions.js';
 
 export const WEBHOOK_EVENTS = JSON.parse(readFileSync(new URL('./webhook-events.fixture.json', import.meta.url), 'utf8')) as Record<
-  WebhookEventType | 'telemetry.otlp_logs',
+  WebhookEventType,
   Record<string, unknown>
 >;
 

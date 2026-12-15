@@ -7,7 +7,7 @@
  * automatically wrapped into `McpToolResult`.
  */
 
-import type {BillingSessionSnapshot} from '../catalog/cart.js';
+import type {BillingSessionSnapshot} from '../line-items/cart.js';
 import type {Checkout} from '../checkout/checkout.js';
 import {computeProofHash} from '../checkout/delivery.js';
 import type {StartBillingSessionOptions} from '../checkout/handoff.js';

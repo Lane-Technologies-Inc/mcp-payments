@@ -23,7 +23,9 @@ import {
 import {LANE_PROCESSOR, generateLaneKeyPair, type Provider} from './index.js';
 import {laneMock} from '../fixtures/lane-mock.fixture.js';
 
-const API_KEY = 'sk_test_conformance';
+const CLIENT_ID = 'mcpc_conformance';
+const CLIENT_SECRET = 'mcps_test_conformance';
+const CREDS = {clientId: CLIENT_ID, clientSecret: CLIENT_SECRET};
 const declaring = (services: readonly string[]): Provider => ({
   ...LANE_PROCESSOR,
   processor: create(ProcessorDetailsSchema, {...LANE_PROCESSOR.processor, services: [...services]}),
@@ -59,7 +61,7 @@ describe('runConformance and runServiceConformance', () => {
 
   it('reports every check of a service that the provider does not declare as unsupported, and calls nothing', async () => {
     const mock = laneMock();
-    const report = await runConformance(declaring([]), {apiKey: API_KEY, fetchImpl: mock.fetch});
+    const report = await runConformance(declaring([]), {...CREDS, fetchImpl: mock.fetch});
     expect(report.map((c) => c.status)).toEqual(Array(report.length).fill('unsupported'));
     expect(report.map((c) => c.name)).toEqual(listConformanceChecks().map((c) => c.name));
     expect(mock.calls).toEqual([]);
@@ -67,12 +69,12 @@ describe('runConformance and runServiceConformance', () => {
 
   it('fails a declared service whose rpcs answer no outcome, and a processor that serves a refused key', async () => {
     const mock = laneMock();
-    const report = await runConformance(declaring([CartService.typeName]), {apiKey: API_KEY, fetchImpl: mock.fetch});
+    const report = await runConformance(declaring([CartService.typeName]), {...CREDS, fetchImpl: mock.fetch});
     const byName = Object.fromEntries(report.map((c) => [c.name, c]));
     expect(byName['rpcs.CartService']).toEqual({name: 'rpcs.CartService', status: 'failed', detail: 'AddCartLine answered no outcome'});
     expect(byName['unauthenticated']).toMatchObject({status: 'failed', detail: 'AddCartLine with a refused credential answered undefined, not unauthenticated'});
     expect(byName['cart.round_trip']).toMatchObject({status: 'failed', detail: 'the cart rpc answered undefined'});
-    expect(byName['catalog.round_trip']?.status).toBe('unsupported');
+    expect(byName['line_items.round_trip']?.status).toBe('unsupported');
     expect(byName['processor.session_round_trip']?.status).toBe('unsupported');
   });
 
@@ -149,13 +151,13 @@ describe('runConformance and runServiceConformance', () => {
         });
     });
     await runConformance(declaring([CartService.typeName, CheckoutService.typeName]), {
-      apiKey: API_KEY,
+      ...CREDS,
       resource,
       fetchImpl: mock.fetch,
     });
     expect(seenResources).toContain(resource.href);
     await expect(
-      runConformance(declaring([]), {apiKey: API_KEY, resource: 'https://not-a-url.example/mcp' as unknown as URL}),
+      runConformance(declaring([]), {...CREDS, resource: 'https://not-a-url.example/mcp' as unknown as URL}),
     ).rejects.toThrow(TypeError);
   });
 
@@ -208,7 +210,7 @@ describe('runConformance and runServiceConformance', () => {
         });
     });
     const report = await runConformance(declaring([CartService.typeName, CheckoutService.typeName]), {
-      apiKey: API_KEY,
+      ...CREDS,
       resource,
       signingKeys,
       fetchImpl: mock.fetch,
