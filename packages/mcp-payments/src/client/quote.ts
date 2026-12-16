@@ -26,6 +26,7 @@ import {
   callerOf,
   deriveActor,
   okRefused,
+  settled,
   statusRefused,
   type Acting,
   type ActingCaller,
@@ -350,8 +351,14 @@ async function addLine(
   const {client, caller} = quoteCaller(on);
   if (client.clientSigning && options.priceId !== undefined) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const res = await client.rpc.quote.addQuoteLine({...write(quoteId, caller, options), ...lineFields(options), tool: options.tool});
-  return QuoteSnapshot.fromProto(answered(res.outcome).value);
+  const o = settled(res.outcome);
+  if (o.case !== 'refused') return QuoteSnapshot.fromProto(o.value);
+  const hint = o.errorCode === 'quote_frozen' ? `; ${FROZEN_ADD}` : '';
+  throw Object.assign(new Error(`${o.errorCode}: ${o.message}${hint}`), {code: o.errorCode});
 }
+
+const FROZEN_ADD =
+  'a tool that adds its lines and freezes them in one call runs again after the buyer approves, so pass the lines to freeze({ tool, args, lineItems }) in place of add, and a repeat answers the same frozen quote';
 
 async function removeLine(
   on: ActingCaller,
@@ -557,7 +564,9 @@ export class Quote extends ActorClient {
   /**
    * Adds one line item and answers the quote snapshot. A line item whose id the quote already holds merges
    * into it at the same price type, terms and unit price. Throws `quote_line_items_conflict` for a line item of that id
-   * at any other price, `quote_frozen` on a frozen quote and `line_item_unavailable` on an unknown line item.
+   * at any other price, `quote_frozen` on a frozen quote and `line_item_unavailable` on an unknown line item. A tool
+   * that adds and freezes its lines in one call runs again after the buyer approves, and that add throws `quote_frozen`:
+   * it passes its lines to `freeze({tool, args, lineItems})` instead.
    */
   async add(options: AddLineItemOptions): Promise<QuoteSnapshot> {
     return addLine(await callerOf(this), this.#requireQuoteId('add'), options);

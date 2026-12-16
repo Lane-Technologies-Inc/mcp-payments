@@ -9,6 +9,8 @@ Runnable examples for `@getonlane/mcp-payments` and `@getonlane/mcp-payments-pro
 | [`mcp-use-paid-tool/`](./mcp-use-paid-tool/) | Paid MCP tool built with `mcp-use` | [`src/server.ts`](./mcp-use-paid-tool/src/server.ts) |
 | [`sandbox-server/`](./sandbox-server/) | Minimal Node HTTP MCP server charging against Lane sandbox with `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET` | [`server.mjs`](./sandbox-server/server.mjs) |
 | [`custom-processor/`](./custom-processor/) | Standalone AP2 payment processor implementing `mcp_payments.processor.v1` using only `@getonlane/mcp-payments-proto` | [`src/server.ts`](./custom-processor/src/server.ts), [`provider.json`](./custom-processor/provider.json) |
+| [`multi-service-processor/`](./multi-service-processor/) | Custom payment processor for `@getonlane/mcp-payments`, on a single port or split behind Caddy/Nginx | [`src/services.ts`](./multi-service-processor/src/services.ts), [`src/single-port.ts`](./multi-service-processor/src/single-port.ts), [`src/split-processes.ts`](./multi-service-processor/src/split-processes.ts) |
+| [`oauth-client-server/`](./oauth-client-server/) | OAuth 2.1 protected `mcp-use` 2.x paid MCP server (RFC 9728 metadata, fail-closed `jose` JWT verifier, built-in sandbox-only dev authorization server) paired with a reusable MCP OAuth 2.1 client (DCR, PKCE S256, CIMD, refresh rotation, `client_credentials`) | [`src/oauth-client.ts`](./oauth-client-server/src/oauth-client.ts), [`src/oauth-verifier.ts`](./oauth-client-server/src/oauth-verifier.ts), [`src/app.ts`](./oauth-client-server/src/app.ts) |
 
 ## Quick commands
 

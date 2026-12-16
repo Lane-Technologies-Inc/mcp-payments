@@ -4,6 +4,15 @@ All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Seven scenario templates, one per payment pattern, that run in sandbox with no token and deploy on Manufact.** `templates/` holds `nda-draft` (fixed price), `document-translation` (meter-based pricing on one budget), `accessibility-audit` (hold and capture), `logo-design` (quote-based billing), `image-credits` (buy credits), `court-reservation` (multi-tool cart with retry-safe `add` and a live re-check at checkout) and `saas-subscription` (subscriptions), each on built-in data. They replace `mcp-use-server`, `metered-session`, `async-job`, `quoted-job`, `credit-top-up`, `subscription` and `rec-court-mcp`. Their shared `src/caller.ts` makes each MCP session its own sandbox buyer (`demo:<session id>`, `demo:guest` without a session; `demoSessions()` issues the `Mcp-Session-Id` that `mcp-use` 2.x does not), keeps `DEMO_TOKEN` as an optional stable buyer, and still refuses to start with a live key until `callerFromVerifiedToken` is set. Each template builds with `tsc` and starts with `node dist/server.js`. `oauth-client-server` and `multi-service-processor` move to `examples/`, and the version bump pins `@getonlane/mcp-payments` in `examples/*/package.json` too.
+- **A subscription starter template.** `templates/subscription/` sells a monthly plan on `mcp-use` 2.x: `subscribe` freezes one `price.recurring(1500, 'MONTHLY', {expectedCents: 18000})` line, checks it out, starts the subscription with `emitCharge` on the recurring line after approval, records the entitlement and closes; `subscription_status` reads the merchant's own entitlement store for free; `cancel_subscription` calls `cancelSubscription`; `subscriptionWebhooks(store)` maps `subscription.paused`, `subscription.resumed` and `subscription.cancelled` to the store and ignores an older pause or resume and any change after a cancel. `fixtures/template-processor.fixture.ts` serves `BillingService.EmitSubscription` and `CancelSubscription`, and counts started periods in the budget. The guide is `sell/guides/sell-a-subscription`.
+
+### Changed
+
+- **`Quote.add` on a frozen quote names the one-tool form.** The `quote_frozen` error that `add` throws keeps its `code` and the processor's message, and adds that a tool that adds and freezes its lines in one call runs again after the buyer approves, so it passes its lines to `freeze({ tool, args, lineItems })`. A repeat of that freeze answers the same frozen quote. The behavior of `add` does not change.
+
 ## [0.3.0] - 2026-12-15
 
 ### Breaking

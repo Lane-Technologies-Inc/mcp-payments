@@ -307,9 +307,9 @@ function readOptionalFile(filePath) {
 }
 
 function updateTemplateVersions(pkgRoot, nextVersion, depName = NPM_PKG) {
-  const candidateDirs = [join(pkgRoot, 'templates')];
+  const candidateDirs = [join(pkgRoot, 'templates'), join(pkgRoot, 'examples')];
   if (existsSync(join(pkgRoot, '../../pnpm-workspace.yaml'))) {
-    candidateDirs.push(join(pkgRoot, '../../templates'));
+    candidateDirs.push(join(pkgRoot, '../../templates'), join(pkgRoot, '../../examples'));
   }
   const seen = new Set();
   for (const dirCandidate of candidateDirs) {

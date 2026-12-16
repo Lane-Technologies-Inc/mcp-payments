@@ -62,6 +62,12 @@ prices every cart in USD.
   `quote.freeze({tool, args, ...})`, then `quote.checkout()`. A frozen quote
   refuses `add` with `quote_frozen`; a changed purchase needs a new quote id
   (or `freeze({newCheckout: true})` after a close).
+- **One tool, one purchase: pass the lines to `freeze`, not to `add`.** The
+  agent calls the tool again after the buyer approves, so the handler runs
+  twice. An `add` before `freeze` in that handler throws `quote_frozen` on the
+  second run. `quote.freeze({tool, args, lineItems})` (or `price` with `item`)
+  answers the same frozen quote on a repeat; then `quote.checkout({autoClose:
+  true})`. Use `add` only when several tools build one quote.
 - **The shared cart key is the caller.** Every metered and variable paid tool
   of one `LanePayments` shares one cart per `sub`. Register every such tool
   before the first call. Two `LanePayments` of one merchant with different
@@ -229,7 +235,7 @@ CI/release/mirror automation scripts, `examples/custom-processor/` provides a
 standalone reference starter for the three mandate-only processor services plus
 the wallet `CheckoutService` at each `checkout_url`, using only
 `@getonlane/mcp-payments-proto`, and
-`templates/multi-service-processor/` demonstrates single-port Connect router
+`examples/multi-service-processor/` demonstrates single-port Connect router
 multiplexing and split-process hosting behind Caddy or nginx.
 
 ## Development commands

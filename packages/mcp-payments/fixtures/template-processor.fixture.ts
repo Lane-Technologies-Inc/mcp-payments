@@ -13,14 +13,14 @@ import {
   type FreezeQuoteRequest,
   type LineItemInput,
 } from '@getonlane/mcp-payments-proto/merchant/v1';
-import {AttributionStatus, DisputeEvidenceStatus, ReversalStatus} from '@getonlane/mcp-payments-proto/processor/v1';
+import {AttributionStatus, DisputeEvidenceStatus, ReversalStatus, SubscriptionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {Checkout, authorizationToProto} from '../src/checkout/checkout.js';
 import {authorizedFields, requiredFields} from '../src/checkout/handoff.js';
 import {HandoffStatus} from '../src/definitions.js';
 import {generateLaneKeyPair} from '../src/lib/crypto.js';
-import {instantFromUnixSeconds} from '../src/lib/instant.js';
+import {instantFromUnixSeconds, type Instant} from '../src/lib/instant.js';
 import type {BuyerInfo} from '../src/lib/buyer-fields.js';
-import {CheckoutSessionStatus, CheckoutState, buyerFieldCodec, instantToProto} from '../src/lib/proto.js';
+import {CheckoutSessionStatus, CheckoutState, buyerFieldCodec, instantToProto, type PeriodFrequency} from '../src/lib/proto.js';
 import {definitionOf} from '../src/line-items/line-items.js';
 import {BasePrice, FixedPrice, LINE_ITEM, computeRatedChargeBounds, lineItemFromWire, type LineItem} from '../src/line-items/prices.js';
 import {CartMandate} from '../src/mandates/cart-mandate.js';
@@ -29,6 +29,7 @@ import {CHARGE_USAGE, ChargeReceipt, PaymentReceiptMandate} from '../src/mandate
 import {laneMock} from './lane-mock.fixture.js';
 
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
+const PERIOD_DAYS: Record<PeriodFrequency, number> = {DAILY: 1, WEEKLY: 7, BIWEEKLY: 14, MONTHLY: 30, QUARTERLY: 91, ANNUALLY: 365};
 
 export type HeldCharge = {
   readonly key: string;
@@ -39,6 +40,15 @@ export type HeldCharge = {
   readonly toolName?: string;
   readonly actor: string;
   readonly jws: string;
+};
+
+export type HeldSubscription = {
+  readonly key: string;
+  readonly lineItemId: string;
+  readonly periodCents: number;
+  readonly paidThrough: Instant;
+  readonly actor: string;
+  status: 'active' | 'cancelled';
 };
 
 export type HeldCheckout = {
@@ -52,6 +62,7 @@ export type HeldCheckout = {
   paymentMandateJws?: string;
   paymentReceiptJws?: string;
   readonly charges: HeldCharge[];
+  readonly subscriptions: HeldSubscription[];
   closed?: {orderId: string; proofHash?: string; actor: string};
   cancelled?: {reason?: string; actor: string};
   buyer?: BuyerInfo;
@@ -91,6 +102,7 @@ export async function templateProcessor(resource: URL) {
   const cancels: {checkoutId: string; reason?: string}[] = [];
   const reversals: HeldReversal[] = [];
   const disputeEvidence: HeldDisputeEvidence[] = [];
+  const subscriptionCancels: {checkoutId: string; lineItemId: string; actor: string}[] = [];
   let seq = 0;
 
   const linesOf = (req: FreezeQuoteRequest, quoteKey: string): LineItem[] => {
@@ -110,7 +122,7 @@ export async function templateProcessor(resource: URL) {
   };
 
   const budgetOf = (held: HeldCheckout) => {
-    const recorded = held.charges.reduce((sum, c) => sum + c.amountCents, 0);
+    const recorded = held.charges.reduce((sum, c) => sum + c.amountCents, 0) + held.subscriptions.reduce((sum, s) => sum + s.periodCents, 0);
     return {
       budgetCents: held.cart.maximum_total_cents,
       recordedCents: recorded,
@@ -135,6 +147,17 @@ export async function templateProcessor(resource: URL) {
     if (!held) return refusal(RefusalCode.NOT_FOUND, 'no such checkout');
     const who = actorOf(actor);
     return who === 'merchant' || who === held.sub ? null : refusal(RefusalCode.OWNER_MISMATCH, 'another caller owns the checkout');
+  };
+
+  const subscriptionOf = (s: HeldSubscription) => ({
+    lineItemId: s.lineItemId,
+    status: s.status === 'active' ? SubscriptionStatus.ACTIVE : SubscriptionStatus.CANCELLED,
+    paidThrough: instantToProto(s.paidThrough, 'paid_through'),
+  });
+
+  const recurringLine = (held: HeldCheckout, lineItemId: string) => {
+    const line = held.cart.line_items.find((l) => l.id === lineItemId);
+    return line?.price.type === 'recurring' ? line.price : null;
   };
 
   const amountOf = (held: HeldCheckout, req: EmitChargeRequest): {cents: number; units?: string} | string => {
@@ -237,6 +260,7 @@ export async function templateProcessor(resource: URL) {
             cartJws: await signJws(merchantKey, cart),
             state: CheckoutState.AwaitingApproval,
             charges: [],
+            subscriptions: [],
           };
           checkouts.set(checkoutId, held);
           quotes.set(quoteKey, checkoutId);
@@ -492,6 +516,45 @@ export async function templateProcessor(resource: URL) {
           },
         };
       },
+      emitSubscription: async (req) => {
+        const held = checkouts.get(req.checkoutId);
+        const refused = owned(held, req.actor);
+        if (refused) return refused;
+        if (held!.state === CheckoutState.AwaitingApproval) return refusal(RefusalCode.CHECKOUT_NOT_APPROVED, 'the checkout is not authorized');
+        if (held!.state !== CheckoutState.Authorized) return refusal(RefusalCode.CHECKOUT_CLOSED, `the checkout is ${held!.state}`);
+        const line = recurringLine(held!, req.lineItemId);
+        if (!line) return refusal(RefusalCode.CHARGE_INVALID, `line item "${req.lineItemId}" is not a recurring line`);
+        const key = req.idempotencyKey ?? '';
+        const repeat = held!.subscriptions.find((s) => s.lineItemId === req.lineItemId && s.key === key);
+        if (!repeat && line.amount_cents > budgetOf(held!).remainingCents) return refusal(RefusalCode.CHARGE_INVALID, 'the first period is over the budget');
+        const started = repeat ?? {
+          key,
+          lineItemId: req.lineItemId,
+          periodCents: line.amount_cents,
+          paidThrough: instantFromUnixSeconds(nowSec() + PERIOD_DAYS[line.frequency] * 86_400),
+          actor: actorOf(req.actor),
+          status: 'active' as const,
+        };
+        if (!repeat) held!.subscriptions.push(started);
+        return {
+          outcome: {
+            case: 'recorded' as const,
+            value: {duplicate: Boolean(repeat), subscription: subscriptionOf(started), authorization: authorizationToProto(budgetOf(held!))},
+          },
+        };
+      },
+      cancelSubscription: async (req) => {
+        const held = checkouts.get(req.checkoutId);
+        const refused = owned(held, req.actor);
+        if (refused) return refused;
+        if (!recurringLine(held!, req.lineItemId)) return refusal(RefusalCode.CHARGE_INVALID, `line item "${req.lineItemId}" is not a recurring line`);
+        const sub = held!.subscriptions.find((s) => s.lineItemId === req.lineItemId && s.status === 'active');
+        if (sub) {
+          sub.status = 'cancelled';
+          subscriptionCancels.push({checkoutId: req.checkoutId, lineItemId: req.lineItemId, actor: actorOf(req.actor)});
+        }
+        return {outcome: {case: 'cancelled' as const, value: {checkoutId: req.checkoutId, lineItemId: req.lineItemId}}};
+      },
     });
   });
 
@@ -503,6 +566,7 @@ export async function templateProcessor(resource: URL) {
     cancels,
     reversals,
     disputeEvidence,
+    subscriptionCancels,
     approve: async (checkoutId: string, buyer?: BuyerInfo) => {
       const held = checkouts.get(checkoutId);
       if (!held) throw new Error(`unknown checkout ${checkoutId}`);

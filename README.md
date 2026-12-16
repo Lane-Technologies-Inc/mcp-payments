@@ -189,6 +189,7 @@ A processor or a wallet builds on the wire contract in
 ## More
 
 - Full docs: [docs.getonlane.com/sell/guides/paid-tool](https://docs.getonlane.com/sell/guides/paid-tool) and the [Payments Library reference](https://docs.getonlane.com/api-reference/mcp-payments/overview)
-- [`examples/`](./examples/) and [`templates/`](./templates/): runnable servers and starters
+- [`templates/`](./templates/): seven runnable merchant servers, one per payment pattern (`nda-draft`, `document-translation`, `accessibility-audit`, `logo-design`, `image-credits`, `court-reservation`, `saas-subscription`), that run in sandbox with no token and deploy on Manufact
+- [`examples/`](./examples/): focused examples, including OAuth wiring (`oauth-client-server`) and a custom processor (`multi-service-processor`)
 - [`PROVIDERS.md`](./PROVIDERS.md): processors, wallets and conformance
 - [`AGENTS.md`](./AGENTS.md): instructions for a coding agent

@@ -12,7 +12,7 @@ It requires zero `buf generate` setup, holds zero product catalogs, holds zero s
 | `payment_processor.proto` | `CheckoutService`, `BillingService`, `DisputeService` | This server (or split across processes behind Caddy/nginx) | Sessions, holds/captures, charges, subscriptions, dispute attribution |
 | `wallet/v1/checkout.proto` | `CheckoutService` | This server, at `<baseUrl>/checkouts/<checkout_id>.<mac>` | The picture of the cart, signed `OpenPaymentMandate` approval, decline with a rejection receipt, revoke |
 
-The `checkout_url` is a capability: no API credential guards it, and a URL that this server did not mint answers `NotFound`. See `templates/multi-service-processor/` for running these services multiplexed on one port or split across separate local processes behind Caddy or nginx.
+The `checkout_url` is a capability: no API credential guards it, and a URL that this server did not mint answers `NotFound`. See [`examples/multi-service-processor/`](../multi-service-processor/) for running these services multiplexed on one port or split across separate local processes behind Caddy or nginx.
 
 ## What `src/server.ts` implements
 
