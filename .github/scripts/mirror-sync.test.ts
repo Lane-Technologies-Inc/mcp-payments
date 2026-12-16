@@ -295,7 +295,7 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       mkdirSync(join(monorepo, 'packages/mcp-payments/src/transport'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/bin'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/src'), {recursive: true});
-      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/src'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/nda-draft/src'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/.github/workflows'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/.github/scripts'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
@@ -317,7 +317,7 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       );
       writeFileSync(join(monorepo, 'packages/mcp-payments/templates/README.md'), '# Templates\n');
       writeFileSync(
-        join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/src/server.ts'),
+        join(monorepo, 'packages/mcp-payments/templates/nda-draft/src/server.ts'),
         "import {createLanePayments} from '@getonlane/mcp-payments';\nexport {createLanePayments};\n",
       );
       writeFileSync(
@@ -446,12 +446,12 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       mkdirSync(join(publicRepo, 'packages/mcp-payments/src'), {recursive: true});
       mkdirSync(join(publicRepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
       mkdirSync(join(publicRepo, 'examples/paid-tool'), {recursive: true});
-      mkdirSync(join(publicRepo, 'templates/mcp-use-server'), {recursive: true});
+      mkdirSync(join(publicRepo, 'templates/nda-draft'), {recursive: true});
       writeFileSync(join(publicRepo, 'package.json'), '{"name":"public-root"}\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 1;\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\n');
       writeFileSync(join(publicRepo, 'examples/paid-tool/README.md'), '# Demo\n');
-      writeFileSync(join(publicRepo, 'templates/mcp-use-server/README.md'), '# Template\n');
+      writeFileSync(join(publicRepo, 'templates/nda-draft/README.md'), '# Template\n');
       writeFileSync(join(publicRepo, 'PROVIDERS.md'), '# Registry\n');
       git(publicRepo, ['add', '-A']);
       git(publicRepo, ['commit', '-m', 'chore: base']);
@@ -460,12 +460,12 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       mkdirSync(join(monorepo, 'packages/mcp-payments/src'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments-proto/proto'), {recursive: true});
       mkdirSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool'), {recursive: true});
-      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server'), {recursive: true});
+      mkdirSync(join(monorepo, 'packages/mcp-payments/templates/nda-draft'), {recursive: true});
       writeFileSync(join(monorepo, 'package.json'), '{"name":"monorepo-root"}\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 1;\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/README.md'), '# Demo\n');
-      writeFileSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/README.md'), '# Template\n');
+      writeFileSync(join(monorepo, 'packages/mcp-payments/templates/nda-draft/README.md'), '# Template\n');
       writeFileSync(join(monorepo, 'packages/mcp-payments/PROVIDERS.md'), '# Registry\n');
       git(monorepo, ['add', '-A']);
       git(monorepo, ['commit', '-m', 'chore: mono base']);
@@ -474,7 +474,7 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       writeFileSync(join(publicRepo, 'packages/mcp-payments/src/a.ts'), 'export const A = 2;\n');
       writeFileSync(join(publicRepo, 'packages/mcp-payments-proto/proto/p.proto'), 'syntax = "proto3";\npackage test;\n');
       writeFileSync(join(publicRepo, 'examples/paid-tool/README.md'), '# Demo updated\n');
-      writeFileSync(join(publicRepo, 'templates/mcp-use-server/README.md'), '# Template updated\n');
+      writeFileSync(join(publicRepo, 'templates/nda-draft/README.md'), '# Template updated\n');
       writeFileSync(join(publicRepo, 'PROVIDERS.md'), '# Registry updated\n');
       git(publicRepo, ['add', '-A']);
       git(publicRepo, ['commit', '-m', 'feat: update sdk, proto, examples, and templates']);
@@ -498,7 +498,7 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
       expect(readFileSync(join(monorepo, 'packages/mcp-payments/src/a.ts'), 'utf8')).toContain('A = 2');
       expect(readFileSync(join(monorepo, 'packages/mcp-payments-proto/proto/p.proto'), 'utf8')).toContain('package test');
       expect(readFileSync(join(monorepo, 'packages/mcp-payments/examples/paid-tool/README.md'), 'utf8')).toContain('Demo updated');
-      expect(readFileSync(join(monorepo, 'packages/mcp-payments/templates/mcp-use-server/README.md'), 'utf8')).toContain('Template updated');
+      expect(readFileSync(join(monorepo, 'packages/mcp-payments/templates/nda-draft/README.md'), 'utf8')).toContain('Template updated');
       expect(readFileSync(join(monorepo, 'packages/mcp-payments/PROVIDERS.md'), 'utf8')).toContain('Registry updated');
     } finally {
       rmSync(publicRepo, {recursive: true, force: true});

@@ -47,7 +47,7 @@ describe('applyVersionBump', () => {
     }
   });
 
-  it('syncs the workspace root CHANGELOG and updates hoisted and nested template dependencies', () => {
+  it('syncs the workspace root CHANGELOG and updates hoisted and nested template and example dependencies', () => {
     root = mkdtempSync(join(tmpdir(), 'bump-version-ws-'));
     write('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
     write('CHANGELOG.md', '# Changelog\n\n## [0.1.0] - 2026-12-04\n');
@@ -55,15 +55,15 @@ describe('applyVersionBump', () => {
     write('packages/mcp-payments/src/definitions.ts', "export const LANE_USER_AGENT = 'lane-mcp-payments/0.1.0';\n");
     write('packages/mcp-payments/CHANGELOG.md', '# Changelog\n\n## [0.1.0] - 2026-12-04\n');
     write(
-      'templates/mcp-use-server/package.json',
+      'templates/nda-draft/package.json',
       JSON.stringify({dependencies: {'@getonlane/mcp-payments': '^0.1.0'}}),
     );
     write(
-      'templates/multi-service-processor/package.json',
+      'examples/multi-service-processor/package.json',
       JSON.stringify({dependencies: {'@getonlane/mcp-payments-proto': '^0.1.0'}}),
     );
     write(
-      'packages/mcp-payments/templates/multi-service-processor/package.json',
+      'packages/mcp-payments/examples/multi-service-processor/package.json',
       JSON.stringify({dependencies: {'@getonlane/mcp-payments-proto': '^0.1.0'}}),
     );
     write(
@@ -76,15 +76,15 @@ describe('applyVersionBump', () => {
 
     expect(JSON.parse(readFileSync(join(root, 'packages/mcp-payments-proto/package.json'), 'utf8')).version).toBe('0.2.0');
     expect(
-      JSON.parse(readFileSync(join(root, 'templates/mcp-use-server/package.json'), 'utf8'))
+      JSON.parse(readFileSync(join(root, 'templates/nda-draft/package.json'), 'utf8'))
         .dependencies['@getonlane/mcp-payments'],
     ).toBe('^0.2.0');
     expect(
-      JSON.parse(readFileSync(join(root, 'templates/multi-service-processor/package.json'), 'utf8'))
+      JSON.parse(readFileSync(join(root, 'examples/multi-service-processor/package.json'), 'utf8'))
         .dependencies['@getonlane/mcp-payments-proto'],
     ).toBe('^0.2.0');
     expect(
-      JSON.parse(readFileSync(join(root, 'packages/mcp-payments/templates/multi-service-processor/package.json'), 'utf8'))
+      JSON.parse(readFileSync(join(root, 'packages/mcp-payments/examples/multi-service-processor/package.json'), 'utf8'))
         .dependencies['@getonlane/mcp-payments-proto'],
     ).toBe('^0.2.0');
     expect(readFileSync(join(root, 'CHANGELOG.md'), 'utf8')).toContain('## [0.2.0] - 2026-12-10');
