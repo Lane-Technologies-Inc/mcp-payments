@@ -30,7 +30,7 @@ Run the conformance suite against any running server using `provider.json`:
 ```bash
 npx mcp-payments-conformance \
   --provider ./examples/custom-processor/provider.json \
-  --api-key "$PROCESSOR_API_KEY"
+  --header "authorization: Bearer $PROCESSOR_API_KEY"
 ```
 
 This starter serves only the processor-tier services, which no merchant primitive calls, so it passes the raw
