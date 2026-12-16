@@ -28,7 +28,11 @@ const lane = createLanePayments({
   checkouts. Without a caller, every operation refuses with
   `caller_unauthenticated`.
 - `resource` is the public URL of your MCP server. It is optional for a
-  sandbox credential.
+  sandbox credential, but the hosted card checkout page refuses checkouts from
+  a server that the Lane Console does not know. To take a payment, set
+  `resource` to the public `https` URL of the server, and add that URL in the
+  Console: open the merchant, enter the URL in **Server address**, and press
+  **Add address**. The Console does not accept `localhost` or a URL with a port.
 
 ## Choose a billing shape
 

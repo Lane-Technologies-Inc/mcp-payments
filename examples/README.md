@@ -27,4 +27,9 @@ LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... node examples/sandbox-s
 pnpm test
 ```
 
+The sandbox server answers `payment_required` on `127.0.0.1`, but its checkout link answers 404: the hosted card
+checkout page refuses checkouts from a server that the Lane Console does not know, and the Console accepts only a
+public `https` URL with no port. To pay, forward a public `https` URL to the server with a tunnel, set
+`LANE_MERCHANT_RESOURCE` to it with the `/mcp` path, and add it in the Console as the templates describe.
+
 For full copy-and-deploy project starters, see [`templates/`](../templates/).

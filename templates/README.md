@@ -31,7 +31,10 @@ npm install
 LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... npm run dev
 ```
 
-Then connect MCP Inspector to `http://localhost:3000/mcp` with no header.
+Then connect MCP Inspector to `http://localhost:3000/mcp` with no header. The paid tools answer `payment_required`,
+but the hosted card checkout page refuses checkouts from a server that the Lane Console does not know, and the Console
+accepts only a public `https` URL with no port. To pay from a local run, forward a public `https` URL to port 3000
+with a tunnel, set `RESOURCE` to it, and add it in the Console. Each template README has the steps.
 
 ## Deploy on Manufact
 
@@ -50,7 +53,7 @@ writes a `::notice::` and does nothing.
 Do these once for each template. The Manufact server slug is the template name, for example `nda-draft`.
 
 1. Create a Lane sandbox server credential for the template in the Console (**Keys**), and turn on sandbox
-   payments (**Payouts**).
+   payments (**Payments**).
 2. Create an empty GitHub repository for the template, for example `<org>/manufact-nda-draft`.
 3. Create the Manufact server from that repository: in a clone of it, run
    `npx @mcp-use/cli deploy --name nda-draft --build-command "npm run build" --start-command "npm start"`.
@@ -58,11 +61,14 @@ Do these once for each template. The Manufact server slug is the template name, 
    `npx @mcp-use/cli env set LANE_CLIENT_ID=mcpc_... HOST=0.0.0.0 RESOURCE=https://<server host>/mcp --server nda-draft`,
    and `printf '%s' "$SECRET" | npx @mcp-use/cli env set LANE_CLIENT_SECRET --sensitive --server nda-draft`.
    For `saas-subscription`, optionally add `LANE_WEBHOOK_SECRET` the same way.
-5. In the monorepo settings, set the repository variable for the template to its deploy repo (`owner/name`):
+5. Add the server URL in the Console: open the merchant of the credential from the side menu, enter
+   `https://<server host>/mcp` in **Server address**, and press **Add address**. The hosted card checkout page refuses
+   checkouts from a server that the Console does not know.
+6. In the monorepo settings, set the repository variable for the template to its deploy repo (`owner/name`):
    `MANUFACT_REPO_NDA_DRAFT`, `MANUFACT_REPO_DOCUMENT_TRANSLATION`, `MANUFACT_REPO_ACCESSIBILITY_AUDIT`,
    `MANUFACT_REPO_LOGO_DESIGN`, `MANUFACT_REPO_IMAGE_CREDITS`, `MANUFACT_REPO_COURT_RESERVATION`,
    `MANUFACT_REPO_SAAS_SUBSCRIPTION`.
-6. Set the secrets once for all templates: `MANUFACT_TEMPLATES_REPO_PAT` (a token that can push to the seven deploy
+7. Set the secrets once for all templates: `MANUFACT_TEMPLATES_REPO_PAT` (a token that can push to the seven deploy
    repos) and `MANUFACT_API_KEY` (a Manufact API key that can restart their deployments).
 
 ## Tests

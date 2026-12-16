@@ -13,11 +13,13 @@ Every value comes from built-in data, so the server runs anywhere with no other 
 
 ## Run it in sandbox
 
-Sandbox needs only your Lane sandbox credential. No token and no auth server.
+Sandbox needs only your Lane sandbox credential. No token and no auth server. The checkout link opens only for a
+server URL that you add in the Console, so to pay from `localhost`, read [Pay from a local run](#pay-from-a-local-run)
+before step 5.
 
 1. **Create a server credential** at `https://console.getonlane.com/keys`. Save `LANE_CLIENT_ID`
    (`mcpc_...`) and `LANE_CLIENT_SECRET` (`mcps_test_...`).
-2. **Turn on sandbox payments** in the Console under **Payouts**.
+2. **Turn on sandbox payments** in the Console under **Payments**.
 3. Install and start the server:
 
    ```bash
@@ -28,6 +30,24 @@ Sandbox needs only your Lane sandbox credential. No token and no auth server.
 4. Start MCP Inspector with `npx @modelcontextprotocol/inspector`. Choose the Streamable HTTP transport and
    set the URL to `http://localhost:3000/mcp`. Add no header.
 5. Call `start_audit` with `{"url": "https://harborview-bakery.example/"}`. The result is `payment_required` with a checkout link. Pay on that page with a test card, call `start_audit` again with the same `url`, then call `get_audit` with the `job_id` until it answers `delivered`. To see a released hold, audit `https://unknown-site.example/`.
+
+### Pay from a local run
+
+The hosted card checkout page refuses checkouts from a server that the Lane Console does not know, and the Console
+accepts only a public `https` URL with no port, so it cannot know `localhost`. On `http://localhost:3000/mcp` the paid
+tool still answers `payment_required`, but its checkout link shows "Payment link unavailable", and a Lane Wallet
+approval answers `merchant_not_ready`. To pay from your machine, give the server a public URL:
+
+1. Start a tunnel that forwards a public `https` URL with no port to `localhost:3000`.
+2. Restart the server with `RESOURCE` set to that URL with the `/mcp` path:
+
+   ```bash
+   RESOURCE=https://<tunnel host>/mcp LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... npm run dev
+   ```
+
+3. Add the server URL in the Console as in [Deploy on Manufact](#deploy-on-manufact), with `https://<tunnel host>/mcp`.
+   The Console keeps one server address for each credential, so use a separate sandbox credential for the tunnel.
+4. Set the MCP Inspector URL to `https://<tunnel host>/mcp`, then call the paid tool again.
 
 ### Who the buyer is in sandbox
 
@@ -84,6 +104,10 @@ Manufact, the `mcp-use` cloud, hosts MCP servers. It installs from
    npx @mcp-use/cli deploy --no-github --server accessibility-audit
    ```
 
+5. **Add the server URL in the Console.** Open the merchant of your credential from the side menu of the Lane
+   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**. The hosted
+   card checkout page refuses checkouts from a server that the Console does not know.
+
 To change the secret later, pipe it in so that it stays out of your shell history:
 `printf '%s' "$LANE_CLIENT_SECRET" | npx @mcp-use/cli env set LANE_CLIENT_SECRET --sensitive --server accessibility-audit`.
 
@@ -95,6 +119,9 @@ To change the secret later, pipe it in so that it stays out of your shell histor
    from a clone of that repository. Manufact then builds on each push to the production branch.
 3. Set `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET`, `HOST=0.0.0.0` and `RESOURCE` with
    `npx @mcp-use/cli env set ... --server accessibility-audit` as above.
+4. **Add the server URL in the Console.** Open the merchant of your credential from the side menu of the Lane
+   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**. The hosted
+   card checkout page refuses checkouts from a server that the Console does not know.
 
 ## Go live
 
