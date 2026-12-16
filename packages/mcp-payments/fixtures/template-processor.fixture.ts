@@ -26,10 +26,16 @@ import {BasePrice, FixedPrice, LINE_ITEM, computeRatedChargeBounds, lineItemFrom
 import {CartMandate} from '../src/mandates/cart-mandate.js';
 import {signJws} from '../src/mandates/mandate.js';
 import {CHARGE_USAGE, ChargeReceipt, PaymentReceiptMandate} from '../src/mandates/receipts.js';
+import {LANE_PROCESSOR, LANE_WALLET} from '../src/transport/providers.js';
 import {laneMock} from './lane-mock.fixture.js';
 
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
 const PERIOD_DAYS: Record<PeriodFrequency, number> = {DAILY: 1, WEEKLY: 7, BIWEEKLY: 14, MONTHLY: 30, QUARTERLY: 91, ANNUALLY: 365};
+const LANE_ISSUER = LANE_WALLET.keys!.issuer;
+const HOSTED_ISSUER = LANE_PROCESSOR.processor!.hostedWallet!.issuer;
+
+const acceptedWalletsOf = (req: FreezeQuoteRequest): string[] =>
+  req.supportedPaymentMethods ? [...req.supportedPaymentMethods.wallets, ...(req.supportedPaymentMethods.hostedCard ? [HOSTED_ISSUER] : [])] : [LANE_ISSUER, HOSTED_ISSUER];
 
 export type HeldCharge = {
   readonly key: string;
@@ -175,14 +181,15 @@ export async function templateProcessor(resource: URL) {
     return {cents};
   };
 
-  const authorize = async (held: HeldCheckout) => {
+  const authorize = async (held: HeldCheckout, issuer: string) => {
+    if (!(held.cart.accepted_wallets ?? []).includes(issuer)) throw new Error(`wallet_not_accepted: the cart does not accept ${issuer}`);
     const now = nowSec();
     const jti = `pm_${held.checkoutId}`;
     held.paymentMandateJws = await signJws(walletKey, {
       jwtType: 'mandate+sd-jwt',
       toJwtClaims: () => ({
         vct: 'mandate.payment.open.1',
-        iss: 'https://wallet.example',
+        iss: issuer,
         sub: held.sub,
         aud: PROCESSOR,
         jti,
@@ -245,6 +252,7 @@ export async function templateProcessor(resource: URL) {
             line_items: lines,
             tool_call: {tool_name: req.toolBinding?.tool ?? '', args_hash: req.toolBinding?.argsHash ?? ''},
             accepted_processors: [PROCESSOR],
+            accepted_wallets: acceptedWalletsOf(req),
             ...(req.requiredBuyerFields.length > 0
               ? {requested_buyer_fields: req.requiredBuyerFields.map((f) => buyerFieldCodec.fromProto(f, 'required_buyer_fields'))}
               : {}),
@@ -368,7 +376,12 @@ export async function templateProcessor(resource: URL) {
                 line_items: held!.cart.line_items,
                 accepted_processors: [{processor_client_id: PROCESSOR, name: 'Lane Pay'}],
                 checkout_url: checkoutUrl,
-                wallets: [{wallet_id: 'lane', name: 'Lane Wallet', checkout_url: checkoutUrl, tool: 'lane_wallet.approve_checkout'}],
+                wallets: [
+                  ...(held!.cart.accepted_wallets?.includes(LANE_ISSUER) ? [{wallet_id: 'lane', name: 'Lane Wallet', checkout_url: checkoutUrl, tool: LANE_WALLET.wallet!.approvalMcpTool}] : []),
+                  ...(held!.cart.accepted_wallets?.includes(HOSTED_ISSUER)
+                    ? [{wallet_id: 'hosted', name: 'Hosted Card Checkout', checkout_url: checkoutUrl, approval_url: `${LANE_PROCESSOR.processor!.hostedCheckoutUrl}?checkout_id=${held!.checkoutId}`}]
+                    : []),
+                ],
                 next_step: 'Ask the user to approve payment and retry.',
               }),
             ),
@@ -567,11 +580,11 @@ export async function templateProcessor(resource: URL) {
     reversals,
     disputeEvidence,
     subscriptionCancels,
-    approve: async (checkoutId: string, buyer?: BuyerInfo) => {
+    approve: async (checkoutId: string, buyer?: BuyerInfo, issuer: string = LANE_ISSUER) => {
       const held = checkouts.get(checkoutId);
       if (!held) throw new Error(`unknown checkout ${checkoutId}`);
+      await authorize(held, issuer);
       if (buyer) held.buyer = buyer;
-      await authorize(held);
     },
     only: (): HeldCheckout => {
       if (checkouts.size !== 1) throw new Error(`expected one checkout, found ${checkouts.size}`);

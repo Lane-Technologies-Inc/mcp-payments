@@ -92,7 +92,7 @@ describe('a client of a processor and a wallet that are not Lane', () => {
       headers: {authorization: `Bearer ${KEY}`},
       resource: RESOURCE,
       provider: ACME_PROCESSOR,
-      wallets: [ACME_WALLET],
+      supportedPaymentMethods: [ACME_WALLET],
       fetchImpl,
     });
 
@@ -110,24 +110,24 @@ describe('a client of a processor and a wallet that are not Lane', () => {
     expect((refused as Error).message).not.toContain(LANE_TOOL);
   });
 
-  it('accepts only the Lane wallet when the config names no wallets', async () => {
+  it('accepts only the Lane wallet when the config names no payment methods and the processor hosts no card checkout', async () => {
     let tool = LANE_TOOL;
     const {fetchImpl} = acmeProcessor(() => tool);
     const lane = createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, fetchImpl});
     expect(await failureOf(pay(lane))).toMatchObject({paid: false, stage: 'handoff'});
     tool = ACME_TOOL;
     await expect(pay(lane)).rejects.toThrow(WireError);
-    expect(createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: [], fetchImpl})).toBeDefined();
+    expect(() => createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, supportedPaymentMethods: [], fetchImpl})).toThrow(TypeError);
   });
 
   it.each([
-    ['wallets[0].role', [ACME_PROCESSOR]],
-    ['wallets[1].wallet.approval_mcp_tool', [ACME_WALLET, {...ACME_WALLET, id: 'other', wallet: {approvalMcpTool: ' '}}]],
-    ['wallets[1].wallet.approval_mcp_tool', [ACME_WALLET, {...ACME_WALLET, id: 'other'}]],
-    ['wallets[0].keys', [{...ACME_WALLET, keys: undefined}]],
-  ] as const)('refuses a wallets entry it cannot use with a TypeError that names %s', (field, wallets) => {
+    ['supportedPaymentMethods[0].role', [ACME_PROCESSOR]],
+    ['supportedPaymentMethods[1].wallet.approval_mcp_tool', [ACME_WALLET, {...ACME_WALLET, id: 'other', keys: {...ACME_WALLET.keys!, issuer: 'https://other.example'}, wallet: {approvalMcpTool: ' '}}]],
+    ['supportedPaymentMethods[1] repeats', [ACME_WALLET, {...ACME_WALLET, id: 'other'}]],
+    ['supportedPaymentMethods[0].keys', [{...ACME_WALLET, keys: undefined}]],
+  ] as const)('refuses a payment method it cannot use with a TypeError that names %s', (field, wallets) => {
     const make = () =>
-      createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, wallets: wallets as readonly Provider[]});
+      createLanePayments({headers: {authorization: `Bearer ${KEY}`}, resource: RESOURCE, provider: ACME_PROCESSOR, supportedPaymentMethods: wallets as readonly Provider[]});
     expect(make).toThrow(TypeError);
     expect(make).toThrow(field);
   });

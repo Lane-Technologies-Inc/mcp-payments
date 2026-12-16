@@ -91,14 +91,13 @@ service DisputeService {
 }
 
 message CreateCheckoutRequest {
-  reserved 4 to 7;
-  reserved "save_payment_method", "buyer_id", "card_id", "charge_mode";
+  reserved 3 to 7;
+  reserved "payment_methods", "save_payment_method", "buyer_id", "card_id", "charge_mode";
   string checkout_id = 1;
   // Merchant-signed `CartMandate` compact JWS containing self-contained line item
   // snapshots, prices, `maximum_total_cents`, `requested_buyer_fields`, and
   // `cart_hash`.
   string cart_mandate_jws = 2;
-  repeated PaymentMethodRail payment_methods = 3;
   mcp_payments.common.v1.Actor actor = 8;
 }
 
@@ -260,8 +259,8 @@ message UpdateCheckoutReceiptResponse {
 }
 
 message UpdateCheckoutPricingRequest {
-  reserved 9;
-  reserved "session_owner";
+  reserved 8, 9;
+  reserved "payment_methods", "session_owner";
   string checkout_id = 1;
   optional string idempotency_key = 2;
   repeated VariablePriceAdjustment line_item_prices = 3;
@@ -269,7 +268,6 @@ message UpdateCheckoutPricingRequest {
   optional int64 requested_budget_cents = 5;
   optional string reason = 6;
   optional bool force_approval = 7;
-  repeated PaymentMethodRail payment_methods = 8;
   mcp_payments.common.v1.Actor actor = 10;
 }
 

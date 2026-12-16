@@ -309,7 +309,7 @@ async function liveChecks(wallet: WalletUnderTest, live: LiveWalletProcessor): P
   const lane = createLanePayments({
     provider,
     resource,
-    ...(entry ? {wallets: [entry]} : {}),
+    ...(entry ? {supportedPaymentMethods: [entry]} : {}),
     ...(clientId !== undefined ? {clientId} : {}),
     ...(clientSecret !== undefined ? {clientSecret} : {}),
     ...(headers !== undefined ? {headers} : {}),

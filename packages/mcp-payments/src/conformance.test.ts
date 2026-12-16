@@ -34,7 +34,8 @@ describe('runConformance and runServiceConformance', () => {
   it('lists the checks of the processor suite and filters them by service or domain', () => {
     expect(CONFORMANCE_DOMAINS).toEqual(['merchant', 'payment_processor']);
     expect(CONFORMANCE_SERVICES).toHaveLength(10);
-    expect(listConformanceChecks()).toHaveLength(19);
+    expect(listConformanceChecks()).toHaveLength(20);
+    expect(listConformanceChecks().find((c) => c.name === 'wallet_service.supported_payment_methods')).toMatchObject({domain: 'merchant', services: PAID});
     expect(listConformanceChecks().filter((c) => c.raw).map((c) => c.name)).toEqual([
       'rpcs.processor.CheckoutService',
       'rpcs.processor.BillingService',

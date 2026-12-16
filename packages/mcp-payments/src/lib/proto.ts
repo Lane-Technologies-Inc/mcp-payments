@@ -25,7 +25,6 @@ import {
   CreateCheckoutRequestSchema,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
-  PaymentMethodRail as ProtoPaymentMethodRail,
   ReversalStatus as ProtoReversalStatus,
   SubscriptionStatus as ProtoSubscriptionStatus,
 } from '@getonlane/mcp-payments-proto/processor/v1';
@@ -227,12 +226,6 @@ export const subscriptionStatusCodec = protoEnum('SubscriptionStatus', [
   [ProtoSubscriptionStatus.CANCELLED, 'cancelled'],
 ] as const);
 
-/** Codec for proto `PaymentMethodRail`. */
-export const paymentMethodRailCodec = protoEnum('PaymentMethodRail', [
-  [ProtoPaymentMethodRail.WALLET, 'wallet'],
-  [ProtoPaymentMethodRail.HOSTED_CARD, 'hosted_card'],
-] as const);
-
 /** Codec for proto `CloseStatus`. */
 export const closeStatusCodec = protoEnum('CloseStatus', [
   [ProtoCloseStatus.CLOSED, 'closed'],
@@ -319,8 +312,6 @@ export type PeriodFrequency = CodecValue<typeof recurrenceFrequencyCodec>;
 export type RecurrenceFrequency = 'ON_DEMAND' | PeriodFrequency;
 /** How a line item sync treats registered line items that it leaves out: `upsert` keeps them, and `replace` archives them. */
 export type LineItemSyncMode = CodecValue<typeof lineItemSyncModeCodec>;
-/** One rail that a checkout handoff can offer: `wallet` or `hosted_card`. */
-export type PaymentMethodRail = CodecValue<typeof paymentMethodRailCodec>;
 /** How a close ended: `closed` without a proof hash, and `delivered` with one. */
 export type CloseStatus = CodecValue<typeof closeStatusCodec>;
 /** Outcome status of a checkout reversal or refund. */

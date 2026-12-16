@@ -24,14 +24,6 @@ enum SubscriptionStatus {
   SUBSCRIPTION_STATUS_CANCELLED = 3;
 }
 
-// A way the buyer can approve: a wallet MCP tool, or the hosted wallet page of
-// the processor.
-enum PaymentMethodRail {
-  PAYMENT_METHOD_RAIL_UNSPECIFIED = 0;
-  PAYMENT_METHOD_RAIL_WALLET = 1;
-  PAYMENT_METHOD_RAIL_HOSTED_CARD = 2;
-}
-
 enum ReversalStatus {
   REVERSAL_STATUS_UNSPECIFIED = 0;
   REVERSAL_STATUS_REFUNDED = 1;

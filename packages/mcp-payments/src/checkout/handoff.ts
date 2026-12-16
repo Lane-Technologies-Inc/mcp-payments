@@ -47,13 +47,12 @@ import {
   instantFromProto,
   instantToProto,
   jsonObject,
-  paymentMethodRailCodec,
   subscriptionStatusCodec,
   type BuyerField,
-  type PaymentMethodRail,
   type SignedMandate,
 } from '../lib/proto.js';
 import type {Instant} from '../lib/instant.js';
+import type {PaymentMethod} from '../transport/providers.js';
 import {signedMandatesToProto} from '../signer/signing-hook.js';
 import {Checkout, authorizationOf, authorizationToProto, type AuthorizationSummary, type CheckoutData, type CheckoutSession, type SessionSubscription} from './checkout.js';
 import {ACTOR, type CallerIdentity} from './identities.js';
@@ -116,6 +115,11 @@ export type FreezeOptions<Args = unknown> = FreezeCommon & FreezeLines & ToolBin
 type FreezeCommon = {
   /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `resources`. */
   resource?: URL;
+  /**
+   * The payment methods that this cart accepts, from the `supportedPaymentMethods` of `createLanePayments`. Lane signs
+   * them into the CartMandate. Defaults to the merchant's list; an entry outside it throws `TypeError`.
+   */
+  supportedPaymentMethods?: readonly PaymentMethod[];
   requiredBuyerFields?: readonly BuyerField[];
   /** The budget ceiling that the buyer approves, in integer cents. Defaults to the expected total and must not be less. */
   maximumTotalCents?: number;
@@ -199,7 +203,6 @@ export type ToolBindingOptions<Args> =
  * the handle sends the binding of its own `freeze`.
  */
 export type CheckoutOptions<Args = unknown> = ToolBindingOptions<Args> & {
-  paymentMethods?: readonly PaymentMethodRail[];
   /**
    * The merchant's own opaque id for the user; never an email or other personal data. The first authorized purchase
    * binds it to the buyer of the approving wallet, and Lane refuses a later purchase that another buyer approves with
@@ -485,6 +488,7 @@ export function freezeFields(
     lines: FreezeLinesInput;
     binding?: ToolBinding;
     lineTools?: readonly LineTool[];
+    supportedPaymentMethods?: {wallets: readonly string[]; hostedCard: boolean};
     resource?: URL;
     requiredBuyerFields?: readonly BuyerField[];
     maximumTotalCents?: number;
@@ -513,6 +517,7 @@ export function freezeFields(
           : {case: 'inline', value: {lineItems: lines.lineItems.map(lineFields)}},
     ...(call.binding ? {toolBinding: toolBindingFields(call.binding)} : {}),
     ...(call.lineTools?.length ? {lineTools: call.lineTools.map((l) => ({lineItemId: l.lineItemId, tool: l.tool, contractHash: l.contractHash}))} : {}),
+    ...(call.supportedPaymentMethods ? {supportedPaymentMethods: {wallets: [...call.supportedPaymentMethods.wallets], hostedCard: call.supportedPaymentMethods.hostedCard}} : {}),
     ...(call.resource ? {resource: call.resource.href} : {}),
     requiredBuyerFields: (call.requiredBuyerFields ?? []).map((f) => buyerFieldCodec.toProto(f, 'required_buyer_fields')),
     ...(call.maximumTotalCents !== undefined ? {maximumTotalCents: centsToProto(call.maximumTotalCents, 'maximum_total_cents')} : {}),

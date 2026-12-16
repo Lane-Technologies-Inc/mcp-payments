@@ -234,6 +234,20 @@ message FreezeQuoteRequest {
   // tools. Only with `inline` lines and without `tool_binding`; each entry
   // names a different inline line.
   repeated LineToolBinding line_tools = 15;
+  // The payment methods that the merchant accepts for this cart. The processor
+  // signs them into the CartMandate as `accepted_wallets`, and accepts a
+  // payment mandate only from those wallets. Absent, the cart accepts every
+  // wallet of the processor.
+  SupportedPaymentMethods supported_payment_methods = 16;
+}
+
+// The payment methods of one cart. Send at least one.
+message SupportedPaymentMethods {
+  // The issuers of the wallets whose payment mandate the cart accepts. Each
+  // must be a wallet of the processor.
+  repeated string wallets = 1;
+  // True to accept the processor's hosted card checkout.
+  bool hosted_card = 2;
 }
 
 // A frozen quote: its checkout id and its signed CartMandate.

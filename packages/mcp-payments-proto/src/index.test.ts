@@ -5,8 +5,18 @@ import {create, fromBinary, fromJson, toBinary, toJson} from '@bufbuild/protobuf
 import {describe, expect, it} from 'vitest';
 import {ProviderSchema, RefusalCode, RefusalSchema} from './index.js';
 import {VariablePriceSchema} from './gen/mcp_payments/common/v1/common_pb.js';
-import {ChargeItemSchema, ChargeReceiptSchema, EmitChargeRequestSchema, MERCHANT_SERVICES} from './merchant-v1.js';
-import {CreateCheckoutRequestSchema, PROCESSOR_SERVICES} from './processor-v1.js';
+import {
+  ChargeItemSchema,
+  ChargeReceiptSchema,
+  EmitChargeRequestSchema,
+  FreezeQuoteRequestSchema,
+  MERCHANT_SERVICES,
+  OpenCheckoutRequestSchema,
+  SupportedPaymentMethodsSchema,
+  UpdateCheckoutPricingRequestSchema,
+} from './merchant-v1.js';
+import * as processorV1 from './processor-v1.js';
+import {CreateCheckoutRequestSchema, PROCESSOR_SERVICES, UpdateCheckoutPricingRequestSchema as ProcessorUpdateCheckoutPricingRequestSchema} from './processor-v1.js';
 import {PaymentInstrumentSchema, WALLET_SERVICES} from './wallet-v1.js';
 
 const root = join(__dirname, '..');
@@ -90,6 +100,25 @@ describe('@getonlane/mcp-payments-proto', () => {
       'client_signing',
       'signed_mandates',
     ]);
+  });
+
+  it('freezes a quote with the payment methods that the merchant supports: wallet issuers and the hosted card checkout', () => {
+    expect(FreezeQuoteRequestSchema.field.supportedPaymentMethods.number).toBe(16);
+    expect(SupportedPaymentMethodsSchema.fields.map((f) => [f.name, f.number])).toEqual([
+      ['wallets', 1],
+      ['hosted_card', 2],
+    ]);
+    const req = create(FreezeQuoteRequestSchema, {quoteId: 'q', supportedPaymentMethods: {wallets: ['https://id.getonlane.com'], hostedCard: true}});
+    const decoded = fromBinary(FreezeQuoteRequestSchema, toBinary(FreezeQuoteRequestSchema, req));
+    expect(decoded.supportedPaymentMethods).toMatchObject({wallets: ['https://id.getonlane.com'], hostedCard: true});
+    expect(create(FreezeQuoteRequestSchema, {quoteId: 'q'}).supportedPaymentMethods).toBeUndefined();
+  });
+
+  it('names the payment methods only in the frozen cart: no approval rails on a checkout, a pricing update or a processor checkout', () => {
+    for (const schema of [OpenCheckoutRequestSchema, UpdateCheckoutPricingRequestSchema, CreateCheckoutRequestSchema, ProcessorUpdateCheckoutPricingRequestSchema]) {
+      expect(schema.fields.map((f) => f.name)).not.toContain('payment_methods');
+    }
+    expect(Object.keys(processorV1)).not.toContain('PaymentMethodRail');
   });
 
   it('has no processor_unavailable refusal and refuses a checkout of an unfrozen quote with quote_not_frozen', () => {

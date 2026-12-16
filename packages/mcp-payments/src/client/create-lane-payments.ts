@@ -9,17 +9,17 @@ import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCa
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
-import type {PaymentMethodRail} from '../lib/proto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
 import {hookSigner, keySigner, managedSigner, type SignerConfig} from '../signer/signers.js';
 import {resolveEnvCredentials, type RequestHeaders} from '../transport/auth.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
-import {checkProvider, LANE_PROCESSOR, LANE_WALLET, type Provider} from '../transport/providers.js';
+import {checkProvider, HOSTED_CARD_CHECKOUT, LANE_PROCESSOR, LANE_WALLET, type PaymentMethod, type Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import {answered, bindActor, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
 import {capabilityOf, listedToolContractHash, type Ap2Capability} from './discovery.js';
 import {hasExplicitResource, merchantConfigFrom, type MerchantConfig} from './merchant.js';
+import {checkedPaymentMethods, narrowedPaymentMethods} from './payment-methods.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
 import type {CancelCheckoutResult, CloseCheckoutResult} from './settlement.js';
 import {
@@ -39,7 +39,7 @@ import {webhooksThrough, type LaneWebhooks} from './webhooks.js';
 /**
  * The config of `createLanePayments`. It names the merchant, the processor, optional per-server `clientId` and
  * `clientSecret` credentials (which automatically fall back to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`), custom
- * `headers`, the wallets, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
+ * `headers`, the supported payment methods, and one way to sign. The processor fixes the rest: the store, the issuer keys and the hosted
  * checkout.
  */
 export type LanePaymentsConfig<Ctx = unknown> = {
@@ -62,10 +62,12 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   /** The processor to call: a processor entry of `defineProvider`. Default: `LANE_PROCESSOR`. */
   provider?: Provider;
   /**
-   * The wallets whose approval tool a `payment_required` handoff may name: wallet entries of `defineProvider`, each
-   * with its own tool. `checkout` refuses a handoff that names another tool. Default: `[LANE_WALLET]`.
+   * The payment methods that the merchant accepts: `LANE_WALLET`, `HOSTED_CARD_CHECKOUT` and other wallet entries of
+   * `defineProvider` that the processor registers. Lane signs them into every cart, and the processor refuses an
+   * approval from any other wallet. A paid tool or a freeze can narrow the list, never widen it. Default:
+   * `[LANE_WALLET, HOSTED_CARD_CHECKOUT]`, without `HOSTED_CARD_CHECKOUT` when the processor hosts no wallet.
    */
-  wallets?: readonly Provider[];
+  supportedPaymentMethods?: readonly PaymentMethod[];
   /** The Lane merchant id (`mch_...`). With Lane's signer, it names the key set Lane publishes for the merchant. */
   merchantId?: string;
   /**
@@ -107,11 +109,6 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   variableBudget?: VariableBudget;
   /** A `fetch` to use in place of the global one for every request to the processor. */
   fetchImpl?: typeof fetch;
-  /**
-   * The payment rails the handoff offers, sent on each `checkout` that names none. Default: `['wallet',
-   * 'hosted_card']`; `['wallet']` drops the hosted card form.
-   */
-  paymentMethods?: readonly PaymentMethodRail[];
   /** The signing secrets of the merchant's webhook endpoints and their handlers, for `lane.webhooks`. */
   webhooks?: WebhooksConfig;
 };
@@ -235,6 +232,10 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
   ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
     const contractHash = contractHashOf(this.#client, definition);
     const clientOf = (extra: Ctx) => this.fromContext(extra);
+    if (definition.supportedPaymentMethods !== undefined) {
+      const {provider, supportedPaymentMethods} = this.#client;
+      narrowedPaymentMethods(supportedPaymentMethods, definition.supportedPaymentMethods, 'supportedPaymentMethods', `lane.paidTool "${definition.name}"`, provider);
+    }
     if (definition.price instanceof VariablePrice) {
       const tool = sharedToolOf(definition as VariablePaidToolDefinition, contractHash);
       this.#cart.add(tool);
@@ -298,15 +299,9 @@ export function disputesThrough(rpc: ProcessorClients): LaneMembers['disputes'] 
   };
 }
 
-function walletsOf(wallets: readonly Provider[]): readonly Provider[] {
-  if (!Array.isArray(wallets)) throw new TypeError('createLanePayments takes `wallets` as a list of wallet entries');
-  const tools = new Map<string, number>();
-  for (const [i, w] of wallets.entries()) {
-    const tool = checkProvider(w, `wallets[${i}]`, 'wallet').wallet!.approvalMcpTool;
-    if (tools.has(tool)) throw new TypeError(`wallets[${i}].wallet.approval_mcp_tool repeats the tool of wallets[${tools.get(tool)}]`);
-    tools.set(tool, i);
-  }
-  return Object.freeze([...wallets]);
+function supportedPaymentMethodsOf(methods: readonly PaymentMethod[] | undefined, provider: Provider): readonly PaymentMethod[] {
+  if (methods !== undefined) return checkedPaymentMethods(methods, 'supportedPaymentMethods', 'createLanePayments', provider);
+  return Object.freeze(provider.processor?.hostedWallet ? [LANE_WALLET, HOSTED_CARD_CHECKOUT] : [LANE_WALLET]);
 }
 
 /**
@@ -322,7 +317,8 @@ function walletsOf(wallets: readonly Provider[]): readonly Provider[] {
  * When `signingKeys` or `signer` is set, the processor prepares unsigned canonical mandate claims and returns
  * `SigningRequired`; the client signs locally (private keys never leave the merchant process) and resubmits the
  * compact JWSs. The provider fixes the rest in both modes: the processor, its issuer keys, its hosted card form and
- * its base URL. `wallets` (default: `[LANE_WALLET]`) names the wallets whose approval tool a handoff may name.
+ * its base URL. `supportedPaymentMethods` (default: `[LANE_WALLET, HOSTED_CARD_CHECKOUT]`) names the payment methods
+ * that every cart accepts and a handoff may offer.
  * `clientId` and `clientSecret` (defaulting to `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET` from the environment) attach
  * `authorization: Basic <base64(clientId:clientSecret)>`, and `headers` attaches custom static or dynamic HTTP headers
  * on every outbound RPC.
@@ -331,8 +327,9 @@ function walletsOf(wallets: readonly Provider[]): readonly Provider[] {
  * `kid`, an `alg` outside `ES256`, `EdDSA` and `RS256`, or a `signingJwksUri` that is not https. Also refused:
  * malformed or half-specified `clientId`/`clientSecret` or `headers`, `signingKeys` together with `signer`,
  * `signingJwksUri` without `signingKeys`, a `provider` that `channelFor` refuses (one that is not a processor too), and
- * a `wallets` entry that is not a wallet, that `checkProvider` refuses or that repeats the approval tool of another,
- * with a `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores
+ * a `supportedPaymentMethods` list that is empty or holds an entry that is neither `HOSTED_CARD_CHECKOUT` nor a wallet
+ * that `checkProvider` accepts, that repeats another, or that is `HOSTED_CARD_CHECKOUT` for a processor that hosts no
+ * wallet, with a `TypeError` that names its field. The function reads only the fields of `LanePaymentsConfig`, and ignores
  * every other field.
  */
 export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx> = {}): LanePayments<Ctx> {
@@ -353,7 +350,6 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
     resolveCallId,
     variableBudget,
     fetchImpl,
-    paymentMethods,
     webhooks,
   } = config;
   const provider = config.provider ?? LANE_PROCESSOR;
@@ -370,7 +366,7 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
     headers,
     fetchImpl,
   });
-  const wallets = walletsOf(config.wallets ?? [LANE_WALLET]);
+  const supportedPaymentMethods = supportedPaymentMethodsOf(config.supportedPaymentMethods, provider);
   if (merchantConfig.signingJwksUri && !signingKeys) {
     throw new TypeError('createLanePayments takes `signingJwksUri` only with `signingKeys`: it names where the merchant serves those keys');
   }
@@ -399,9 +395,8 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       merchant: merchantConfig,
       ...(explicitResource ? {explicitResource: true} : {}),
       provider,
-      wallets,
+      supportedPaymentMethods,
       rpc,
-      ...(paymentMethods?.length ? {paymentMethods: [...new Set(paymentMethods)]} : {}),
       signer: activeSigner,
       ...(mode === 'self_managed' ? {clientSigning: true} : {}),
     },

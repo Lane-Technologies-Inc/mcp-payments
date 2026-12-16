@@ -145,9 +145,9 @@ export const UNSIGNABLE_PRICE_ID =
 
 /**
  * Answers the first field of a prepared cart mandate that does not equal the `FreezeQuote` call, or `undefined`:
- * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, the requested
- * buyer fields, the extensions, the expected and maximum budgets, a valid `cart_hash` over the claims, and the line
- * items when the call names them. A prepared line that holds a stored price never passes: the SDK cannot read the
+ * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, an accepted wallet
+ * outside `acceptedWallets`, the requested buyer fields, the extensions, the expected and maximum budgets, a valid
+ * `cart_hash` over the claims, and the line items when the call names them. A prepared line that holds a stored price never passes: the SDK cannot read the
  * stored price, so it signs no amount that Lane alone set. Throws `RangeError` for a line price that its class refuses.
  */
 export function cartMandateMismatch(
@@ -164,6 +164,7 @@ export function cartMandateMismatch(
     expectedTotalCents?: number;
     description?: string;
     acceptedProcessors?: readonly string[];
+    acceptedWallets?: readonly string[];
     requiredBuyerFields?: readonly BuyerField[];
     quoteExtensions?: JsonExtensions;
     expiresInSeconds?: number;
@@ -197,6 +198,7 @@ export function cartMandateMismatch(
           if (audList.length === 0 || audList.some((a) => !expectedProcessors.includes(a))) return 'aud';
         }
       }
+      if (call.acceptedWallets !== undefined && (cart.accepted_wallets ?? []).some((w) => !call.acceptedWallets!.includes(w))) return 'accepted_wallets';
       if (cart.requested_buyer_fields !== undefined) {
         const allowedBuyerFields = new Set<string>(buyerFieldCodec.values);
         if (cart.requested_buyer_fields.some((f) => !allowedBuyerFields.has(f))) return 'requested_buyer_fields';

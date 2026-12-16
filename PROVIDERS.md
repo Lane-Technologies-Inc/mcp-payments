@@ -27,13 +27,13 @@ Load any provider's published JSON entry with `defineProvider` and pass it to `c
 
 ```ts
 import {createLanePayments} from '@getonlane/mcp-payments';
-import {defineProvider} from '@getonlane/mcp-payments/providers';
+import {defineProvider, HOSTED_CARD_CHECKOUT} from '@getonlane/mcp-payments/providers';
 import acmePay from './acme-pay.provider.json' with {type: 'json'};
 import acmeWallet from './acme-wallet.provider.json' with {type: 'json'};
 
 export const lane = createLanePayments({
   provider: defineProvider(acmePay),
-  wallets: [defineProvider(acmeWallet)],
+  supportedPaymentMethods: [defineProvider(acmeWallet), HOSTED_CARD_CHECKOUT],
   headers: {authorization: `Bearer ${process.env.ACME_PAY_API_KEY!}`},
   resource: new URL('https://shop.example/mcp'),
   resolveCaller: (extra) => callerFromAuth(extra),

@@ -6,9 +6,9 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
 
 - `createLanePayments(config)` returns a `LanePayments` root. Its config is
   flat: `resource`, `resources`, `merchantId`, `signingJwksUri`, `clientId`,
-  `clientSecret`, `headers`, `provider`, `wallets`, `signingKeys` or `signer`,
-  `resolveCaller`, `resolveCallId`, `variableBudget`, `paymentMethods`,
-  `fetchImpl` and `webhooks`. `clientId` and `clientSecret` default to
+  `clientSecret`, `headers`, `provider`, `supportedPaymentMethods`,
+  `signingKeys` or `signer`, `resolveCaller`, `resolveCallId`,
+  `variableBudget`, `fetchImpl` and `webhooks`. `clientId` and `clientSecret` default to
   `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`. `resource` is optional for a
   sandbox credential.
 - The root holds `merchant`, `lineItems`, `identities`, `disputes` and
@@ -20,9 +20,13 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   Connect. With `signingKeys` or `signer`, the processor prepares each mandate
   in a `SigningRequired` response, and the SDK checks the claims and signs in
   your process. With neither, Lane signs.
-- `provider` names the processor (default `LANE_PROCESSOR`) and `wallets` the
-  wallets whose approval tool a handoff may name (default `[LANE_WALLET]`).
-  Import both and `defineProvider` from `@getonlane/mcp-payments/providers`.
+- `provider` names the processor (default `LANE_PROCESSOR`).
+  `supportedPaymentMethods` names the payment methods that the merchant
+  accepts (default `[LANE_WALLET, HOSTED_CARD_CHECKOUT]`): Lane signs them into
+  every cart as `accepted_wallets`, and the processor refuses an approval from
+  any other wallet with `wallet_not_accepted`. A `lane.paidTool` definition or
+  `quote.freeze` can narrow the list, never widen it. Import the entries and
+  `defineProvider` from `@getonlane/mcp-payments/providers`.
 
 ## The three billing shapes
 
@@ -181,7 +185,7 @@ the import and the rule when one breaks.
   processor (`channelFor`) and builds typed service clients (`processorClients`).
   Only `transport/`, `client/create-lane-payments.ts` and the root entry points
   import the built-in entries; a codec takes no provider knowledge, and the
-  client checks a handoff against its own `wallets`.
+  client checks a handoff against its own `supportedPaymentMethods`.
 - `@getonlane/mcp-payments-proto` holds the `.proto` contract and generated
   Protobuf-ES v2 bindings. Neither `@getonlane/mcp-payments` nor any server
   shares domain classes or runtime types across the proto boundary; each side

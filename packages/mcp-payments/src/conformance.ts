@@ -79,6 +79,7 @@ const RUNNERS: Readonly<Record<string, (ctx: ConformanceContext) => Promise<void
   'wallet_service.decline': merchant.walletDecline,
   'wallet_service.forged_url': merchant.walletForgedUrl,
   'wallet_service.wallet_not_accepted': merchant.walletNotAccepted,
+  'wallet_service.supported_payment_methods': merchant.walletSupportedPaymentMethods,
   'wallet_service.revoke': merchant.walletRevoke,
   'wallet_service.reauthorization_webhook': merchant.walletReauthorizationWebhook,
   'subscription.lifecycle': merchant.subscriptionLifecycle,
