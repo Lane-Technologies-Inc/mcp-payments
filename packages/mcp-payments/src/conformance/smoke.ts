@@ -1,7 +1,6 @@
 /**
- * @file Packaged SDK and consumer smoke checks combined into the conformance harness (`runSmokeChecks`), verifying
- * package exports, removed subpaths, zero-network client construction, custom signing hooks, catalog/pricing/usage
- * helpers, binary protobuf round-trips, and the `./providers/conformance` surface.
+ * @file The smoke checks of the packaged SDK. They import the published entry points and run the SDK with no network
+ * call.
  */
 
 import type {QuoteSnapshot} from '../line-items/quote.js';
@@ -82,7 +81,7 @@ const REMOVED_EXPORTS: readonly string[] = [
   'DiscountPrice',
 ];
 
-/** Minimal concrete `AP2Mandate` subclass used to verify custom `SignerConfig` signing hooks in smoke checks. */
+/** An `AP2Mandate` that the smoke checks sign through a custom `SignerConfig` hook. */
 class SmokeMandate extends AP2Mandate<'smoke'> {
   get kind() {
     return 'smoke' as const;
@@ -147,10 +146,7 @@ async function runSmokeCheck(name: string, fn: () => Promise<void> | void): Prom
   }
 }
 
-/**
- * Runs the packaged SDK and consumer smoke checks (`smoke.*`) without making any network calls and returns an
- * aggregated `ConformanceReport`.
- */
+/** Runs the packaged SDK smoke checks (`smoke.*`) with no network calls and answers their `ConformanceReport`. */
 export async function runSmokeChecks(): Promise<ConformanceReport> {
   const checks: ConformanceCheck[] = [];
 
@@ -162,7 +158,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         try {
           await import(specifier);
           stillPresent.push(sub);
-        } catch { // best-effort: a bad input is a refusal, not an error
+        } catch { // best-effort: a removed subpath fails to import
           continue;
         }
       }

@@ -1,8 +1,6 @@
 /**
- * @file The metered and variable forms of `lane.paidTool`: every such paid tool of one `LanePayments` shares one cart
- * per caller (`SharedCart`), which the buyer approves once with a budget. Each call draws its charges on the lines of
- * its tool, each with the proof hash of the call. Built only from `freezeQuote`, `openCheckout`, `emitCharge`,
- * `updatePricing` and `close`.
+ * @file The metered and variable forms of `lane.paidTool`. Every such tool of one `LanePayments` bills one shared cart
+ * per caller, which the buyer approves once with a budget.
  */
 
 import {randomUUID} from 'node:crypto';
@@ -19,16 +17,16 @@ import {freezeQuote, openCheckout, type QuoteNotAdmitted} from './freeze-checkou
 import {PaidCheckout, PaymentNotAdmitted, closeWithRetry} from './quote.js';
 import type {CancelCheckoutResult, CloseCheckoutResult} from './settlement.js';
 
-/** The budget of the shared cart that every metered and variable paid tool of a `LanePayments` draws on. */
+/** The budget of the cart that every metered and variable paid tool of a `LanePayments` shares. */
 export type VariableBudget = {
   /**
-   * The name of the shared cart, 1 to 64 letters, digits, `_` or `-`; its quote id is `paid@<name>`. Two
-   * `LanePayments` of one merchant with different paid tool sets need different names. Default: `shared`.
+   * The name of the shared cart: 1 to 64 letters, digits, `_` or `-`. Its quote id is `paid@<name>`. Two `LanePayments`
+   * of one merchant with different paid tools need different names. Default: `shared`.
    */
   name?: string;
   /** The budget that the buyer approves, in integer cents. Default: 1000. */
   maximumTotalCents?: number;
-  /** How long the buyer has to approve the cart, in seconds. Default: the CartMandate lifetime of Lane. */
+  /** How long the buyer has to approve the cart, in seconds. Default: Lane's CartMandate lifetime. */
   expiresInSeconds?: number;
 };
 
@@ -36,7 +34,7 @@ const DEFAULT_BUDGET_CENTS = 1_000;
 const DEFAULT_CART_NAME = 'shared';
 const CART_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The units of one call of a metered tool: a fixed unit count with no report, or a most that the handler reports up to. */
+/** The units of one call of a metered tool: a fixed count, or the most that the handler may report. */
 type MeteredPerCall =
   | {price: MeteredPrice; unitsPerCall: number | string; maxUnitsPerCall?: never}
   | {price: MeteredPrice; maxUnitsPerCall: number | string; unitsPerCall?: never};
@@ -45,11 +43,11 @@ type MeteredPerCall =
 type OpenPerCall = {price: OpenPrice; unitsPerCall?: never; maxUnitsPerCall?: never};
 
 /**
- * The definition of a metered or variable paid tool: the listed tool whose contract hash its lines bind, the price of
- * its line, an optional catalog or inline `item`, and an optional `callFee`. A `price.metered` price takes
- * `unitsPerCall` (every call bills that many units, with no report) or `maxUnitsPerCall` (the handler reports units);
- * a `price.variable` price bills what the handler reports in cents, up to its `maxCentsPerCharge`. A `callFee` is a
- * `price.metered` price in the unit `call`: it adds a second line, `<line id>:call`, that bills 1 call on every call.
+ * The definition of a metered or variable `lane.paidTool`, whose lines bind the contract hash of the listed tool. A
+ * `price.metered` tool needs `unitsPerCall`, which every call bills with no report, or `maxUnitsPerCall`, the most
+ * units that the handler may report. A `price.variable` tool bills the cents that the handler reports, up to its
+ * `maxCentsPerCharge`. A `callFee` is a `price.metered` price in the unit `call`. It adds a line `<line id>:call` that
+ * bills 1 call on every call.
  */
 export type VariablePaidToolDefinition = {
   name: string;
@@ -62,34 +60,35 @@ export type VariablePaidToolDefinition = {
   requiredBuyerFields?: never;
 } & (MeteredPerCall | OpenPerCall);
 
-/** What a call bills: `units` of a metered line or `cents` of a variable line, on `line` (default: the usage line of the tool). */
+/** What a call bills: `units` of a metered line or `cents` of a variable line. `line` defaults to the usage line. */
 export type VariableCharge = ({units: number | string; cents?: never} | {cents: number; units?: never}) & {line?: string};
 
-/** What a variable paid tool handler receives beside the arguments: the caller, the shared checkout, what is left of the budget, and `charge`. */
+/** What a metered or variable `lane.paidTool` handler receives beside the arguments. */
 export type VariablePaidToolCall = {
   readonly caller: CallerIdentity;
-  /** The authorized shared checkout of the caller, which every variable paid tool of this `LanePayments` draws on. */
+  /** The authorized shared checkout of the caller. */
   readonly quote: PaidCheckout;
   readonly quoteId: string;
   readonly checkoutId: string;
   /** What the budget still admits before this call, in integer cents. */
   readonly remainingCents: number;
   /**
-   * Reports what this call bills; the wrapper bills it after the handler succeeds. A later report for the same line
-   * replaces it. Throws `TypeError` for `units` on a variable line or `cents` on a metered line.
+   * Reports what this call bills on one line. The wrapper bills it after the handler succeeds, and a later report for
+   * the line replaces it. Throws `TypeError` for `units` on a variable line or `cents` on a metered line, and
+   * `RangeError` above the most per call.
    */
   charge(amount: VariableCharge): void;
   /**
-   * Sets the evidence of this call, `sha256:<64 lowercase hex>` from `computeProofHash`, for example of a booking
-   * reference. Default: the proof hash of the tool output. Every charge of the call carries it.
+   * Sets the proof hash that every charge of this call carries, `sha256:<64 lowercase hex>` from `computeProofHash`.
+   * Default: the proof hash of the tool output.
    */
   evidence(proofHash: string): void;
 };
 
-/** The handler of a variable paid tool: runs only once the shared checkout covers the most this call costs. */
+/** The handler of a metered or variable paid tool. It runs only once the budget covers the most this call costs. */
 export type VariablePaidToolHandler<Args> = (args: Args, call: VariablePaidToolCall) => Promise<ToolReturn> | ToolReturn;
 
-/** One line of the shared cart: the tool it pays for, its line item, its rate, and what one call bills on it. */
+/** One line of the shared cart, with what one call bills on it: fixed `units`, or at most `maxCents`. */
 type SharedLine = {
   readonly id: string;
   readonly input: LineItemInput;
@@ -98,8 +97,8 @@ type SharedLine = {
   readonly maxCents: number;
 };
 
-/** One paid tool of the shared cart: its name, its contract hash and its lines, keyed by line item id, its usage line first. */
-export type SharedTool = {
+/** One paid tool of the shared cart. `lines` is keyed by line item id, with the usage line first. */
+type SharedTool = {
   readonly name: string;
   readonly contractHash: string;
   readonly lines: ReadonlyMap<string, SharedLine>;
@@ -113,8 +112,8 @@ const minCents = (tool: SharedTool): number =>
 const maxCents = (tool: SharedTool): number => [...tool.lines.values()].reduce((sum, l) => sum + l.maxCents, 0);
 
 /**
- * Answers the `SharedTool` of `definition` with its contract hash. Throws `TypeError` for units per call on a variable
- * price, a metered price without units per call, and a call fee that is not metered in the unit `call`.
+ * Answers the `SharedTool` of `definition`. Throws `TypeError` for units per call on a variable price, a metered price
+ * without exactly one of `unitsPerCall` and `maxUnitsPerCall`, and a call fee that is not metered in the unit `call`.
  */
 export function sharedToolOf(definition: VariablePaidToolDefinition, contractHash: string): SharedTool {
   const {name, price, item, callFee} = definition;
@@ -147,15 +146,15 @@ export function sharedToolOf(definition: VariablePaidToolDefinition, contractHas
 }
 
 /**
- * The shared cart of the metered and variable paid tools of one `LanePayments`: one quote per caller, `quoteId`, with one
- * variable line per tool line, each bound to the contract hash of its tool, under one budget.
+ * The cart that the metered and variable paid tools of one `LanePayments` share: one quote per caller under one budget,
+ * with one variable line per tool line, each bound to the contract hash of its tool.
  */
 export class SharedCart {
   readonly #tools = new Map<string, SharedTool>();
   readonly #running = new Map<string, Promise<void>>();
   readonly #budgetCents: number;
   readonly #expiresInSeconds?: number;
-  /** The quote id of the cart of every caller, `paid@<name>`. Lane keys a quote by its id and its caller. */
+  /** The quote id of every caller's cart, `paid@<name>`. Lane keys a quote by its id and its caller. */
   readonly quoteId: string;
 
   constructor(budget: VariableBudget = {}) {
@@ -172,7 +171,7 @@ export class SharedCart {
     return this.#budgetCents;
   }
 
-  /** Adds `tool`. Throws `TypeError` for a tool name or line item id that the cart holds, or a most per call over the budget. */
+  /** Throws `TypeError` for a tool name or line item id that the cart holds, or a most per call over the budget. */
   add(tool: SharedTool): void {
     if (this.#tools.has(tool.name)) throw new TypeError(`paid tool "${tool.name}" is already registered`);
     const held = new Set([...this.#tools.values()].flatMap((t) => [...t.lines.keys()]));
@@ -184,7 +183,7 @@ export class SharedCart {
     this.#tools.set(tool.name, tool);
   }
 
-  /** The lines and line tools of the cart, in the order of their line item ids. */
+  /** The lines and line tools of the cart, sorted by line item id. */
   terms(): {lineItems: LineItemInput[]; lineTools: LineTool[]} {
     const bound = [...this.#tools.values()]
       .flatMap((t) => [...t.lines.values()].map((l) => ({line: l, tool: t})))
@@ -195,12 +194,12 @@ export class SharedCart {
     };
   }
 
-  /** The least budget a call can still use: below it the checkout closes. At least 1 cent. */
+  /** The least budget that still pays for some call, at least 1 cent. Below it, the checkout closes. */
   floorCents(): number {
     return Math.max(1, Math.min(...[...this.#tools.values()].map(minCents)));
   }
 
-  /** Runs `call` once every earlier call of the caller `sub` on this cart in this process has settled. */
+  /** Runs `call` after every earlier call of the caller `sub` on this cart in this process has settled. */
   async serially<T>(sub: string, call: () => Promise<T>): Promise<T> {
     const run = (this.#running.get(sub) ?? Promise.resolve()).then(call);
     const settled = run.then(
@@ -215,7 +214,7 @@ export class SharedCart {
     }
   }
 
-  /** Freezes the shared cart of the caller of `on`, with a new checkout when the old one is closed or stale. */
+  /** Freezes the shared cart of the caller, with a new checkout when the old one is closed or stale. */
   freeze(on: ActingCaller) {
     const {lineItems, lineTools} = this.terms();
     return freezeQuote(
@@ -229,8 +228,8 @@ export class SharedCart {
 }
 
 /**
- * Closes the shared checkout of the caller of `client` with a receipt, or cancels it while it awaits approval. Answers
- * `checkout_not_approved` when the caller has no open shared checkout.
+ * Closes the shared checkout of the caller of `client`, or cancels it while it awaits approval. Answers
+ * `checkout_not_approved` when none is open.
  */
 export async function releaseShared(client: CallerClient, cart: SharedCart): Promise<CloseCheckoutResult | CancelCheckoutResult> {
   const quote = client.quote(cart.quoteId);
@@ -298,17 +297,19 @@ const reported = (tool: SharedTool, amount: VariableCharge): {line: SharedLine; 
 };
 
 /**
- * Answers the MCP handler of a variable paid tool on `cart`. It freezes the shared cart of the caller (a new checkout
- * for a closed, stale or expired one, and after a closed old one for a changed cart) and checks it out: without buyer
- * approval it answers the handoff. When what the budget still admits does not cover the most this call costs, it asks
- * for a top-up of the budget on the same checkout and runs no handler. When the wallet declined that top-up, it closes
- * the checkout with what it recorded and answers the handoff of a new cart. After the handler succeeds, it bills what the
- * handler reported (or the units of `unitsPerCall`) on the lines of the tool with a key of the checkout, the line and
- * the call id, and closes the checkout once the budget cannot pay for the least call. A handler error or `isError`
- * result bills nothing and keeps the checkout open. A charge that Lane does not admit after the handler ran answers
- * the output with the answer of Lane after it. Calls of one caller on the cart run one after the other in this
- * process, from the open to the close, so a pre-check sees what an earlier call billed and a close waits for the call
- * that runs; calls of one caller on two processes are not ordered.
+ * Answers the MCP handler of a variable paid tool on `cart`. It freezes and opens the shared cart of the caller, with a
+ * new checkout when the old one is closed, stale or expired or the cart changed, and answers the handoff until the
+ * buyer approves. When the budget left does not cover the most this call costs, it asks for a top-up on the same
+ * checkout, and runs no handler until Lane admits it. After a declined top-up it closes the checkout and opens a new
+ * cart.
+ *
+ * After the handler succeeds, it bills each line under a key of the checkout, the line and the call id, and closes the
+ * checkout once the budget cannot pay for the least call. A thrown error or an `isError` result bills nothing and keeps
+ * the checkout open. When Lane does not admit a charge after the handler ran, the result holds the output, then the
+ * answer of Lane.
+ *
+ * Calls of one caller run one after the other in this process, so each sees what the earlier ones billed and a close
+ * waits for the running call. Calls on two processes are not ordered.
  */
 export function variablePaidTool<Args, Ctx>(
   clientOf: (extra: Ctx) => CallerClient,
@@ -394,9 +395,9 @@ export function variablePaidTool<Args, Ctx>(
 }
 
 /**
- * Answers the call id of an MCP request handler context: its session id and request id, or `undefined` without a
- * session id or a request id. A stateless transport has no session id, and its JSON-RPC ids restart for each client,
- * so the request id alone would give two conversations one charge key.
+ * Answers the call id of an MCP request handler context, from its session id and request id, or `undefined` without
+ * either one. JSON-RPC ids restart for each client, so on a stateless transport the request id alone would give two
+ * conversations one charge key.
  */
 export function mcpCallId(extra: unknown): string | undefined {
   if (!extra || typeof extra !== 'object') return undefined;

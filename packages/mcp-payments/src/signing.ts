@@ -1,6 +1,5 @@
 /**
- * @file The `@getonlane/mcp-payments/signing` entry point: merchant signing keys (`generateLaneKeyPair`,
- * `exportPublicJwks`), their types, the signing hook config (`SignerConfig`) and `Ap2CryptoError`.
+ * @file The `@getonlane/mcp-payments/signing` entry point, for a merchant that signs its mandates with its own key.
  */
 
 export type {SignerConfig} from './signer/signers.js';

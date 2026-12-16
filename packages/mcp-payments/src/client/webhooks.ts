@@ -1,7 +1,6 @@
 /**
- * @file `lane.webhooks`, the event-driven webhook handler of a `LanePayments` client: verifies Standard Webhooks
- * deliveries, dispatches to registered per-event and wildcard callbacks, and executes dispute and settlement reversal
- * answers over Lane's Connect services.
+ * @file `lane.webhooks`, which verifies Standard Webhooks deliveries, calls the merchant's callbacks and sends their
+ * dispute and settlement answers to Lane.
  */
 
 import {disputeContestToProto, disputeReceiptFromProto} from '../checkout/delivery.js';
@@ -18,7 +17,7 @@ import type {
 } from '../webhooks/verify-webhook.js';
 import {reversalReceiptFromProto} from './settlement.js';
 
-/** The `lane.webhooks` member: an event-driven `WebhookHandler` wired to Lane's dispute and settlement RPCs. */
+/** The `lane.webhooks` member, a `WebhookHandler` that sends dispute and settlement answers to Lane. */
 export type LaneWebhooks = WebhookHandler<true>;
 
 function rpcRefusalAnswer(outcome: {case: string | undefined; value?: unknown}): WebhookAnswer {
@@ -58,9 +57,8 @@ async function executeLaneAction(rpc: ProcessorClients, event: WebhookEvent, ans
 }
 
 /**
- * Builds `lane.webhooks`: an event-driven `WebhookHandler` backed by `webhooks.secret`,
- * wired to submit dispute answers (`dispute.evidence_requested:<dispute_id>`) and settlement reversals
- * (`<event>:<checkout_id>`) through `rpc`.
+ * Builds `lane.webhooks`. It sends dispute answers and settlement reversals through `rpc`, with the idempotency keys
+ * `dispute.evidence_requested:<dispute_id>` and `<event>:<checkout_id>`.
  */
 export function webhooksThrough(rpc: ProcessorClients, config: WebhooksConfig | undefined): LaneWebhooks {
   return new WebhookHandler<true>(config, (event, answer) => executeLaneAction(rpc, event, answer));

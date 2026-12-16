@@ -1,6 +1,5 @@
 /**
- * @file Canonical JSON text, JSON value types and validation of structured JSON `extensions` maps. Part of the `lib`
- * leaf; hashes, mandates, products and carts use them.
+ * @file Canonical JSON text, the JSON value types, and the validation of `extensions` maps.
  */
 
 import {MAX_EXTENSIONS_BYTES, MAX_EXTENSIONS_DEPTH} from '../definitions.js';
@@ -12,7 +11,7 @@ function jsonString(value: string): string {
   return JSON.stringify(value);
 }
 
-/** Deterministic RFC 8785 (JCS)-compatible canonical JSON serializer. */
+/** Answers RFC 8785 canonical JSON text. It drops an `undefined` member, which `canonicalJson` refuses. */
 export function stableJson(value: unknown): string {
   if (typeof value === 'number' && !Number.isFinite(value)) throw new RangeError('JSON has no NaN or Infinity');
   if (typeof value === 'string') return jsonString(value);
@@ -35,11 +34,9 @@ const isPlainObject = (value: object): boolean => {
 };
 
 /**
- * Answers the RFC 8785 (JCS) canonical JSON text of a plain JSON value: object keys in UTF-16 code unit order, numbers
- * in the ECMAScript form, strings escaped as `JSON.stringify` does. Throws `TypeError` that names the path of a value
- * that is not plain JSON (a `Date`, a `Map`, a `Set`, a class instance, `undefined`, a hole in an array, a `bigint`, a
- * function, a symbol, a number that is not finite, or a string or key with a lone surrogate). The message never holds
- * the value.
+ * Answers the RFC 8785 canonical JSON text of a plain JSON value. Throws `TypeError` that names the path of a value
+ * that is not plain JSON, such as a `Date`, a class instance, `undefined`, a hole in an array, a `bigint`, a symbol
+ * key, a number that is not finite, or a string or key with a lone surrogate. The message never holds the value.
  */
 export function canonicalJson(value: unknown, path = '$'): string {
   const refuse = (what: string) => new TypeError(`${path} is ${what}, not plain JSON`);
@@ -77,18 +74,16 @@ export function canonicalJson(value: unknown, path = '$'): string {
   }
 }
 
-/** A JSON scalar: a string, a finite number, a boolean or `null`. */
+/** A JSON scalar, where a number is finite. */
 export type JsonPrimitive = string | number | boolean | null;
-/** Any JSON value: a scalar, a read-only array or a read-only object of JSON values. */
+/** Any JSON value. */
 export type JsonValue = JsonPrimitive | readonly JsonValue[] | {readonly [key: string]: JsonValue};
 
 /**
- * Structured buyer- and processor-visible JSON data extensions (e.g.
- * `{ "com.acme.travel/v1": { origin: "SFO", destination: "JFK", seat: "12A" } }`).
- *
- * Unlike merchant-private `metadata` (which is always stripped before signing),
- * `extensions` travel inside `CartMandate`, `CartMandateProduct`, and Lane's store
- * so Lane Pay can parse them server-side and merchants can define products and carts freely.
+ * JSON data that the buyer and the processor see, by namespace, for example
+ * `{"com.acme.travel/v1": {origin: "SFO", destination: "JFK", seat: "12A"}}`. Lane strips the merchant-private
+ * `metadata` before signing, but `extensions` travel in the signed `CartMandate`, its products and Lane's store, so
+ * Lane Pay can read them.
  */
 export type JsonExtensions = Readonly<Record<string, JsonValue>>;
 
@@ -140,8 +135,8 @@ function normalizeJsonValue(value: unknown, path: string, depth: number, seen: S
 }
 
 /**
- * Validates and clones a JSON data extensions map, enforcing JSON serializability,
- * depth/byte limits, and rejecting forbidden raw card credential keys.
+ * Validates and clones an extensions map. Throws for a value that is not JSON, a map over the depth or byte limit, and
+ * a key that names raw card data. Answers `undefined` for a map with no members.
  */
 export function normalizeJsonExtensions(
   raw: JsonExtensions | Record<string, unknown> | undefined,
@@ -172,7 +167,7 @@ export function normalizeJsonExtensions(
   return out;
 }
 
-/** Shallow-merges two validated `JsonExtensions` objects (overlay wins per namespace key). */
+/** Shallow-merges two `JsonExtensions` maps. The overlay wins per key. */
 export function mergeJsonExtensions(
   base: JsonExtensions | undefined,
   overlay: JsonExtensions | undefined,

@@ -1,6 +1,5 @@
 /**
- * @file AP2 capability discovery and canonical tool contract hashing (`Ap2Capability`, `capabilityOf`,
- * `listedToolContractHash`).
+ * @file The AP2 capability that a merchant may declare, and the contract hash of a listed tool.
  */
 
 import {createHash} from 'node:crypto';
@@ -17,9 +16,8 @@ import type {Provider} from '../transport/providers.js';
 import type {LaneClient} from './base.js';
 
 /**
- * The AP2 capability object in wire form, with snake_case keys, that a merchant may declare under
- * `capabilities.experimental["lane/ap2"]`. `signing_jwks_uri` is URL text, and `accepted_processors` holds
- * processor client ids.
+ * The AP2 capability in wire form that a merchant may declare under `capabilities.experimental["lane/ap2"]`.
+ * `signing_jwks_uri` is URL text, and `accepted_processors` holds processor issuers.
  */
 export type Ap2Capability = {
   version: typeof LANE_AP2_VERSION;
@@ -30,12 +28,7 @@ export type Ap2Capability = {
   hosted_checkout_supported: boolean;
 };
 
-/**
- * Answers the AP2 capability of a merchant: the version `LANE_AP2_VERSION`, the `merchant` role, the signing
- * mode and JWKS URL, the issuer of the processor `provider` as the one accepted processor, and whether the processor
- * hosts a card form.
- */
-export function buildAp2Capability(input: {signingMode: 'managed' | 'self_managed'; signingJwksUri?: string; provider: Provider}): Ap2Capability {
+function buildAp2Capability(input: {signingMode: 'managed' | 'self_managed'; signingJwksUri?: string; provider: Provider}): Ap2Capability {
   return {
     version: LANE_AP2_VERSION,
     roles: ['merchant'],
@@ -46,26 +39,23 @@ export function buildAp2Capability(input: {signingMode: 'managed' | 'self_manage
   };
 }
 
-/** A fixed tool price that a `lane/price` value declares: integer cents, zero or more, in `CURRENCY` (USD). */
-export interface CentsPrice {
+/** A fixed `lane/price` in USD, as integer cents of zero or more. */
+interface CentsPrice {
   cents: number;
   currency: typeof CURRENCY;
 }
 
-/** A tool price that the merchant sets at call time, in USD, with an optional minimum and maximum in integer cents. */
-export interface DynamicPrice {
+/** A `lane/price` that the merchant sets at call time, in USD, with optional bounds in integer cents. */
+interface DynamicPrice {
   dynamic: true;
   minCents?: number;
   maxCents?: number;
 }
 
 /** A validated `lane/price` value: fixed or dynamic. `assertLanePrice` produces it. */
-export type LanePrice = CentsPrice | DynamicPrice;
+type LanePrice = CentsPrice | DynamicPrice;
 
-/**
- * The fields of one tool that its contract hash covers, in local form: the resource URL as text, the name, the
- * description and the schemas, and the Lane tags, price, AP2 block and identity claims.
- */
+/** The fields of one tool that its contract hash covers. */
 interface ToolContractInput {
   resource: string;
   name: string;
@@ -79,8 +69,8 @@ interface ToolContractInput {
 }
 
 /**
- * A `ToolContractInput` in canonical form: schemas without `$schema`, tags and identity claims without repeats
- * and sorted, and the price validated. `canonicalToolContract` produces it.
+ * A `ToolContractInput` in canonical form: schemas without `$schema`, sorted unique tags and identity claims, and a
+ * validated price.
  */
 interface CanonicalToolContract {
   resource: string;
@@ -204,8 +194,8 @@ function listedToolContract(resource: URL, listed: unknown): string | null {
 }
 
 /**
- * Answers the contract hash of a listed tool, `sha256:` and 64 lowercase hex characters: the digest of the priced
- * contract when the tool declares `lane/price`, otherwise the digest of its resource, name, description and schemas.
+ * Answers the contract hash of a listed tool, `sha256:` and 64 lowercase hex characters. It covers the priced contract
+ * when the tool declares `lane/price`, otherwise the resource, name, description and schemas.
  */
 export function listedToolContractHash(resource: URL, listed: {name: string} & Record<string, unknown>): string {
   const declared = listedToolContract(resource, listed);
@@ -220,7 +210,7 @@ export function listedToolContractHash(resource: URL, listed: {name: string} & R
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
-/** Answers the AP2 capability of the record: its signing mode and JWKS URL, and the processor of its provider. */
+/** Answers the AP2 capability of the client's merchant. */
 export function capabilityOf(client: LaneClient): Ap2Capability {
   return buildAp2Capability({
     signingMode: client.signer.mode,

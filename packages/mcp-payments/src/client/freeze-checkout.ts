@@ -1,6 +1,5 @@
 /**
- * @file `freezeQuote` (`QuoteService/FreezeQuote`) and `openCheckout` (`CheckoutService/OpenCheckout`), the two steps
- * that take a quote to an authorized checkout, together with `PaidCheckoutFields` and the non-admitted result shapes.
+ * @file The two steps that take a quote to an authorized checkout: freeze the quote, then open its checkout.
  */
 
 import type {AuthorizationSummary, Checkout} from '../checkout/checkout.js';
@@ -39,10 +38,7 @@ import {
 } from './base.js';
 import {narrowedPaymentMethods, paymentMethodsWire} from './payment-methods.js';
 
-/**
- * The data of a paid answer: the caller, the customer, the verified mandate and receipt, the checkout, the buyer, and
- * the admission state of the authorization window when the processor reports it.
- */
+/** The fields of a paid answer. `authorization` is null when the processor does not report the window. */
 export type PaidCheckoutFields = {
   caller: CallerIdentity;
   customerId?: string;
@@ -53,7 +49,7 @@ export type PaidCheckoutFields = {
   authorization: AuthorizationSummary | null;
 };
 
-/** Handoff outcome of `checkout` when buyer approval is required before the tool can proceed. */
+/** The answer of `checkout` while the buyer has yet to approve. */
 export type ApprovalHandoff = {
   paid: false;
   stage: 'handoff';
@@ -61,7 +57,7 @@ export type ApprovalHandoff = {
   response: McpToolResult;
 };
 
-/** Refusal outcome of `freeze` or `checkout` when Lane or caller auth rejects the request. */
+/** The answer of a refused `freeze` or `checkout`, with its MCP error result. */
 export type QuoteRefused = {
   paid: false;
   stage: 'refused';
@@ -70,10 +66,10 @@ export type QuoteRefused = {
   response: McpToolResult;
 };
 
-/** Any non-paid outcome of `freeze` or `checkout`: a buyer approval handoff or a refusal. */
+/** An answer that is not paid: a handoff or a refusal. */
 export type QuoteNotAdmitted = ApprovalHandoff | QuoteRefused;
 
-/** Answers the refusal outcome of `errorCode` with its MCP result. */
+/** Builds a `QuoteRefused` with its MCP error result. */
 export const quoteRefused = (errorCode: RefusalCode, message: string): QuoteRefused => ({
   paid: false,
   stage: 'refused',
@@ -106,16 +102,15 @@ function paidFields(identity: PaidCheckoutFields['caller'], a: ReturnType<typeof
   };
 }
 
-/** Answers the `line_tools` claims of `lineTools`, in the order of their line item ids, as Lane signs them. */
-export const lineToolClaims = (lineTools: readonly LineTool[]): CartMandateLineTool[] =>
+/** Answers the `line_tools` claims of `lineTools`, sorted by line item id, as Lane signs them. */
+const lineToolClaims = (lineTools: readonly LineTool[]): CartMandateLineTool[] =>
   lineTools
     .map((l) => ({line_item_id: l.lineItemId, tool_name: l.tool, contract_hash: l.contractHash}))
     .sort((a, b) => (a.line_item_id < b.line_item_id ? -1 : a.line_item_id > b.line_item_id ? 1 : 0));
 
 /**
- * Answers the tool binding of `options`: its tool and the hash of its arguments (`{}` when it names none), with
- * `contractHash` when a wrapper tool passes one, or `undefined` when it names no tool. Throws `TypeError` for `args`
- * without `tool`.
+ * Answers the tool binding of `options`, with the hash of its arguments, or of `{}` when it names none. Answers
+ * `undefined` when it names no tool. Throws `TypeError` for `args` without `tool`.
  */
 export function bindingOf(options: {tool?: string; args?: unknown}, contractHash?: string): ToolBinding | undefined {
   if (options.tool === undefined) {
@@ -126,12 +121,11 @@ export function bindingOf(options: {tool?: string; args?: unknown}, contractHash
 }
 
 /**
- * Freezes the quote `quoteId` of the resolved caller and answers the frozen quote: the checkout id that the freeze
- * minted and the signed CartMandate. It binds the tool of `options`, with the contract hash of a wrapper tool when a
- * wrapper passes one; a raw call sends none. A shared cart of wrapper tools binds `lineTools`, one tool and contract
- * hash per line, in place of one tool. The cart accepts the payment methods of `options.supportedPaymentMethods`, which
- * must be methods of the merchant (else `TypeError`), or the merchant's methods. A repeat with the same lines and
- * binding answers the same frozen quote with `duplicate: true`.
+ * Freezes the quote `quoteId` of the caller and answers its checkout id and signed CartMandate. A wrapper tool passes
+ * its `contractHash`. A shared cart passes `lineTools`, one tool and contract hash per line, in place of one tool. The
+ * cart accepts `options.supportedPaymentMethods`, by default every method of the merchant. Throws `TypeError` for a
+ * method that the merchant does not support. A repeat with the same lines and binding answers the same frozen quote
+ * with `duplicate: true`.
  */
 export async function freezeQuote<Args>(
   on: ActingCaller,
@@ -186,9 +180,9 @@ export async function freezeQuote<Args>(
 }
 
 /**
- * Opens the checkout `checkoutId` of a frozen quote for the resolved caller: answers the paid answer that `paid`
- * builds once the buyer approved, the handoff with `args` added back while the buyer has yet to approve, or a refusal.
- * `binding` must equal the binding of the frozen CartMandate. The tool arguments never leave the merchant.
+ * Opens the checkout of a frozen quote. Answers what `paid` builds once the buyer approved, the handoff with `args`
+ * added back until then, or a refusal. `binding` must equal the binding of the frozen CartMandate. Lane gets the hash
+ * of the tool arguments, never the arguments.
  */
 export async function openCheckout<P>(
   on: ActingCaller,

@@ -1,6 +1,5 @@
 /**
- * @file The Connect transport, typed protobuf RPC service clients, and error mapping of the SDK to one processor of
- * the provider registry: `channelFor`, `processorClients`, `LanePaymentsError`, `answerOf` and `refusedError`.
+ * @file The Connect channel from the SDK to one processor: its transport, its service clients and its errors.
  */
 
 import type {DescMethod, DescMethodUnary, DescService, MessageInitShape, MessageShape} from '@bufbuild/protobuf';
@@ -16,7 +15,7 @@ import {buildHeadersInterceptor, type RequestHeaders} from './auth.js';
 import {checkProvider, type Provider} from './providers.js';
 import {SERVICES} from './services.js';
 
-/** The code of an RPC status that a processor answered, in snake case; `unauthorized` stands for `unauthenticated`. */
+/** An RPC status that a processor answered, in snake case. `unauthorized` stands for `unauthenticated`. */
 export type RpcErrorCode =
   | 'canceled'
   | 'unknown'
@@ -39,10 +38,10 @@ export type RpcErrorCode =
 export type LanePaymentsErrorCode = RefusalCode | RequestErrorCode | RpcErrorCode;
 
 /**
- * A Lane request that failed without a Lane answer. `code` is stable: for a refusal it is the refusal code, for a
- * failed call of a Lane service it is the RPC status in snake case (`unavailable`, `deadline_exceeded`, `internal`,
- * …), and `unauthorized` for missing or unknown credentials. `status` is the HTTP status of the refusal code or of the
- * RPC status. `body` holds `{code, message}` for a refusal. `cause` holds the network error when no answer arrived.
+ * A Lane request that failed or that Lane refused. `code` is stable. For a refusal it is the refusal code, and for a
+ * failed call it is the RPC status in snake case, such as `unavailable`, with `unauthorized` for missing or unknown
+ * credentials. `status` is the HTTP status of the refusal code or of the RPC status. `body` holds `{code, message}` for
+ * a refusal. `cause` holds the network error when no answer arrived.
  */
 export class LanePaymentsError extends Error {
   readonly status: number;
@@ -78,9 +77,8 @@ const RPC_ERROR: Record<Code, [RpcErrorCode, number]> = {
 };
 
 /**
- * Answers the `LanePaymentsError` of a failed service call. `Unauthenticated` becomes `unauthorized` with status
- * 401; any other RPC status keeps its name. The message is `<code>: <message of the server>`, and the cause is the
- * cause of the RPC error, never the RPC error itself.
+ * Answers the `LanePaymentsError` of a failed service call. Its cause is the cause of the RPC error, never the RPC
+ * error itself.
  */
 export function laneApiErrorOf(err: unknown): LanePaymentsError {
   const e = ConnectError.from(err);
@@ -121,20 +119,14 @@ const REFUSAL_STATUS: Record<Exclude<RefusalCode | RequestErrorCode, 'unauthoriz
   budget_below_total: 409,
 };
 
-/**
- * Answers the `LanePaymentsError` of a refusal that a catalog, identity or processor call throws: `code` is the
- * refusal code string, `body` is `{code, message}`, the message is `<code>: <message>`, and `status` is the HTTP
- * status that the refusal code maps to, such as 404 for `not_found` and 409 for `checkout_closed`.
- */
-export const refusedError = (r: ProtoRefusal | {code: keyof typeof REFUSAL_STATUS; message: string}): LanePaymentsError => {
+const refusedError = (r: ProtoRefusal | {code: keyof typeof REFUSAL_STATUS; message: string}): LanePaymentsError => {
   const code = typeof r.code === 'number' ? refusalCodeCodec.fromProto(r.code, 'refusal.code') : r.code;
   return new LanePaymentsError(REFUSAL_STATUS[code], `${code}: ${r.message}`, {code, message: r.message}, {code});
 };
 
 /**
- * The options of `channelFor`: optional server `clientId` and `clientSecret` sent as HTTP Basic auth, optional custom
- * `headers` (static map or per-request callback), a `fetch` to use in place of the global one, the timeout of one
- * attempt, and the retry rule.
+ * The options of `channelFor`. The SDK sends `clientId` and `clientSecret` as HTTP Basic auth. `fetchImpl` replaces the
+ * global `fetch`, and `attemptTimeoutMs` limits one attempt.
  */
 export type ChannelOptions = {
   clientId?: string;
@@ -149,10 +141,10 @@ export type ChannelOptions = {
 const RETRYABLE: ReadonlySet<Code> = new Set([Code.Unknown, Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted]);
 
 /**
- * True when a repeat of the call cannot do harm: the rpc is `NO_SIDE_EFFECTS` or `IDEMPOTENT` in the proto, or the
- * request carries a non-blank `idempotency_key`.
+ * True when a retry of the call cannot do harm, because the proto marks the rpc `NO_SIDE_EFFECTS` or `IDEMPOTENT`, or
+ * because the request has a non-blank `idempotency_key`.
  */
-export function retrySafe(method: DescMethod, message: unknown): boolean {
+function retrySafe(method: DescMethod, message: unknown): boolean {
   if (method.idempotency === Level.NO_SIDE_EFFECTS || method.idempotency === Level.IDEMPOTENT) return true;
   const key = (message as {idempotencyKey?: unknown}).idempotencyKey;
   return typeof key === 'string' && key.trim() !== '';
@@ -197,17 +189,14 @@ const retrying =
   };
 
 /**
- * The Connect transport to the processor `provider`, in the binary protobuf format over `fetch`, so it runs where
- * only `fetch` exists. Every call attaches the SDK user agent, the API version of the provider in its version header,
- * optional HTTP Basic `clientId` and `clientSecret` credentials, and any custom `headers`. Each attempt waits at most
- * `attemptTimeoutMs` (`RPC_ATTEMPT_TIMEOUT_MS`). A call that `retrySafe` allows is retried after a network failure (a
- * `TypeError` of `fetch`), a timeout, `unavailable`, `resource_exhausted` or `unknown`, at most `backoff.maxRetries`
- * times with the delays of `BACKOFF`. `internal`, which also stands for an answer that is not the Connect protocol, is
- * never retried.
+ * Answers the Connect transport to the processor `provider`, in the binary protobuf format over `fetch`, so it runs
+ * where only `fetch` exists. Each attempt waits at most `attemptTimeoutMs`, `RPC_ATTEMPT_TIMEOUT_MS` by default. It
+ * retries a call that `retrySafe` allows after a network failure, a timeout, `unavailable`, `resource_exhausted` or
+ * `unknown`, at most `backoff.maxRetries` times. It never retries `internal`, which also stands for an answer that is
+ * not the Connect protocol.
  *
- * Throws a `TypeError` that names the field of the provider when `checkProvider` refuses it as a processor (its
- * `role`, `protocol`, `auth_scheme`, `api_version`, `api_version_header`, `base_url` or `keys`), or when
- * `options.clientId`, `options.clientSecret`, or `options.headers` is malformed.
+ * Throws a `TypeError` that names the field when `checkProvider` refuses `provider` as a processor, or when an option
+ * is malformed.
  */
 export function channelFor(provider: Provider, options: ChannelOptions = {}): Transport {
   checkProvider(provider, 'provider', Role.PROCESSOR);
@@ -229,14 +218,14 @@ export function channelFor(provider: Provider, options: ChannelOptions = {}): Tr
   });
 }
 
-/** One service client speaking native `@getonlane/mcp-payments-proto` messages directly. */
+/** One client of a service, whose methods take and answer `@getonlane/mcp-payments-proto` messages. */
 export type RpcClient<S extends DescService> = {
   readonly [M in keyof S['method']]: S['method'][M] extends DescMethodUnary<infer I, infer O>
     ? (request: MessageInitShape<I>) => Promise<MessageShape<O>>
     : never;
 };
 
-/** One client of each `mcp_payments.processor.v1` service. Each method throws `LanePaymentsError`, never a `ConnectError`. */
+/** One client of each service in `SERVICES`. Each method throws `LanePaymentsError`, never a `ConnectError`. */
 export type ProcessorClients = {
   readonly [K in keyof typeof SERVICES]: RpcClient<(typeof SERVICES)[K]>;
 };
@@ -250,25 +239,22 @@ function rpcClient<S extends DescService>(service: S, transport: Transport): Rpc
   return Object.fromEntries(service.methods.map((m) => [m.localName, call(m)])) as unknown as RpcClient<S>;
 }
 
-/**
- * Answers one client of each `mcp_payments.processor.v1` service over `transport`, speaking generated protobuf messages
- * directly. Each method throws `LanePaymentsError` for an RPC error.
- */
+/** Answers the `ProcessorClients` over `transport`. */
 export function processorClients(transport: Transport): ProcessorClients {
   return Object.fromEntries(Object.entries(SERVICES).map(([key, service]) => [key, rpcClient(service, transport)])) as ProcessorClients;
 }
 
-/** The `outcome` of a response: one member of a oneof, or none. */
+/** The `outcome` of a response, one member of a oneof or none. */
 type Outcome = {case: string | undefined; value?: unknown};
 
-/** The members of `outcome` that are an answer: every member but `refusal`. */
+/** The members of `outcome` that are an answer, every member but `refusal`. */
 export type Answer<O extends Outcome> = Exclude<O, {case: 'refusal' | undefined}>;
 
-/** Throws the `LanePaymentsError` of a response with no `outcome` member, which no Lane service answers. */
+/** Answers the error of a response with no `outcome` member, which no Lane service sends. */
 export const noOutcome = (): LanePaymentsError => new LanePaymentsError(500, 'internal: Lane answered with no outcome', undefined, {code: 'internal'});
 
 /**
- * Answers the answer member of `outcome`. Throws `refusedError` for a refusal, and `LanePaymentsError` with code
+ * Answers the answer member of `outcome`. Throws `LanePaymentsError` with the refusal code for a refusal, and with code
  * `internal` when the response has no member.
  */
 export function answerOf<O extends Outcome>(outcome: O): Answer<O> {

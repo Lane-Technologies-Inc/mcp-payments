@@ -5,7 +5,7 @@ import type {LaneCryptoKey, LaneKeyPair} from '../src/lib/crypto.js';
 import {base64urlSha256} from '../src/lib/common.js';
 import {PaymentReceiptMandate} from '../src/mandates/receipts.js';
 
-export type SdJwtDisclosure = {salt: string; claimName: string; value: unknown; encoded: string; digest: string};
+type SdJwtDisclosure = {salt: string; claimName: string; value: unknown; encoded: string; digest: string};
 
 export function createDisclosure(claimName: string, value: unknown, salt = randomBytes(16).toString('base64url')): SdJwtDisclosure {
   const encoded = Buffer.from(JSON.stringify([salt, claimName, value]), 'utf8').toString('base64url');

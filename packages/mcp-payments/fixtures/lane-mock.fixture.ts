@@ -13,13 +13,13 @@ export const LANE_SERVICES: readonly DescService[] = [...registry].filter(
   (d): d is DescService => d.kind === 'service' && d.typeName.startsWith('mcp_payments.') && !d.typeName.startsWith('mcp_payments.wallet.'),
 );
 
-export type Sent = {url: string; method: string; headers: Headers};
+type Sent = {url: string; method: string; headers: Headers};
 
-export type Served = {rpc: string; request: Record<string, unknown>; response?: Record<string, unknown>};
+type Served = {rpc: string; request: Record<string, unknown>; response?: Record<string, unknown>};
 
 export type LaneMockRegistrar = {service<S extends DescService>(service: S, impl: Partial<ServiceImpl<S>>): LaneMockRegistrar};
 
-export type LaneMock = {
+type LaneMock = {
   transport: Transport;
   fetch: typeof fetch;
   fetchOr(other: typeof fetch): typeof fetch;
@@ -73,7 +73,7 @@ export function laneMock(serve: (registrar: LaneMockRegistrar) => unknown = () =
   };
 }
 
-export function contestOf(req: SubmitDisputeEvidenceRequest): DisputeContest {
+function contestOf(req: SubmitDisputeEvidenceRequest): DisputeContest {
   const files = req.files.map((f, i) => disputeFileFromProto(f, `files[${i}]`));
   return {summary: req.summary, evidence: PROOF_EVIDENCE.fromProto(req.evidence, 'evidence'), ...(files.length > 0 ? {files} : {})};
 }

@@ -20,7 +20,7 @@ import {file_mcp_payments_common_v1_common} from '@getonlane/mcp-payments-proto/
 import {file_mcp_payments_registry_v1_registry} from '@getonlane/mcp-payments-proto/registry/v1';
 import {file_mcp_payments_webhook_v1_webhook} from '@getonlane/mcp-payments-proto/webhook/v1';
 
-export const LANE_FILES = [
+const LANE_FILES = [
   file_mcp_payments_common_v1_common,
   file_mcp_payments_merchant_v1_quote,
   file_mcp_payments_merchant_v1_line_item,
@@ -40,11 +40,6 @@ export const LANE_FILES = [
 
 export const registry = createRegistry(file_google_protobuf_empty, file_google_protobuf_struct, file_google_protobuf_timestamp, ...LANE_FILES);
 
-export const laneMessages = (): DescMessage[] =>
-  [...registry].filter((d): d is DescMessage => d.kind === 'message' && d.typeName.startsWith('mcp_payments.'));
-
-export const laneEnums = () => [...registry].flatMap((d) => (d.kind === 'enum' && d.typeName.startsWith('mcp_payments.') ? [d] : []));
-
 function sampleOf(f: Pick<DescField, 'scalar' | 'enum' | 'message'>, depth: number): unknown {
   if (f.message) return sampleMessage(f.message, depth + 1);
   if (f.enum) return f.enum.values.find((v) => v.number !== 0)!.number;
@@ -63,7 +58,7 @@ function sampleOf(f: Pick<DescField, 'scalar' | 'enum' | 'message'>, depth: numb
 }
 
 /** A message of `desc` with every field set: the first member of each oneof, one item in each list and map. */
-export function sampleMessage(desc: DescMessage, depth = 0): unknown {
+function sampleMessage(desc: DescMessage, depth = 0): unknown {
   if (desc.typeName === 'google.protobuf.Timestamp') return timestampFromMs(Date.UTC(2026, 11, 8, 12, 0, 0, 250));
   if (desc.typeName === 'google.protobuf.Struct') return {a: 1, b: ['x', null, true], c: {d: 1.5}};
   const init: Record<string, unknown> = {};

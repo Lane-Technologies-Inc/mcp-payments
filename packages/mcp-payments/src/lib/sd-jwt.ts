@@ -1,5 +1,5 @@
 /**
- * @file SD-JWT (RFC 9901) decode and verify helpers for AP2 mandates. Part of the `lib` leaf.
+ * @file Decodes and verifies AP2 mandates that are a compact JWS or an RFC 9901 SD-JWT.
  */
 
 import {decodeJwt, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey} from 'jose';
@@ -38,8 +38,8 @@ export function decodeSdJwtClaims(token: string): Record<string, unknown> {
   return claims;
 }
 
-/** The answer of `verifySdJwtMandate`: the claims after the signature and disclosure checks pass. */
-export type VerifiedSdJwtMandate = {
+/** The claims of a token that passed every check of `verifySdJwtMandate`. */
+type VerifiedSdJwtMandate = {
   /** The signed claims merged with every disclosed claim. */
   payload: Record<string, unknown>;
   disclosedClaims: Record<string, unknown>;
@@ -69,11 +69,10 @@ async function verifyKeyBinding(
 }
 
 /**
- * Verifies an AP2 mandate issued as a compact JWS or as an RFC 9901 SD-JWT (`<jws>~<d1>~...~[<kb_jwt>]`).
- * For an SD-JWT it checks `_sd_alg`, that every disclosure digest is committed in `_sd` once, and any
- * trailing `kb+jwt` (`aud`, `sd_hash`, freshness) against `cnf.jwk`. `ignoreTimes` skips every time check (`exp`,
- * `nbf` and the freshness of the `kb+jwt`) and keeps the signature, structure and holder binding checks: it proves a
- * token authentic, never valid now.
+ * Verifies an AP2 mandate that is a compact JWS or an RFC 9901 SD-JWT, `<jws>~<d1>~...~[<kb_jwt>]`. For an SD-JWT, it
+ * checks `_sd_alg`, that `_sd` commits every disclosure digest once, and the `aud`, `sd_hash` and freshness of a
+ * trailing `kb+jwt` signed by `cnf.jwk`. A mandate with `cnf` needs a `kb+jwt`. `ignoreTimes` skips the checks of
+ * `exp`, `nbf` and `kb+jwt` freshness, so it proves a token authentic, not valid now.
  */
 export async function verifySdJwtMandate(
   token: string,
@@ -81,7 +80,7 @@ export async function verifySdJwtMandate(
   options: {
     typ?: string;
     expectedAudience?: string;
-    /** The audience of a trailing `kb+jwt`; defaults to `expectedAudience`. */
+    /** The audience of a trailing `kb+jwt`. Defaults to `expectedAudience`. */
     kbAudience?: string;
     now?: () => number;
     maxKbAgeSeconds?: number;

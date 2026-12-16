@@ -1,5 +1,5 @@
 /**
- * @file Merchant mandate signers: `Signer`, `SignerConfig`, `keySigner`, `hookSigner` and `managedSigner`.
+ * @file The ways to sign the mandates and charge receipts of a merchant, with its own keys, its own hook or Lane.
  */
 
 import {base64url} from 'jose';
@@ -13,26 +13,20 @@ import {LanePaymentsError, answerOf, type ProcessorClients} from '../transport/c
 import type {Provider} from '../transport/providers.js';
 import {jsonObject, mandateKindCodec, type SignableMandateKind} from '../lib/proto.js';
 
-/**
- * Signs the mandates and the charge receipts of one merchant. The SDK has three implementations: `keySigner` signs
- * with the merchant's key pairs, `hookSigner` calls the merchant's signing hook, and `managedSigner` asks Lane to
- * sign over HTTPS.
- *
- * An implementation answers a compact JWS of `signable.toJwtClaims()` with the `typ` `signable.jwtType`, or throws.
- */
+/** Signs the mandates and the charge receipts of one merchant. */
 export type Signer = {
-  /** `self_managed` when the merchant holds the key; `managed` when Lane holds it. */
+  /** `self_managed` when the merchant holds the key, `managed` when Lane holds it. */
   readonly mode: 'self_managed' | 'managed';
   /** Answers the URL of the key set that verifies the JWS, or `undefined` while Lane's signer does not know it. */
   signingJwksUri(): URL | undefined;
-  /** Signs `signable` and answers the compact JWS. */
+  /** Answers the compact JWS of `signable.toJwtClaims()` with the `typ` `signable.jwtType`, or throws. */
   sign(signable: Signable): Promise<string>;
 };
 
 /**
- * Answers the `Signer` of `signingKeys`, whose first pair signs, with the key set that the merchant serves at
- * `signingJwksUri`. Throws `RangeError` for an empty key list, and `TypeError` for a key pair with no `kid` or a URL
- * that is not https or http on localhost.
+ * Answers the `Signer` of `signingKeys`, whose first pair signs. The merchant serves the key set at `signingJwksUri`.
+ * Throws `RangeError` for an empty key list, and `TypeError` for a key pair with no `kid` or a URL that is not https or
+ * http on localhost.
  */
 export function keySigner(signingKeys: LaneKeyPair | readonly LaneKeyPair[], signingJwksUri: URL): Signer {
   const keys = normalizeKeyPairs(signingKeys, 'signingKeys');
@@ -42,16 +36,15 @@ export function keySigner(signingKeys: LaneKeyPair | readonly LaneKeyPair[], sig
 
 /**
  * The merchant's own way to sign, for a key that the SDK never holds, such as a key in a KMS or an HSM. Lane prepares
- * the claims of each mandate and charge receipt; the SDK checks them against the call that the merchant made and
- * refuses a mismatch before the hook signs. The SDK builds the protected header `{alg, kid, typ}` and calls `sign`
- * with the JWS signing input: the ASCII bytes of `BASE64URL(header) || '.' || BASE64URL(payload)`. `sign` answers the
- * raw JWS signature over those bytes: `R || S` (64 bytes) for `ES256`, not DER; 64 bytes for an Ed25519 `EdDSA` key;
- * the RSASSA-PKCS1-v1_5 signature for `RS256`. The hook cannot change what is signed or where the SDK sends it.
+ * the claims, and the SDK refuses claims that do not match the merchant's call before the hook signs. The SDK calls
+ * `sign` with the ASCII bytes of `BASE64URL(header) || '.' || BASE64URL(payload)`, whose header is `{alg, kid, typ}`.
+ * `sign` answers the raw signature over those bytes. For `ES256` that is the 64 bytes of `R || S`, not DER. For an
+ * Ed25519 `EdDSA` key it is 64 bytes, and for `RS256` it is the RSASSA-PKCS1-v1_5 signature.
  */
 export type SignerConfig = {
   /** The `kid` of the public key in the key set at `signingJwksUri`. */
   kid: string;
-  /** The JWS algorithm of the key: `ES256`, `EdDSA` or `RS256`. */
+  /** The JWS algorithm of the key. */
   alg: (typeof ALLOWED_SIG_ALGS)[number];
   /** The public https URL where the merchant serves the key set that holds `kid`. */
   signingJwksUri: URL;
@@ -69,10 +62,9 @@ const encoder = new TextEncoder();
 const segment = (value: unknown): string => base64url.encode(JSON.stringify(value));
 
 /**
- * Answers the `Signer` over the hook `config`. Throws `TypeError` for a hook with no `sign` function, a blank `kid`,
- * or a `signingJwksUri` that is not a `URL` on https (or http on localhost), and `RangeError` for an `alg` outside
- * `ALLOWED_SIG_ALGS`. Each `sign` rejects with `Ap2CryptoError` when the hook answers no `Uint8Array`, or one whose
- * length no signature of `alg` has.
+ * Answers the `Signer` over the hook `config`. Throws `RangeError` for an `alg` outside `ALLOWED_SIG_ALGS`, and
+ * `TypeError` for any other malformed field. Each `sign` rejects with `Ap2CryptoError` when the hook answers no
+ * `Uint8Array`, or one whose length no signature of `alg` has.
  */
 export function hookSigner(config: SignerConfig): Signer {
   if (typeof config?.sign !== 'function') throw new TypeError('createLanePayments: `signer.sign` must be a function');
@@ -106,16 +98,15 @@ const KINDS = [
   [DeliveryAttestationMandate, 'delivery_attestation'],
 ] as const satisfies readonly (readonly [unknown, SignableMandateKind])[];
 
-/** Answers the key set of `merchantId` that `provider` publishes, or `undefined` when it publishes none. */
 function merchantJwksOf(provider: Provider, merchantId: string | undefined): URL | undefined {
   const template = provider.keys?.merchantJwksUrl;
   return merchantId && template ? new URL(template.replace('{merchant_id}', encodeURIComponent(merchantId))) : undefined;
 }
 
 /**
- * Answers a thin `Signer` that asks the host of `provider` to sign through `rpc.mandateSigning.signMandate`. Its key set
- * URL is `signingJwksUri`, else the merchant key set that the provider publishes for `merchantId`, else the one that the
- * processor answers with its first signature.
+ * Answers a `Signer` that asks the host of `provider` to sign through `rpc.mandateSigning.signMandate`. Its key set URL
+ * is `signingJwksUri`, else the one that `provider` publishes for `merchantId`, until the processor answers a signature
+ * with a URL, which replaces it.
  */
 export function managedSigner(options: {
   rpc: {mandateSigning: Pick<ProcessorClients['mandateSigning'], 'signMandate'>};

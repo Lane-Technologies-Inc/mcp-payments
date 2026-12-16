@@ -1,7 +1,5 @@
 /**
- * @file Delivery proof hashing (`computeProofHash`), the byte-exact `PROOF_EVIDENCE` protobuf helper, and dispute
- * submission types and protobuf conversions (`DisputeEvidenceFile`, `DisputeContest`, `SubmitDisputeEvidenceInput`,
- * `SubmitDisputeEvidenceResult`).
+ * @file Delivery proof hashing, and the dispute evidence types with their byte-exact protobuf conversions.
  */
 
 import {createHash} from 'node:crypto';
@@ -30,28 +28,26 @@ import {
 } from '../lib/proto.js';
 
 /**
- * The evidence of a delivery that the merchant keeps and hashes into a proof hash: the bytes of the delivered file, the
- * tool output, a carrier tracking number, a booking or confirmation reference, or an execution log. Bytes, a string,
- * or a plain JSON object or array.
+ * The evidence of a delivery that the merchant keeps and hashes into a proof hash, such as the delivered file, the tool
+ * output, a carrier tracking number or an execution log.
  */
 export type ProofEvidence = Uint8Array | string | {readonly [key: string]: JsonValue} | readonly JsonValue[];
 
 /**
- * Answers the bytes that a proof hash covers and that a dispute sends: bytes as they are, a string as UTF-8, and JSON
- * as its RFC 8785 canonical text in UTF-8. Throws `TypeError` that names the path of a value that is not plain JSON,
- * and for a string with a lone surrogate.
+ * Answers the text that a proof hash covers, a string as it is, or JSON as its RFC 8785 canonical text. Throws
+ * `TypeError` that names the path of a value that is not plain JSON, and for a string with a lone surrogate.
  */
-export function proofEvidenceText(evidence: Exclude<ProofEvidence, Uint8Array>): string {
+function proofEvidenceText(evidence: Exclude<ProofEvidence, Uint8Array>): string {
   const canonical = canonicalJson(evidence);
   return typeof evidence === 'string' ? evidence : canonical;
 }
 
 /**
- * Answers the `sha256:<64 lowercase hex>` proof hash of `evidence`, which `closeCheckout`, `withReceipt` and
- * `updateCheckoutReceipt` take as `proofHash`. It hashes bytes as they are, a string as UTF-8, and a JSON object or
- * array as its RFC 8785 canonical text, the bytes that a dispute sends for the same evidence. Throws `TypeError` that
- * names the path of a value that is not plain JSON (a `Date`, a `Map`, a `Set`, a class instance, `undefined`, a
- * `bigint`, a function, a symbol, a number that is not finite, a lone surrogate).
+ * Answers the `sha256:<64 lowercase hex>` proof hash of `evidence`, which `close`, `withReceipt` and `updateReceipt`
+ * take as `proofHash`. It hashes bytes as they are, a string as UTF-8, and a JSON object or array as its RFC 8785
+ * canonical text, the bytes that a dispute sends for the same evidence. Throws `TypeError` that names the path of a
+ * value that is not plain JSON, such as a `Date`, a `Map`, a `Set`, a class instance, `undefined`, a `bigint`, a
+ * function, a symbol, a number that is not finite or a lone surrogate.
  */
 export function computeProofHash(evidence: ProofEvidence): string {
   const hash = createHash('sha256');
@@ -60,21 +56,21 @@ export function computeProofHash(evidence: ProofEvidence): string {
   return `sha256:${hash.digest('hex')}`;
 }
 
-/** One entry of the charge proof list of a checkout: a charge receipt id and the proof hash that the receipt carries. */
-export type ChargeProof = {readonly charge_receipt_id: string; readonly proof_hash: string};
+/** One entry of the charge proof list of a checkout, from one charge receipt. */
+type ChargeProof = {readonly charge_receipt_id: string; readonly proof_hash: string};
 
 /**
- * Answers the charge proof list of `receipts`, in their order: one entry per receipt that carries a `proof_hash`. A
- * close without a proof hash on a checkout whose list is not empty delivers with `computeProofHash(list)`, and the
- * list is the evidence of that close in a dispute.
+ * Answers the charge proof list of `receipts`, in their order, with one entry per receipt that carries a `proof_hash`.
+ * When a close gives no proof hash and the list is not empty, the close delivers with `computeProofHash(list)`, and the
+ * list is its evidence in a dispute.
  */
 export function chargeProofList(receipts: readonly {readonly id: string; readonly proof_hash?: string}[]): ChargeProof[] {
   return receipts.flatMap((r) => (r.proof_hash === undefined ? [] : [{charge_receipt_id: r.id, proof_hash: r.proof_hash}]));
 }
 
 /**
- * Converts evidence to the proto `ProofEvidence`: bytes as `data`, a string as `text`, JSON as its RFC 8785 canonical text,
- * the bytes that `computeProofHash` hashes. Throws `TypeError` for evidence that is not plain JSON.
+ * Converts evidence to the proto `ProofEvidence`, as the bytes that `computeProofHash` hashes. Throws `TypeError` for
+ * evidence that is not plain JSON.
  */
 function toProto(evidence: ProofEvidence): MessageInitShape<typeof ProofEvidenceSchema> {
   if (evidence instanceof Uint8Array) return {content: {case: 'data', value: evidence}};
@@ -82,9 +78,9 @@ function toProto(evidence: ProofEvidence): MessageInitShape<typeof ProofEvidence
 }
 
 /**
- * Reads a proto `ProofEvidence` back to local evidence that `computeProofHash` hashes to the hash of the bytes that
- * crossed the wire. Throws `WireError` for evidence with no member, and for `canonical_json` that is not the sorted-key
- * JSON text of an object or an array.
+ * Reads a proto `ProofEvidence` back to evidence that `computeProofHash` hashes to the hash of the bytes on the wire.
+ * Throws `WireError` for evidence with no member, and for `canonical_json` that is not the sorted-key JSON text of an
+ * object or an array.
  */
 function fromProto(evidence: ProtoProofEvidence | undefined, field: string): ProofEvidence {
   switch (evidence?.content.case) {
@@ -110,10 +106,10 @@ function fromProto(evidence: ProtoProofEvidence | undefined, field: string): Pro
   }
 }
 
-/** The special case of the delivery evidence: a proto `ProofEvidence` and the local `ProofEvidence`, byte-exact. */
+/** The byte-exact conversions between a proto `ProofEvidence` and a local `ProofEvidence`. */
 export const PROOF_EVIDENCE = {fromProto, toProto};
 
-/** One supporting file of a contested dispute: the SDK form of the proto `DisputeFile`, with its bytes as `data`. */
+/** One supporting file of a contested dispute, the SDK form of the proto `DisputeFile`. */
 export type DisputeEvidenceFile = {
   name: string;
   contentType: DisputeFileContentType;
@@ -121,9 +117,9 @@ export type DisputeEvidenceFile = {
 };
 
 /**
- * A contest of a dispute: the SDK form of the proto `SubmitDisputeEvidenceRequest` without `disputeId` and
- * `idempotencyKey`. It holds a summary of 1 to 2000 characters, the evidence that the committed proof hash was made
- * from, and at most seven supporting files.
+ * A contest of a dispute, the SDK form of the proto `SubmitDisputeEvidenceRequest` without `disputeId` and
+ * `idempotencyKey`. `summary` has 1 to 2000 characters, `evidence` is what the committed proof hash was made from, and
+ * `files` holds at most seven files.
  */
 export type DisputeContest = {
   summary: string;
@@ -132,17 +128,17 @@ export type DisputeContest = {
 };
 
 /**
- * The merchant's answer to a dispute: `contest` with a summary, the evidence that the committed proof hash was made
- * from, and files, or `accept` to concede it and return the funds. `lane.disputes.submitEvidence` takes it.
+ * The merchant's answer to a dispute, which `lane.disputes.submitEvidence` takes. `contest` fights it with evidence,
+ * and `accept` concedes it and returns the funds.
  */
 export type SubmitDisputeEvidenceInput =
   | ({action: 'contest'} & DisputeContest)
   | {action: 'accept'; reason?: string};
 
 /**
- * Lane's receipt of a dispute answer: the SDK form of the proto `DisputeEvidenceReceipt`. `attributionStatus` is
- * `verified` when `submittedProofHash`, the hash of the submitted evidence, matches `committedProofHash`, `mismatch`
- * when it does not, and `unverified` when the checkout committed no proof hash.
+ * Lane's receipt of a dispute answer. `attributionStatus` is `verified` when `submittedProofHash`, the hash of the
+ * submitted evidence, matches `committedProofHash`, `mismatch` when it does not, and `unverified` when the checkout
+ * committed no proof hash.
  */
 export type SubmitDisputeEvidenceResult = {
   disputeId: string;
@@ -153,8 +149,7 @@ export type SubmitDisputeEvidenceResult = {
   receivedAt?: Instant;
 };
 
-/** Converts a `DisputeEvidenceFile` to a proto `DisputeFile` init shape. */
-export function disputeFileToProto(file: DisputeEvidenceFile, field = 'file'): MessageInitShape<typeof DisputeFileSchema> {
+function disputeFileToProto(file: DisputeEvidenceFile, field = 'file'): MessageInitShape<typeof DisputeFileSchema> {
   return {
     name: file.name,
     contentType: disputeFileContentTypeCodec.toProto(file.contentType, `${field}.content_type`),

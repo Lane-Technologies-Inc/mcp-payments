@@ -1,7 +1,5 @@
 /**
- * @file Outbound request headers and server client-credential interceptor (`RequestHeaders`, `RequestHeaderContext`,
- * `encodeBasicAuth`, `resolveEnvCredentials`, `buildHeadersInterceptor`) for `channelFor`, `createLanePayments`, and
- * `runConformance`.
+ * @file The headers and the client credentials that the SDK sends with every processor RPC.
  */
 
 import {toBinary} from '@bufbuild/protobuf';
@@ -11,12 +9,10 @@ import {assertLaneUrl} from '../lib/common.js';
 
 const HEADER_NAME = /^[a-zA-Z0-9-]+$/;
 
-/** Environment variable read by `createLanePayments` when `clientId` is omitted. */
-export const LANE_CLIENT_ID_ENV = 'LANE_CLIENT_ID';
-/** Environment variable read by `createLanePayments` when `clientSecret` is omitted. */
-export const LANE_CLIENT_SECRET_ENV = 'LANE_CLIENT_SECRET';
+const LANE_CLIENT_ID_ENV = 'LANE_CLIENT_ID';
+const LANE_CLIENT_SECRET_ENV = 'LANE_CLIENT_SECRET';
 
-/** Metadata passed to a dynamic `RequestHeaders` function for each outbound Connect RPC. */
+/** What a `RequestHeaders` function receives for each outbound RPC. */
 export type RequestHeaderContext = {
   readonly service: string;
   readonly method: string;
@@ -25,8 +21,8 @@ export type RequestHeaderContext = {
 };
 
 /**
- * Custom HTTP headers attached to every outbound processor RPC: either a static header map or a sync/async function
- * evaluated per request. Entries with `undefined` values are omitted.
+ * The HTTP headers that the SDK adds to every processor RPC, as a map or as a function that it calls for each request.
+ * An `undefined` value adds no header.
  */
 export type RequestHeaders =
   | Readonly<Record<string, string | undefined>>
@@ -81,9 +77,9 @@ function checkCredentialPair(clientId: string | undefined, clientSecret: string 
 }
 
 /**
- * Resolves `clientId` and `clientSecret` from explicit config with automatic fallback to `LANE_CLIENT_ID` and
- * `LANE_CLIENT_SECRET` environment variables. Explicit values override environment variables. Throws `TypeError`
- * without echoing secret values when either input is malformed or only one half of the pair is present.
+ * Answers `clientId` and `clientSecret`, each from `explicit`, else from the environment variable `LANE_CLIENT_ID` or
+ * `LANE_CLIENT_SECRET`. Throws `TypeError` when a value is malformed or only one of the two is set. The message never
+ * holds a secret.
  */
 export function resolveEnvCredentials(
   explicit: {clientId?: string; clientSecret?: string},
@@ -97,7 +93,7 @@ export function resolveEnvCredentials(
   return checkCredentialPair(clientId, clientSecret);
 }
 
-/** Encodes `clientId:clientSecret` as an HTTP Basic `Authorization` header value across Node, Edge, and browser runtimes. */
+/** Answers the HTTP Basic `Authorization` header of `clientId:clientSecret`. It works in Node, Edge and browsers. */
 export function encodeBasicAuth(clientId: string, clientSecret: string): string {
   const checked = checkCredentialPair(
     normalizeExplicitCredential(clientId, 'clientId'),
@@ -132,11 +128,9 @@ function normalizeHeaderEntries(raw: unknown): readonly (readonly [string, strin
 }
 
 /**
- * Validates `clientId` / `clientSecret`, optional `resource`, and `headers` and returns the Connect interceptor that
- * attaches them to every outbound RPC. When `clientId` and `clientSecret` are set, it sets
- * `authorization: Basic <base64(clientId:clientSecret)>`; when `resource` is set, it sets `x-lane-resource`;
- * `headers` runs afterwards so explicit headers can add custom metadata or override defaults. Throws `TypeError`
- * without echoing header or secret values when any input is malformed.
+ * Answers the interceptor that adds to every outbound RPC the Basic `authorization` of `clientId` and `clientSecret`,
+ * the `x-lane-resource` of `resource`, and then `headers`, which can override both. Throws `TypeError` for a malformed
+ * input. The message never holds a header value or a secret.
  */
 export function buildHeadersInterceptor(options: {
   clientId?: string;

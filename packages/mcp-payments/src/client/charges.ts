@@ -1,7 +1,6 @@
 /**
- * @file `emitCharge` and `emitCharges`, which bill authorized checkouts (fixed, variable, budget-only, or recurring
- * subscription lines), together with their option and result types. `emitCharge` automatically derives when a line
- * item is recurring and routes to `EmitSubscription`.
+ * @file The charge operations: one charge, a batch of charges, and a new proof hash for a recorded charge. A charge on
+ * a recurring line starts its subscription.
  */
 
 import {randomUUID} from 'node:crypto';
@@ -17,7 +16,6 @@ import {chargeListAttestationMismatch, chargeReceiptMismatch, replacedChargeRece
 import {CHARGE_USAGE, ChargeReceipt, DeliveryAttestationMandate, type ChargeUsageInput} from '../mandates/receipts.js';
 import {
   checkPreparedMandates,
-  parseUnsignedMandates,
   signMandates,
   signedMandatesToProto,
   type PreparedChecks,
@@ -40,40 +38,40 @@ import {
 } from './base.js';
 import {emitSubscriptionRpc, type SubscriptionRecordedResult} from './subscriptions.js';
 
-/** The payload of a charge: optional line item id (omitted on budget-only checkouts), amount in integer cents, optional usage and discount, idempotency key, and the key it follows. */
+/** The fields of one charge. */
 type ChargeLine = {
-  /** An `id` of a line item on the checkout's frozen quote; omit for budget-only checkouts without line items. */
+  /** The `id` of a line item of the frozen quote. Omit it on a budget-only checkout. */
   lineItemId?: string;
-  /** Required on budget-only checkouts and unrated variable lines; omitted for fixed lines, rated variable lines with `usage`, and recurring subscription lines. */
+  /** Required on budget-only checkouts and unrated variable lines. Omit it for fixed, rated and recurring lines. */
   amountCents?: number;
-  /** Structured billed usage (`quantity`, `unit`, optional window). Required when the variable line declares a structured `rate`. */
+  /** Billed usage. Required when the variable line declares a `rate`. */
   usage?: ChargeUsageInput;
-  /** Negative discount adjustment (`<= -1`) from a `DiscountLineItem` targeting an unrated variable line; computed automatically for fixed and rated variable lines. */
+  /** A `DiscountLineItem` discount, `<= -1`, on an unrated variable line. It is computed for fixed and rated lines. */
   discountCents?: number;
   reason?: string;
   /** Merchant-set key the processor deduplicates by. Omit it and every call generates a new key. */
   idempotencyKey?: string;
   /**
-   * The `idempotencyKey` of the charge that comes before this one, so that Lane lists the charges of several replicas
-   * in the merchant's order. It never waits: Lane records the charge at once, also when that charge has not arrived.
+   * The `idempotencyKey` of the previous charge, so Lane lists charges from several replicas in the merchant's order.
+   * Lane refuses this charge with `store_conflict` until the previous one is recorded on the checkout.
    */
   follows?: string;
-  /** The evidence of the charge, `sha256:<64 lowercase hex>` from `computeProofHash`; the signed receipt carries it. */
+  /** The evidence of the charge, `sha256:<64 lowercase hex>` from `computeProofHash`. The signed receipt carries it. */
   proofHash?: string;
-  /** The tool whose call this charge bills; on a cart that binds tools to lines, a line of another tool is refused. */
+  /** The tool whose call this charge bills. Lane refuses it on a line that the cart binds to another tool. */
   toolName?: string;
 };
 
-/** A charge on a checkout that the merchant knows: its `checkoutId`. */
+/** A charge on a known `checkoutId`. */
 export type CheckoutChargeOptions = ChargeLine & {checkoutId: string; quoteId?: never};
 
-/** The options of `emitCharge`: the checkout, the optional line item id, the amount in integer cents (omitted for fixed, rated variable, and recurring subscription lines), the idempotency key, and the key of the charge it follows. */
+/** The options of `emitCharge`. */
 export type EmitChargeOptions = CheckoutChargeOptions;
 
-/** One item of `emitCharges`: a charge on a checkout or on the frozen quote of the caller, with a required `idempotencyKey`. */
+/** One item of `emitCharges`: a charge on a checkout or on a frozen quote of the caller, with its `idempotencyKey`. */
 export type EmitChargesItem = (CheckoutChargeOptions | (ChargeLine & {quoteId: string; checkoutId?: never})) & {idempotencyKey: string};
 
-/** Recorded one-time or metered charge receipt and authorization window state returned by `emitCharge`. */
+/** The `emitCharge` answer for a recorded one-time or metered charge. */
 export type ChargeRecordedResult = {
   status: typeof RecordStatus.Recorded;
   kind: 'charge';
@@ -87,13 +85,12 @@ export type ChargeRecordedResult = {
   }): McpToolResult;
 };
 
-/** Any recorded billing answer from `emitCharge`: either a charge receipt (`kind: 'charge'`) or a started subscription (`kind: 'subscription'`). */
+/** A recorded `emitCharge` answer: a charge receipt or a started subscription. */
 export type BillingRecordedResult = ChargeRecordedResult | SubscriptionRecordedResult;
 
 /**
- * The answer of one item of `emitCharges`, discriminated by `status` (and `kind` when `status === 'recorded'`): a merchant-signed
- * charge receipt (`kind: 'charge'`), a started recurring subscription (`kind: 'subscription'`), a reauthorization
- * challenge, or a refusal with its MCP error result.
+ * The answer of one item of `emitCharges`. `status` tells a recorded item, a reauthorization and a refusal apart, and
+ * `kind` tells a recorded charge from a started subscription.
  */
 export type EmitChargeResult =
   | ChargeRecordedResult
@@ -101,8 +98,8 @@ export type EmitChargeResult =
   | ReauthorizationRequiredResult
   | StatusRefused;
 
-/** Optional cached checkout context passed by `CheckoutHandle` so `emitCharge` derives recurring lines in one RPC. */
-export type EmitChargeContext = {
+/** The checkout that a `Quote` already holds, so `emitCharge` finds a recurring line in one RPC. */
+type EmitChargeContext = {
   readonly checkout?: Checkout | null;
   readonly onCheckout?: (checkout: Checkout) => void;
 };
@@ -314,11 +311,9 @@ async function tryDeriveSubscription(
 }
 
 /**
- * Bills an authorized checkout (fixed line, variable line, budget-only charge, or recurring subscription line) with
- * one stateless call. When the target line item is recurring (derived from the known checkout snapshot or from a
- * processor refusal on a cold handle), `emitCharge` automatically invokes `EmitSubscription` and answers
- * `{status: 'recorded', kind: 'subscription', subscription, ...}`; otherwise it invokes `EmitCharge` and answers
- * `{status: 'recorded', kind: 'charge', receipt, ...}`. Throws `TypeError` for a blank `checkoutId`.
+ * Bills one line of an authorized checkout, or an amount of a budget-only one. When the checkout of `context` or a
+ * refusal of Lane shows that the line is recurring, it starts the subscription with `EmitSubscription`. Throws
+ * `TypeError` for a blank `checkoutId`.
  */
 export async function emitCharge(
   on: Acting,
@@ -351,13 +346,11 @@ export async function emitCharge(
 }
 
 /**
- * Bills several charges with one `EmitCharges` call and answers one result per item, in the order of `charges`. Lane
- * records each item on its own, so the batch is not atomic: an item can be refused while the others record. Every
- * item carries an idempotency key, so a repeat of the same batch records each charge at most once. A blank key, or an
- * item that names both or neither of `checkoutId` and `quoteId`, throws `TypeError` before any call; an empty batch
- * answers `[]` without a call. A batch opens no checkout: an item on a quote that is not frozen is refused with
- * `quote_not_frozen`, one whose checkout is not authorized with `checkout_not_approved`, and one whose checkout is
- * closed with `checkout_closed`.
+ * Bills several charges in one batch and answers one result per item, in the order of `charges`. The batch is not
+ * atomic: Lane records or refuses each item on its own. A repeat of the same batch records each charge at most once. A
+ * blank key, or an item that names both or neither of `checkoutId` and `quoteId`, throws `TypeError` before any call. A
+ * batch opens no checkout, so an item can be refused with `quote_not_frozen`, `checkout_not_approved` or
+ * `checkout_closed`.
  */
 export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[]): Promise<EmitChargeResult[]> {
   for (const c of charges) {
@@ -423,7 +416,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
 
 const DELIVERY_TYP = 'ap2+delivery+jwt';
 
-/** The input of `updateChargeReceipt`: the checkout, the `id` of one of its charge receipts, and the new proof hash. */
+/** The input of `updateChargeReceipt`. `chargeReceiptId` is the `id` of a charge receipt of the checkout. */
 export type UpdateChargeReceiptInput = {
   checkoutId: string;
   chargeReceiptId: string;
@@ -432,17 +425,17 @@ export type UpdateChargeReceiptInput = {
 };
 
 /**
- * The answer of `updateChargeReceipt`: the receipt that now holds the evidence of the charge (the old proof hash at the
- * end of `prior_proof_hashes`), and the delivery attestation of the new charge proof list when the checkout closed with
- * one; or a refusal with its MCP error result.
+ * The answer of `updateChargeReceipt`: the new receipt, with the old proof hash at the end of `prior_proof_hashes`, or
+ * a refusal with its MCP error result. `delivery` is the new delivery attestation, when the close attested the proof
+ * hashes of the charges.
  */
 export type UpdateChargeReceiptResult = {ok: true; receipt: ChargeReceipt; delivery?: DeliveryAttestationMandate} | OkRefused;
 
 /**
- * Replaces the proof hash of one recorded charge with one `UpdateChargeReceipt` call, for evidence that the merchant
- * learns after the call, for example a booking reference. Lane signs a new receipt with the same `id` and keeps the
- * old proof hash in `prior_proof_hashes`. A repeat with the current proof hash changes nothing. Throws `TypeError` for
- * a blank `checkoutId` or `chargeReceiptId`, and for a malformed `proofHash` (`code` `invalid_request`).
+ * Replaces the proof hash of one recorded charge, for evidence that the merchant learns after the call, such as a
+ * booking reference. Lane signs a new receipt with the same `id` and keeps the old proof hash in `prior_proof_hashes`.
+ * A repeat with the current proof hash changes nothing. Throws `TypeError` for a blank `checkoutId` or
+ * `chargeReceiptId`, and for a malformed `proofHash` (`code` `invalid_request`).
  */
 export async function updateChargeReceipt(on: Acting, input: UpdateChargeReceiptInput): Promise<UpdateChargeReceiptResult> {
   const checkoutId = input.checkoutId?.trim();

@@ -1,6 +1,6 @@
 /**
- * @file The cart mandate: the merchant-signed cart or budget envelope of one paid tool call, its hash, and its verify
- * function. The engine builds and signs it in `requirePayment`.
+ * @file The cart mandate, the merchant-signed cart or budget of one checkout, with its hash and its checks. Lane builds
+ * it when a quote freezes.
  */
 
 import {createHash} from 'node:crypto';
@@ -13,29 +13,23 @@ import {stableJson, type JsonExtensions} from '../lib/json.js';
 import type {BuyerField} from '../lib/proto.js';
 import {AP2Mandate, type AP2MandateBaseInit, type MandateLink} from './mandate.js';
 
-/**
- * MCP tool invocation commitment embedded inside AP2 `CartMandate`.
- */
-export type CartMandateToolCall = {
-  /** MCP tool name being invoked (e.g. `generate_report`, `book_seat`, `embed_text`). */
+/** The tool call that a `CartMandate` commits to. */
+type CartMandateToolCall = {
   tool_name: string;
-  /** SHA-256 of canonical MCP tool schema + `lane/price` contract (from `tools/list`). */
+  /** The SHA-256 of the MCP schema and the `lane/price` contract of the tool, as `tools/list` shows them. */
   contract_hash?: string;
-  /** SHA-256 of canonical JSON tool arguments (`argsHash(args)`). */
+  /** The SHA-256 of the canonical JSON of the arguments, as `argsHash` answers it. */
   args_hash: string;
 };
 
-/** The tool and the contract hash that one line of a cart pays for, in a cart that serves many calls of several tools. */
+/** The tool that one line of a cart pays for, in a cart that serves many calls of several tools. */
 export type CartMandateLineTool = {
   line_item_id: string;
   tool_name: string;
   contract_hash: string;
 };
 
-/**
- * Deterministic `sha256:<hex>` hash over the canonical economic, line-item, budget, and
- * tool-call terms of a paid MCP tool `CartMandate`.
- */
+/** Answers the `sha256:<hex>` hash of the terms that a `CartMandate` commits to. */
 export function computeCartHash(input: {
   resource: string;
   checkoutId: string;
@@ -99,10 +93,9 @@ export function computeCartHash(input: {
 }
 
 /**
- * The merchant-signed AP2 cart mandate of one checkout (`typ` `ap2+cart+jwt`, `vct` `mandate.checkout.1`). It holds
- * the optional line items, the expected total, the maximum in integer cents, the tool call, and the accepted
- * processors. `iat` and `exp` are Unix seconds. Its id and its checkout id are `checkout_id`, and its `mandateHash`
- * is `cart_hash`. The engine constructs it in `requirePayment`; `fromJws` and `verifyJws` read one back.
+ * The merchant-signed AP2 cart mandate of one checkout (`typ` `ap2+cart+jwt`, `vct` `mandate.checkout.1`). `iat` and
+ * `exp` are Unix seconds. Its id and its checkout id are `checkout_id`, and its `mandateHash` is `cart_hash`. Lane
+ * builds it when a quote freezes, and `fromJws` and `verifyJws` read one back.
  */
 export class CartMandate extends AP2Mandate<'cart'> {
   override get kind(): 'cart' {
@@ -121,30 +114,30 @@ export class CartMandate extends AP2Mandate<'cart'> {
   declare readonly iat: number;
   declare readonly exp: number;
 
-  /** Unique paid tool-call checkout identifier (`chk_...`). */
+  /** The checkout id, `chk_...`. */
   readonly checkout_id: string;
-  /** Canonical `sha256:<hex>` digest over ALL committed economic, line-item, budget, and tool-call terms. */
+  /** The `sha256:<hex>` hash of every term that the mandate commits to. */
   readonly cart_hash: string;
-  /** Sandbox or live, stamped by the Lane signer from the API key; absent on a local self-managed signature. */
+  /** Sandbox or live, which Lane's signer sets from the API key. Absent when the merchant signs with its own key. */
   declare readonly environment?: PaymentEnvironment;
-  /** Bound MCP tool invocation (wire-level execution tamper lock). */
+  /** The tool call that the cart commits to. */
   readonly tool_call: CartMandateToolCall;
-  /** The tool of each line, for a cart that binds no single tool call and serves many calls of those tools. Committed into `cart_hash`. */
+  /** The tool of each line, for a cart that serves many calls of several tools. Its `tool_call` then binds no tool. */
   declare readonly line_tools?: readonly CartMandateLineTool[];
-  /** Authoritative list of buyer-facing line item snapshots (may be empty for a budget-only checkout; zero merchant-private `metadata`). */
+  /** The buyer-facing line items, with no merchant-private `metadata`. Empty for a budget-only checkout. */
   readonly line_items: readonly LineItem[];
-  /** Maximum budget requested by the merchant for this checkout, in integer cents. */
+  /** The maximum budget that the merchant requests, in integer cents. */
   readonly maximum_total_cents: number;
-  /** Expected spend derived from `line_items` (including rated variable estimates) or explicit budget. */
+  /** The expected total in integer cents, from `line_items` or an explicit budget. */
   readonly expected_total_cents: number;
-  /** Optional buyer-facing checkout summary (especially useful for budget-only checkouts without line items). */
+  /** A buyer-facing summary of the checkout. */
   declare readonly description?: string;
-  /** Buyer fields the merchant requests; the wallet discloses them on `OpenPaymentMandate.buyer`. Committed into `cart_hash`. */
+  /** The buyer fields that the merchant requests. The wallet discloses them on `OpenPaymentMandate.buyer`. */
   declare readonly requested_buyer_fields?: readonly BuyerField[];
-  /** Always `USD`: Lane prices every cart in USD. */
+  /** Always `USD`. */
   readonly currency: typeof CURRENCY;
   readonly accepted_processors: readonly string[];
-  /** The issuers of the wallets whose payment mandate the cart accepts. Committed into `cart_hash`. */
+  /** The issuers of the wallets whose payment mandate the cart accepts. */
   declare readonly accepted_wallets?: readonly string[];
 
   constructor(
@@ -196,19 +189,17 @@ export class CartMandate extends AP2Mandate<'cart'> {
     }
   }
 
-  /**
-   * What the cart is due now, in integer cents: `QuoteSnapshot.dueNowCents` of its line items.
-   */
+  /** What the cart is due now, in integer cents. */
   get dueNowCents(): number {
     return new QuoteSnapshot(this.line_items.map((lineItem) => ({lineItem}))).dueNowCents;
   }
 
-  /** What the line items sum to for the expected total: `QuoteSnapshot.expectedTotalCents` of its line items. */
+  /** The expected total of the line items, in integer cents. */
   get expectedLineTotalCents(): number {
     return new QuoteSnapshot(this.line_items.map((lineItem) => ({lineItem}))).expectedTotalCents;
   }
 
-  /** Recomputes the canonical `cart_hash` from this mandate's claims. */
+  /** Recomputes `cart_hash` from the claims. */
   computedCartHash(): string {
     return computeCartHash({
       resource: this.iss,
@@ -251,9 +242,9 @@ export class CartMandate extends AP2Mandate<'cart'> {
   }
 
   /**
-   * Verifies the signature, the `typ`, the expiry, and the canonical `cart_hash` of a compact JWS and answers its
-   * `CartMandate`. Throws `RangeError` for a line price that its class refuses and `Ap2CryptoError` when `cart_hash`
-   * does not match the recomputed canonical cart claims.
+   * Verifies the signature, the `typ`, the expiry and the claims of a compact JWS, and answers its `CartMandate`.
+   * Throws `RangeError` for a line price that its class refuses, and `Ap2CryptoError` with a `code` when
+   * `verifyCartMandateIntegrity` refuses the claims.
    */
   static async verifyJws(
     jws: string,
@@ -275,14 +266,14 @@ export class CartMandate extends AP2Mandate<'cart'> {
   }
 }
 
-/** Result of verifying the canonical claims and recomputed `cart_hash` of a `CartMandate`. */
-export type CartMandateIntegrityResult =
+/** The answer of `verifyCartMandateIntegrity`. */
+type CartMandateIntegrityResult =
   | {ok: true; cartHash: string}
   | {ok: false; code: 'quote_changed' | 'invalid_request'; message: string};
 
 /**
- * Verifies the structural claims, budget bounds, discount invariants, and recomputed `cart_hash` of a `CartMandate`
- * so a processor or wallet never trusts a merchant-supplied `cart_hash` string blindly.
+ * Checks the claims, the budget, the discounts and the recomputed `cart_hash` of a `CartMandate`, so that a processor
+ * or a wallet never trusts the merchant's own `cart_hash`.
  */
 export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegrityResult {
   if (typeof cart.iss !== 'string' || cart.iss.trim() === '') {
@@ -380,8 +371,8 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
 }
 
 /**
- * Answers why the `line_tools` of a cart are invalid, or `null`: each entry names a different line of the cart, a
- * tool and a contract hash, and only a cart that binds no single tool call carries them.
+ * Answers why the `line_tools` of a cart are invalid, or `null`. Each entry must name a different line of the cart, and
+ * only a cart that binds no single tool call may carry them.
  */
 function lineToolsRefusal(cart: CartMandate): string | null {
   const lineTools: unknown = cart.line_tools;
@@ -402,17 +393,15 @@ function lineToolsRefusal(cart: CartMandate): string | null {
 }
 
 /**
- * Decodes a stored `CartMandate` compact JWS back into a `CartMandate` instance. Throws `RangeError` for a line price
- * that its class refuses.
+ * Decodes a stored cart mandate JWS without a signature check. Throws `RangeError` for a line price that its class
+ * refuses.
  */
 export function decodeCartMandateJws(jws: string): CartMandate {
   return CartMandate.fromJws(jws);
 }
 
 /**
- * Verifies the signature, the `typ` and the expiry of a cart mandate JWS, and answers the `CartMandate`.
- * `options.now` answers Unix seconds and replaces the clock. Throws `RangeError` for a line price that its class
- * refuses.
+ * Answers `CartMandate.verifyJws` of a cart mandate JWS. `options.now` answers Unix seconds and replaces the clock.
  */
 export async function verifyCartMandateJws(
   jws: string,

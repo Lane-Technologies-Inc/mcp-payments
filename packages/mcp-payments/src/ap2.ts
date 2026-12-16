@@ -1,8 +1,6 @@
 /**
- * @file The `@getonlane/mcp-payments/ap2` entry point: the AP2 mandate base class, mandate extensions, the mandate and
- * receipt types, and `verifyChargeReceiptJws`. The mandate-reading operations stay methods of their clients and take
- * these types: `lane.asMerchant().mandates(checkoutId)`, `lane.asMerchant().mandateGraph(checkoutId)` and
- * `lane.signMandate(mandate)`.
+ * @file The `@getonlane/mcp-payments/ap2` entry point, for a merchant that reads, verifies or extends AP2 mandates and
+ * receipts. The operations on them stay on the clients, such as `lane.asMerchant().mandateGraph(checkoutId)`.
  */
 
 export {

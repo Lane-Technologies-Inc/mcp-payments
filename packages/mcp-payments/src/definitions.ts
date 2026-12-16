@@ -1,12 +1,11 @@
 /**
- * @file The constants, limits, literal types and status enums that every area of the SDK shares and that the proto
- * `mcp_payments` does not define. Files in every area import it, and it imports nothing from `src`. The explicit
- * proto-enum codecs live in `lib/proto.ts`.
+ * @file Constants, limits and status values that every area of the SDK shares and the `mcp_payments` proto does not
+ * define. It imports nothing from `src`. Proto enum codecs live in `lib/proto.ts`.
  */
 
 /**
- * Key of the AP2 block of a tool in `_meta` or `annotations`, and of the AP2 capability under
- * `capabilities.experimental`; tool-contract hashing reads it.
+ * Key of a tool's AP2 block in `_meta` or `annotations`, and of the AP2 capability under `capabilities.experimental`.
+ * Tool-contract hashing reads it.
  */
 export const LANE_AP2_EXTENSION = 'lane/ap2';
 /** The AP2 version that the AP2 capability names. */
@@ -20,15 +19,15 @@ export const LANE_IDENTITY_CLAIMS_META = 'lane/identity-claims';
 /** `user-agent` header value on every outbound Lane HTTP call. */
 export const LANE_USER_AGENT = 'lane-mcp-payments/0.3.0';
 /**
- * The API version of the contract that this SDK speaks, a date in the form `YYYY-MM-DD`. The SDK sends it in
- * `API_VERSION_HEADER` on every call to a processor, and the processor answers in the message shapes of that version.
+ * The contract version this SDK speaks, as `YYYY-MM-DD`. The SDK sends it in `API_VERSION_HEADER` on every processor
+ * call, and the processor answers in that version's message shapes.
  */
 export const API_VERSION = '2026-12-08';
 /** The request header that carries `API_VERSION`. */
 export const API_VERSION_HEADER = 'mcp-payments-version';
 /** The request header that carries the MCP server's canonical primary resource URL. */
 export const RESOURCE_HEADER = 'x-lane-resource';
-/** Hash domain of the `buyerId` derivation in `identities/buyer-id.ts`. */
+/** Hash domain of the `buyerId` derivation. */
 export const BUYER_ID_DOMAIN = 'lane:buyer-id:v1';
 
 /**
@@ -39,7 +38,7 @@ export const REQUEST_ERROR_CODES = ['invalid_request', 'unauthorized', 'not_foun
 /** One request refusal code: a request that fails the contract, a missing or unknown API key, or a missing resource. */
 export type RequestErrorCode = (typeof REQUEST_ERROR_CODES)[number];
 
-/** Sandbox or live; a claim that the server stamps on signed mandates and receipts from the API key. */
+/** A claim the server stamps on signed mandates and receipts, taken from the API key. */
 export type PaymentEnvironment = 'sandbox' | 'live';
 
 /** The path, on the origin of its resource, where a merchant serves the key set of its `signingKeys` by default. */
@@ -47,18 +46,12 @@ export const MERCHANT_SIGNING_JWKS_PATH = '/.well-known/lane-sig-jwks.json';
 
 /** Default JWS algorithm of generated keys, signed mandates and key-binding JWTs. */
 export const DEFAULT_SIG_ALG = 'ES256';
-/**
- * The JWS algorithms that the key-binding JWT of an SD-JWT mandate and the merchant signing hook (`SignerConfig.alg`)
- * may use.
- */
+/** JWS algorithms that an SD-JWT mandate's key-binding JWT and `SignerConfig.alg` may use. */
 export const ALLOWED_SIG_ALGS = ['EdDSA', 'ES256', 'RS256'] as const;
 
 /** The one currency that Lane prices in; Lane refuses every other value. */
 export const CURRENCY = 'USD';
-/**
- * Most keys that receipt metadata may carry; `flatMetadata` and `normalizeReceiptMetadata` in
- * `mandates/data/normalize.ts` check it.
- */
+/** Most keys that receipt metadata may carry. */
 export const MAX_RECEIPT_METADATA_KEYS = 50;
 /** Deepest nesting that `normalizeJsonExtensions` accepts. */
 export const MAX_EXTENSIONS_DEPTH = 12;
@@ -69,7 +62,7 @@ export const MAX_EXTENSIONS_BYTES = 64 * 1024;
 export const MAX_BILLING_TERMS_LENGTH = 280;
 /** Most characters a billing `unit` on `VariablePrice.rate` or `ChargeUsage` may hold. */
 export const MAX_BILLING_UNIT_LENGTH = 64;
-/** Status of a recorded charge or subscription charge: the processor answer, `emitCharge` and `Subscription.emitCharge`. */
+/** Status of a recorded charge or subscription charge, as the processor and `emitCharge` answer it. */
 export const RecordStatus = {
   Recorded: 'recorded',
   ReauthorizationRequired: 'reauthorization_required',

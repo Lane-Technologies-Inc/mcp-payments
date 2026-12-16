@@ -1,12 +1,10 @@
 /**
- * @file The buyer fields that a wallet discloses on an open payment mandate: `BuyerInfo` and its `PostalAddress`,
- * their readers, the check that tells which fields a wallet disclosed, and the union of buyer field lists. Part of the
- * `lib` leaf, because the catalog, the mandates, the checkout and the engine use them. The names of the
- * buyer fields are the keys of `DisclosedBuyer`; the proto enum `BuyerField` must name the same fields, and the
- * compiler refuses a call that passes a `BuyerField` that `DisclosedBuyer` does not have.
+ * @file The buyer fields that a wallet discloses on an open payment mandate, and their readers. The keys of
+ * `DisclosedBuyer` name the buyer fields. The proto enum `BuyerField` must name the same ones, and the compiler refuses
+ * a `BuyerField` that `DisclosedBuyer` does not have.
  */
 
-/** The part of a disclosed address that the field checks read: the first line and the country. */
+/** The part of a disclosed address that `hasBuyerField` reads. */
 type Address = {readonly line1?: string; readonly country?: string};
 
 /** The buyer fields that a wallet disclosed, in either the SDK shape or the contract shape. */
@@ -19,14 +17,14 @@ export type DisclosedBuyer = {
   readonly date_of_birth?: string;
 };
 
-/** True when `value` is a calendar date `YYYY-MM-DD` that exists, such as `2000-02-29`; never for a time. */
-export function isCalendarDate(value: unknown): value is string {
+/** True when `value` is a `YYYY-MM-DD` date that exists, such as `2000-02-29`. */
+function isCalendarDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const ms = Date.parse(`${value}T00:00:00.000Z`);
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
-/** True when the buyer disclosed the field: an address needs `line1` and `country`, and a date of birth must be a calendar date. */
+/** True when the buyer disclosed the field. An address needs `line1` and `country`, and a date of birth must be a calendar date. */
 export function hasBuyerField(buyer: DisclosedBuyer | null | undefined, field: keyof DisclosedBuyer): boolean {
   if (!buyer) return false;
   switch (field) {
@@ -41,8 +39,8 @@ export function hasBuyerField(buyer: DisclosedBuyer | null | undefined, field: k
 }
 
 /**
- * A postal address that a wallet disclosed, in local form: `postalCode` here is `postal_code` on the wire. Every
- * field is optional, and `normalizePostalAddress` keeps only the fields that have text.
+ * A postal address that a wallet disclosed. `postalCode` is `postal_code` on the wire. `normalizePostalAddress` keeps
+ * only the fields that have text.
  */
 export type PostalAddress = {
   recipient?: string;
@@ -55,8 +53,8 @@ export type PostalAddress = {
 };
 
 /**
- * Merchant-safe buyer fields a wallet disclosed on a verified `OpenPaymentMandate`
- * (inline `buyer` or RFC 9901 SD-JWT selective disclosures). Never carries `payment_details`.
+ * The merchant-safe buyer fields that a wallet disclosed on a verified `OpenPaymentMandate`, inline as `buyer` or as
+ * RFC 9901 SD-JWT selective disclosures. It never carries `payment_details`.
  */
 export type BuyerInfo = {
   email?: string;
@@ -64,7 +62,7 @@ export type BuyerInfo = {
   name?: string;
   shipping_address?: PostalAddress;
   billing_address?: PostalAddress;
-  /** The date of birth, a calendar date `YYYY-MM-DD`; `normalizeBuyerInfo` drops any other value. */
+  /** A `YYYY-MM-DD` calendar date. `normalizeBuyerInfo` drops any other value. */
   date_of_birth?: string;
 };
 
@@ -73,11 +71,10 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' && v.tri
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * Reads a `PostalAddress` from a record with camelCase, snake_case or schema.org keys, for example `postal_code`,
- * `zip` or `address_locality`. It trims each text value and drops an empty one. Answers `undefined` when `raw` is not
- * a record or has no field with text.
+ * Reads a `PostalAddress` from a record with camelCase, snake_case or schema.org keys. It trims each text value and
+ * drops an empty one. Answers `undefined` when `raw` is not a record or has no field with text.
  */
-export function normalizePostalAddress(raw: unknown): PostalAddress | undefined {
+function normalizePostalAddress(raw: unknown): PostalAddress | undefined {
   if (!isRecord(raw)) return undefined;
   const address: PostalAddress = {
     recipient: text(raw.recipient) ?? text(raw.name),
@@ -101,9 +98,9 @@ function normalizeName(raw: unknown): string | undefined {
 }
 
 /**
- * Reads merchant-safe `BuyerInfo` from a verified `OpenPaymentMandate` payload, its nested `buyer`
- * claim, or its disclosed SD-JWT claims. It reads a date of birth only as `date_of_birth`, and only when it is a
- * calendar date. Never reads `payment_details`; answers `null` when no field is present.
+ * Reads `BuyerInfo` from a verified `OpenPaymentMandate` payload, its nested `buyer` claim or its disclosed SD-JWT
+ * claims. It reads a date of birth only from `date_of_birth`, and only when it is a calendar date. It never reads
+ * `payment_details`, and answers `null` when no field is present.
  */
 export function normalizeBuyerInfo(source: Record<string, unknown> | null | undefined): BuyerInfo | null {
   if (!isRecord(source)) return null;
@@ -126,12 +123,4 @@ export function normalizeBuyerInfo(source: Record<string, unknown> | null | unde
   };
   const present = Object.entries(buyer).filter(([, v]) => v !== undefined);
   return present.length > 0 ? (Object.fromEntries(present) as BuyerInfo) : null;
-}
-
-/**
- * Answers the union of the buyer field lists in first-seen order, with no duplicate. An `undefined` list adds
- * nothing.
- */
-export function mergeBuyerFields<F extends string>(...lists: ReadonlyArray<readonly F[] | undefined>): F[] {
-  return [...new Set(lists.flatMap((list) => list ?? []))];
 }

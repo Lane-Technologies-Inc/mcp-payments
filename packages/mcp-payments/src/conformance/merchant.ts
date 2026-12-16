@@ -1,7 +1,6 @@
 /**
- * @file The checks of the processor suite that run through the merchant primitives: each one builds a real merchant
- * with `createLanePayments` on the processor under test, drives it with `lane.paidTool`, `lane.tool`, `quote(id)`,
- * `lane.lineItems`, `lane.identities` and `lane.disputes`, and plays the wallet at the `checkout_url` of each handoff.
+ * @file The checks of the processor suite that run through the merchant primitives. Each one builds a real merchant
+ * with `createLanePayments` on the processor under test, and plays the wallet at the `checkout_url` of each handoff.
  */
 
 import {computeProofHash} from '../checkout/delivery.js';
@@ -18,10 +17,10 @@ import {CheckFailed, CheckUnsupported, caseOf, codeOf, expectThat, payloadOf, ty
 import {WalletActor, answersNotFound, forgedUrl} from './wallet-actor.js';
 import type {ReceivedWebhook} from './webhook-receiver.js';
 
-/** The request context of a tool call of a conformance merchant: its caller and the id of the call. */
+/** The request context of a tool call of a conformance merchant. */
 type Extra = {caller: CallerIdentity; callId: string};
 
-/** A merchant of one check: its `LanePayments`, its caller, the client of that caller and a new context per call. */
+/** A merchant of one check. `extra` answers the context of a new call. */
 type Merchant = {
   lane: LanePayments<Extra>;
   caller: CallerIdentity;
@@ -30,10 +29,10 @@ type Merchant = {
 };
 
 /**
- * Builds a merchant on the processor under test for one check, with a caller of its own. It supports the payment
- * methods `o.methods`, else the wallet of the suite, else the default methods.
+ * Builds a merchant on the processor under test for one check, with a caller of its own. It supports `o.methods`, else
+ * the wallet of the suite, else the default methods.
  */
-export function merchantOf(ctx: ConformanceContext, label: string, o: {variableBudgetCents?: number; methods?: readonly PaymentMethod[]} = {}): Merchant {
+function merchantOf(ctx: ConformanceContext, label: string, o: {variableBudgetCents?: number; methods?: readonly PaymentMethod[]} = {}): Merchant {
   const {clientId, clientSecret, headers, fetchImpl, signingKeys} = ctx.options;
   const caller = {sub: `conformance-${ctx.run}-${label}`, clientResource: 'https://conformance.example/agent'};
   let calls = 0;

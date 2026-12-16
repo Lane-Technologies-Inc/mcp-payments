@@ -1,8 +1,7 @@
 /**
- * @file `runWalletConformance`: the suite gives a wallet under test the `checkout_url` of a checkout, plays the buyer
- * through the wallet, and judges what the wallet sends over `mcp_payments.wallet.v1.CheckoutService` and how it answers
- * `checkout.reauthorization_requested`. In process it runs the processor itself over Connect router transports; in a
- * live run the checkouts live on a processor that a merchant built with `createLanePayments` reaches.
+ * @file The suite that tests a wallet. It gives the wallet the `checkout_url` of a checkout, plays the buyer, and
+ * judges what the wallet sends over `mcp_payments.wallet.v1.CheckoutService`. In process, the suite is also the
+ * processor. In a live run, it is a merchant on a real processor.
  */
 
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -25,10 +24,10 @@ import type {ConformanceCheck, ConformanceReport, LiveWalletProcessor, WalletCon
 import {DECLINE_JWT_TYPE, PAYMENT_MANDATE_JWT_TYPE, answersNotFound} from './wallet-actor.js';
 import {newWebhookSecret, signedWebhookHeaders} from './webhook-receiver.js';
 
-/** One `SubmitApproval` that the processor took: the top-up it answers and what does not verify in its mandate. */
+/** One `SubmitApproval` that the processor took. `problems` says what does not verify in its mandate. */
 type Submission = {reauthorizationId?: string; problems: readonly string[]};
 
-/** One checkout of the in-process processor: its cart, its state, its live mandate and top-up, and the RPCs the wallet called. */
+/** One checkout of the in-process processor. `log` holds the RPCs that the wallet called. */
 type Held = {
   readonly id: string;
   readonly url: string;
@@ -73,7 +72,7 @@ async function check(name: string, run: () => Promise<void>): Promise<Conformanc
   }
 }
 
-/** The processor of an in-process wallet run: it serves each checkout over a Connect router transport and judges each mandate. */
+/** The processor of an in-process wallet run. It serves each checkout over a Connect router transport. */
 class InProcessProcessor {
   readonly #byUrl = new Map<string, Held>();
   readonly #keys: Promise<[LaneKeyPair, LaneKeyPair]> = Promise.all([generateLaneKeyPair(), generateLaneKeyPair()]);
@@ -383,8 +382,8 @@ async function liveChecks(wallet: WalletUnderTest, live: LiveWalletProcessor): P
 }
 
 /**
- * Runs the wallet suite against `options.wallet` and answers one result per check of `listWalletConformanceChecks`, in
- * that order: in process by default, or against the live processor of `options.live`.
+ * Runs the wallet suite against `options.wallet`, in process or on the live processor of `options.live`. The report has
+ * one result per check of `listWalletConformanceChecks`, in that order.
  */
 export async function runWalletConformance(options: WalletConformanceOptions): Promise<ConformanceReport> {
   const checks = options.live ? await liveChecks(options.wallet, options.live) : await inProcessChecks(options.wallet);

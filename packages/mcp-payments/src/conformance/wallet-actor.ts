@@ -1,7 +1,6 @@
 /**
- * @file `WalletActor`, the wallet that the processor suite plays: it reads a checkout at its `checkout_url` over
- * `mcp_payments.wallet.v1.CheckoutService`, signs open payment mandates and revocations with its key, and approves,
- * tops up, declines and revokes there.
+ * @file The wallet that the processor suite plays. It acts on a checkout at its `checkout_url`, over
+ * `mcp_payments.wallet.v1.CheckoutService`.
  */
 
 import {randomUUID} from 'node:crypto';
@@ -18,14 +17,13 @@ import type {ConformanceInstrument} from './specs.js';
 /** The `typ` of a payment mandate that a wallet signs. */
 export const PAYMENT_MANDATE_JWT_TYPE = 'ap2+payment+jwt';
 
-/** The `typ` of a revocation that a wallet signs. */
-export const REVOCATION_JWT_TYPE = 'mcp-payments+revocation+jwt';
+const REVOCATION_JWT_TYPE = 'mcp-payments+revocation+jwt';
 
 /** The `typ` of a decline that a wallet signs. */
 export const DECLINE_JWT_TYPE = 'mcp-payments+decline+jwt';
 
 /** A wallet key and the issuer it signs as. */
-export type WalletIdentity = {readonly key: LaneKeyPair; readonly issuer: string};
+type WalletIdentity = {readonly key: LaneKeyPair; readonly issuer: string};
 
 const instrumentOf = (i: ConformanceInstrument) =>
   'processorToken' in i
@@ -34,7 +32,7 @@ const instrumentOf = (i: ConformanceInstrument) =>
       ? {instrument: {case: 'heldAuthorization' as const, value: {authorizationId: i.heldAuthorization}}}
       : {instrument: {case: 'vaultedCard' as const, value: {cardId: i.vaultedCard}}};
 
-/** Answers a copy of `url` whose last character differs, so the capability in it no longer opens the checkout. */
+/** Answers a copy of `url` whose last character differs, so its capability no longer opens the checkout. */
 export const forgedUrl = (url: string): string => `${url.slice(0, -1)}${url.endsWith('A') ? 'B' : 'A'}`;
 
 /** Answers whether `run` throws the Connect error `NotFound`. */
@@ -47,7 +45,7 @@ export async function answersNotFound(run: () => Promise<unknown>): Promise<bool
   }
 }
 
-/** The wallet that the processor suite plays at each `checkout_url`, with its key and the instrument that pays. */
+/** The wallet that the processor suite plays at each `checkout_url`. */
 export class WalletActor {
   readonly #fetch: typeof fetch | undefined;
   readonly #instrument: ConformanceInstrument;
@@ -64,14 +62,14 @@ export class WalletActor {
     return createClient(WalletCheckoutService, createConnectTransport({baseUrl: checkoutUrl, ...(this.#fetch ? {fetch: this.#fetch} : {})}));
   }
 
-  /** Reads the picture of the checkout at `checkoutUrl`, and fails the check for any other answer. */
+  /** Reads the checkout at `checkoutUrl`, and fails the check for any other answer. */
   async picture(checkoutUrl: string): Promise<Checkout> {
     const res = await this.client(checkoutUrl).getCheckout({});
     if (res.outcome.case !== 'checkout') throw new CheckFailed(`GetCheckout answered ${caseOf(res)}, expected the checkout`);
     return res.outcome.value;
   }
 
-  /** Signs an open payment mandate for `shown`, by default for the budget that it asks for, as `as` (default: this wallet). */
+  /** Signs an open payment mandate for `shown`, by default as this wallet and for the budget that `shown` asks for. */
   async mandate(shown: Checkout, o: {budgetCents?: number; as?: WalletIdentity} = {}): Promise<{jws: string; jti: string}> {
     const signer = o.as ?? this.identity;
     const cart = shown.cartMandate as {iss: string; sub: string};
@@ -98,7 +96,7 @@ export class WalletActor {
     return {jws: await signJws(signer.key, {jwtType: PAYMENT_MANDATE_JWT_TYPE, toJwtClaims: () => claims}), jti};
   }
 
-  /** Submits `jws` for the checkout at `checkoutUrl`, with the pending top-up of `shown` when it has one. */
+  /** Submits `jws` for the checkout, with the pending top-up of `shown` when it has one. */
   submit(checkoutUrl: string, shown: Checkout, jws: string) {
     return this.client(checkoutUrl).submitApproval({
       paymentMandateJws: jws,
@@ -107,7 +105,7 @@ export class WalletActor {
     });
   }
 
-  /** Reads the checkout, approves it or its pending top-up, and fails the check unless the processor approves. */
+  /** Approves the checkout or its pending top-up, and fails the check unless the processor approves. */
   async approve(checkoutUrl: string): Promise<Approved> {
     const shown = await this.picture(checkoutUrl);
     expectThat(shown.acceptedWallets.includes(this.identity.issuer), `the cart does not accept the wallet ${this.identity.issuer}`);
@@ -117,7 +115,7 @@ export class WalletActor {
     return res.outcome.value;
   }
 
-  /** Signs a decline of `shown`, or of its pending top-up, and sends it. */
+  /** Signs and sends a decline of `shown`, or of its pending top-up. */
   async decline(checkoutUrl: string, shown: Checkout, reason?: string) {
     const now = Math.floor(Date.now() / 1000);
     const reauthorizationId = shown.topUp?.reauthorizationId;
@@ -126,7 +124,7 @@ export class WalletActor {
     return this.client(checkoutUrl).decline({declineJws, ...(reason ? {reason} : {}), ...(reauthorizationId ? {reauthorizationId} : {})});
   }
 
-  /** Signs a revocation of the live payment mandate `paymentMandateId` of `shown` and sends it. */
+  /** Signs and sends a revocation of the live payment mandate `paymentMandateId`. */
   async revoke(checkoutUrl: string, shown: Checkout, paymentMandateId: string) {
     const now = Math.floor(Date.now() / 1000);
     const claims = {iss: this.identity.issuer, aud: shown.processor, checkout_id: shown.checkoutId, payment_mandate_id: paymentMandateId, iat: now, exp: now + 300};

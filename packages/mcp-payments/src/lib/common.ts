@@ -1,6 +1,5 @@
 /**
- * @file Shared primitives of the `lib` leaf: URL scheme checks, retry backoff, SHA-256 digests and the MCP tool
- * result shape.
+ * @file Helpers that the whole SDK shares, such as URL checks, retry timing, header reads and MCP tool results.
  */
 
 import {createHash} from 'node:crypto';
@@ -11,8 +10,8 @@ const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::
 export const safeScheme = (url: URL): boolean => url.protocol === 'https:' || (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname));
 
 /**
- * Answers `url` when it is a `URL` that uses https, or http on `localhost`, `127.0.0.1` or `[::1]`. Throws a
- * `TypeError` that names the field `name` otherwise, also for a string.
+ * Answers `url` when it is a `URL` that `safeScheme` accepts. Otherwise throws a `TypeError` that names the field
+ * `name`, also for a string.
  */
 export function assertLaneUrl(name: string, url: URL): URL {
   if (!(url instanceof URL)) throw new TypeError(`Lane ${name} must be a URL; got ${typeof url}`);
@@ -22,7 +21,7 @@ export function assertLaneUrl(name: string, url: URL): URL {
   return url;
 }
 
-/** The retry rule of the SDK: how often a failed attempt is retried, and the exponential delay with jitter before each retry. */
+/** The retry rule of the SDK, with an exponential delay and jitter before each retry. */
 export type Backoff = {
   maxRetries: number;
   baseDelayMs: number;
@@ -31,13 +30,13 @@ export type Backoff = {
   random: () => number;
 };
 
-/** The default retry rule: five retries, from 50 ms doubling up to 2 s, plus up to 25 % jitter. */
+/** The default retry rule of the SDK. */
 export const BACKOFF: Backoff = {maxRetries: 5, baseDelayMs: 50, maxDelayMs: 2000, jitterRatio: 0.25, random: Math.random};
 
-/** How long one attempt of a Lane service call waits for its answer before it fails with `deadline_exceeded`: 30 s. */
+/** How long one attempt of a Lane service call waits before it fails with `deadline_exceeded`. */
 export const RPC_ATTEMPT_TIMEOUT_MS = 30_000;
 
-/** Answers the delay before retry `attempt` (1-based). */
+/** Answers the delay before retry `attempt`, counted from 1. */
 export function backoffDelayMs(attempt: number, b: Omit<Backoff, 'maxRetries'> = BACKOFF): number {
   const exp = Math.min(b.maxDelayMs, b.baseDelayMs * 2 ** (attempt - 1));
   return Math.round(exp + (b.jitterRatio > 0 ? exp * b.jitterRatio * b.random() : 0));
@@ -49,20 +48,17 @@ export const retryableStatus = (status: number): boolean => status === 408 || st
 /** Waits `ms` milliseconds without keeping the process alive. */
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 
-/**
- * Answers the base64url SHA-256 digest of `input`; the SD-JWT helpers use it for disclosure digests and
- * `sd_hash`.
- */
+/** Answers the base64url SHA-256 digest of `input`. */
 export function base64urlSha256(input: string | Uint8Array): string {
   return createHash('sha256').update(input).digest('base64url');
 }
 
-/** Header container accepted by webhook verification and MCP session resolution: Fetch `Headers` or a plain record. */
+/** Request headers as a Fetch `Headers` or a plain record. */
 export type HeaderRecord =
   | {get(name: string): string | null}
   | Readonly<Record<string, string | readonly string[] | undefined>>;
 
-/** Reads a header value case-insensitively from a Fetch `Headers`-like object or plain record. */
+/** Reads a header value case-insensitively. */
 export function readHeader(headers: HeaderRecord, name: string): string | readonly string[] | undefined {
   if (typeof headers.get === 'function') {
     return (headers as {get(name: string): string | null}).get(name) ?? undefined;
@@ -73,10 +69,7 @@ export function readHeader(headers: HeaderRecord, name: string): string | readon
   return key === undefined ? undefined : record[key];
 }
 
-/**
- * An MCP `CallToolResult` in local form: text content blocks, optional `structuredContent`, and `isError` for a
- * failure. A paid tool returns it to the agent.
- */
+/** An MCP `CallToolResult` that a paid tool returns to the agent. `isError` marks a failure. */
 export type McpToolResult = {
   content: {type: 'text'; text: string}[];
   structuredContent?: Record<string, unknown>;
@@ -84,9 +77,8 @@ export type McpToolResult = {
 };
 
 /**
- * Any value a `lane.paidTool` or `lane.tool` handler may return: a full `McpToolResult`, a plain string (wrapped into
- * one text block), or a plain JSON object or array (serialized to text and, for objects, attached as
- * `structuredContent`).
+ * What a `lane.paidTool` or `lane.tool` handler may return. A string becomes one text block. A JSON object or array
+ * becomes its JSON text, and an object is also attached as `structuredContent`.
  */
 export type ToolReturn = McpToolResult | string | Record<string, unknown> | readonly unknown[];
 
@@ -105,8 +97,8 @@ function isMcpToolResult(value: unknown): value is McpToolResult {
 }
 
 /**
- * Converts a `ToolReturn` (`McpToolResult`, `string`, plain object, or array) into an `McpToolResult`. Throws
- * `TypeError` for `null`, `undefined`, or non-JSON-serializable values.
+ * Converts a `ToolReturn` into an `McpToolResult`. Throws `TypeError` for `null`, `undefined` or a value that JSON
+ * cannot serialize.
  */
 export function normalizeToolResult(value: ToolReturn): McpToolResult {
   if (isMcpToolResult(value)) return value;

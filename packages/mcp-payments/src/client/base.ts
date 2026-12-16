@@ -1,8 +1,6 @@
 /**
- * @file Shared client internals: `ActorClient`, `LaneClient`, service answer handling (`settled`,
- * `answered`), client-signing orchestration (`withClientSigning`), shared refusal and reauthorization results, MCP
- * tool results (`refusalResult`, `plainOutboundResult`), and local purchase helpers (`argsHash`, `callLines`,
- * `cartCheck`, `handoffOf`).
+ * @file What every client operation shares: the actor of a client, the reading of Lane's answers and refusals, client
+ * signing, and the checks of a prepared cart and of the wallets in a handoff.
  */
 
 import {createHash} from 'node:crypto';
@@ -39,9 +37,9 @@ import {acceptedIssuersOf} from './payment-methods.js';
 import type {MerchantConfig} from './merchant.js';
 
 /**
- * What the public operations run on: the merchant, the processor, the payment methods that the merchant supports,
- * the service clients and the local helpers of one `LanePayments` record. When `clientSigning` is true, Connect RPCs
- * request unsigned artifacts from Lane, sign them with `signer` in the merchant process, and resubmit the compact JWSs.
+ * What the operations of one `LanePayments` run on. A handoff may offer only the payment methods that the merchant
+ * supports. With `clientSigning`, an RPC asks Lane for unsigned mandates, signs them with `signer` in the merchant
+ * process and sends them back.
  */
 export type LaneClient = {
   readonly merchant: MerchantConfig;
@@ -57,12 +55,12 @@ export type LaneClient = {
 type GivenCaller = CallerIdentity | null | undefined;
 
 /**
- * Where the actor of a client comes from: a function that answers the caller, at once or as a promise (`lane.as`
- * and `lane.fromContext` build one), or `'merchant'` for `lane.asMerchant()`.
+ * Where a client's actor comes from. `lane.as` and `lane.fromContext` pass a function that answers the caller, and
+ * `lane.asMerchant()` passes `'merchant'`.
  */
-export type ActorSource = 'merchant' | (() => GivenCaller | Promise<GivenCaller>);
+type ActorSource = 'merchant' | (() => GivenCaller | Promise<GivenCaller>);
 
-/** The refusal of an operation on a client with no authenticated caller, with the internals of the client. */
+/** The refusal of an operation on a client with no authenticated caller. */
 type Unauthenticated = {readonly ok: false; readonly client: LaneClient; readonly errorCode: RefusalCode; readonly message: string};
 
 /** What an operation runs on: the internals and the actor, or the refusal of a client with no caller. */
@@ -86,11 +84,9 @@ let read: (from: ActorClient) => Binding;
 let write: (to: ActorClient, binding: Binding) => void;
 
 /**
- * The base class of every client that acts for one actor: a caller, or the merchant. It holds the internals of its
- * `LanePayments` record and the source of its actor in private fields, so a merchant cannot reach the service clients and
- * a `{...client}` copy runs nothing. It resolves the actor at most once, on the first operation, and every client
- * derived from it shares the answer. An operation on a client with no authenticated caller answers
- * `caller_unauthenticated`.
+ * The base class of every client that acts for one actor: a caller, or the merchant. Its internals are in a private
+ * field, so a merchant cannot reach the service clients and a `{...client}` copy runs nothing. The first operation
+ * resolves the actor, and every client derived from it shares the answer.
  */
 export abstract class ActorClient {
   #binding: Binding | undefined;
@@ -106,7 +102,7 @@ export abstract class ActorClient {
   }
 }
 
-/** Binds `to` to the internals `client` and the actor `source`, and answers `to`. A rejected resolution is not cached. */
+/** Binds `to` to `client` and the actor `source`, and answers `to`. A rejected resolution is not cached. */
 export function bindActor<C extends ActorClient>(to: C, client: LaneClient, source: ActorSource): C {
   let actor: Promise<CallerIdentity | 'merchant' | null> | undefined;
   write(to, {
@@ -139,7 +135,7 @@ export async function actingOf(from: ActorClient): Promise<Acting> {
   return {ok: true, client, actor: resolved};
 }
 
-/** Answers the internals and the caller of `from`, or the refusal when it has no authenticated caller. */
+/** Answers the internals and the caller of `from`, or the refusal when it acts for the merchant or for no caller. */
 export async function callerOf(from: ActorClient): Promise<ActingCaller> {
   const {client, actor} = read(from);
   const resolved = await actor();
@@ -155,7 +151,7 @@ const AP2: ReadonlySet<string> = new Set(REFUSAL_CODES);
 type Outcome = {case: string | undefined; value?: unknown};
 
 /** A refusal with an AP2 code, as `settled` answers it. */
-export type Refused = {readonly case: 'refused'; readonly errorCode: RefusalCode; readonly message: string};
+type Refused = {readonly case: 'refused'; readonly errorCode: RefusalCode; readonly message: string};
 
 function ap2Refusal(value: unknown): Refused {
   const {code: rawCode, message} = value as {code: number | RefusalCodeValue; message: string};
@@ -165,9 +161,9 @@ function ap2Refusal(value: unknown): Refused {
 }
 
 /**
- * Answers the answer member of `outcome`, or the `refused` member for a refusal with an AP2 code. Throws for a
- * request refusal: a `TypeError` for `invalid_request` and an `Error` for `not_found`, each with `code`; and
- * `LanePaymentsError` for a response with no member.
+ * Answers the answer member of `outcome`, or the `refused` member for an AP2 refusal. Throws a `TypeError` for
+ * `invalid_request` and an `Error` for `unauthorized` or `not_found`, each with `code`, and `LanePaymentsError` for a
+ * response with no member.
  */
 export function settled<O extends Outcome>(outcome: O): Answer<O> | Refused {
   if (outcome.case === undefined) throw noOutcome();
@@ -194,7 +190,7 @@ export function refusalResult(code: RefusalCode, message: string): McpToolResult
   };
 }
 
-/** Shared `refused` branch for `status`-discriminated billing and pricing results. */
+/** The `refused` answer of `emitCharge` and `updatePricing`, with its MCP error result. */
 export type StatusRefused = {
   status: typeof RecordStatus.Refused;
   errorCode: RefusalCode;
@@ -210,7 +206,7 @@ export const statusRefused = (errorCode: RefusalCode, message: string): StatusRe
   response: refusalResult(errorCode, message),
 });
 
-/** Shared `ok: false` branch for settlement and cancellation results. */
+/** The `ok: false` answer of settlement, cancellation and `updateChargeReceipt` calls, with its MCP error result. */
 export type OkRefused = {
   ok: false;
   errorCode: RefusalCode;
@@ -226,33 +222,30 @@ export const okRefused = (errorCode: RefusalCode, message: string): OkRefused =>
   response: refusalResult(errorCode, message),
 });
 
-/**
- * Shared `reauthorization_required` outcome returned by `emitCharge` and `updatePricing` when the operation exceeds
- * the live authorization window or requires buyer re-approval.
- */
+/** The `emitCharge` and `updatePricing` answer when an operation exceeds the authorization or needs a new approval. */
 export type ReauthorizationRequiredResult = {
   status: typeof RecordStatus.ReauthorizationRequired;
   checkoutId: string;
   /** The key the SDK sent; retry with it after the buyer approves. */
   idempotencyKey: string;
-  /** Processor-issued identifier for this reauthorization challenge, when provided. */
+  /** The processor's id of this reauthorization, when it sends one. */
   reauthorizationId?: string;
-  /** The wallet URL of the checkout; the agent passes it to the wallet that approves the top-up. */
+  /** The wallet URL of the checkout, which the agent passes to the wallet that approves. */
   checkoutUrl: string;
   /** Budget ceiling requested for the replacement mandate, in integer cents, when reported. */
   requestedBudgetCents?: number;
-  /** Expected total in integer cents that triggered reauthorization, when reported. */
+  /** The expected total that needs the new approval, in integer cents, when reported. */
   expectedTotalCents?: number;
   /** Merchant- or processor-supplied reason for the reauthorization, when reported. */
   reason?: string;
-  /** The wallets that can approve the top-up: an approval MCP tool, or the hosted wallet page. */
+  /** The wallets that can approve, each with an approval MCP tool or the hosted wallet page. */
   wallets: readonly WalletOption[];
-  /** Admission state of the window that refused the operation, or `null` when absent. */
+  /** The authorization that refused the operation, or `null` when Lane sends none. */
   authorization: AuthorizationSummary | null;
   response: McpToolResult;
 };
 
-/** Wire shape of a processor `ReauthorizationRequired` outcome across billing and pricing RPCs. */
+/** A `ReauthorizationRequired` answer in wire form. */
 type ReauthorizationWire = {
   readonly checkoutId: string;
   readonly idempotencyKey: string;
@@ -265,7 +258,7 @@ type ReauthorizationWire = {
   readonly authorization?: Parameters<typeof authorizationOf>[0];
 };
 
-/** Converts a `ReauthorizationRequired` proto answer into a `ReauthorizationRequiredResult` and MCP handoff response. */
+/** Decodes a `ReauthorizationRequired` answer and builds its MCP result with `nextStep`. */
 export function reauthorizationResult(
   value: ReauthorizationWire,
   methods: readonly PaymentMethod[],
@@ -306,7 +299,7 @@ export function reauthorizationResult(
   };
 }
 
-/** Validates an optional integer cents input and converts it to proto `int64`, throwing `TypeError` (`invalid_request`) on failure. */
+/** Converts optional integer cents within `bounds` to `int64`. Throws `TypeError` with `code` `invalid_request`. */
 export function checkedCents(
   value: number | undefined,
   field: string,
@@ -325,16 +318,16 @@ export function checkedCents(
   return centsToProto(value, bounds.protoField ?? field);
 }
 
-/** Wire shape of a `SigningRequired` outcome returned by signing-capable RPCs. */
-export type SigningRequiredWire = {
+/** A `SigningRequired` answer in wire form. */
+type SigningRequiredWire = {
   readonly checkoutId?: string;
   readonly mandates: readonly WireUnsignedMandate[];
 };
 
 /**
- * Runs a signing-capable RPC, checking and locally signing prepared mandates whenever the processor answers
- * `signingRequired` (up to `maxRounds`, default 1). Fails closed with `LanePaymentsError` 502 if `signingRequired`
- * arrives when `clientSigning` is disabled or exceeds `maxRounds`.
+ * Runs `send`. While Lane answers `signingRequired`, it checks and signs the prepared mandates and sends them back, at
+ * most `maxRounds` times, 1 by default. Throws `LanePaymentsError` 502 for a signing request after that, or on a client
+ * without `clientSigning`.
  */
 export async function withClientSigning<O extends Outcome>(
   client: LaneClient,
@@ -381,10 +374,7 @@ export const plainOutboundResult = (
   ...(output?.structuredContent ? {structuredContent: output.structuredContent} : {}),
 });
 
-/**
- * Answers the SHA-256 of the canonical JSON (`stableJson`) of `args`, as 64 lowercase hex characters: the
- * `args_hash` of a `requirePayment` request.
- */
+/** Answers the `args_hash` of `args`, the SHA-256 of its `stableJson` as 64 lowercase hex characters. */
 export function argsHash(args: unknown): string {
   return createHash('sha256').update(stableJson(args)).digest('hex');
 }
@@ -415,9 +405,8 @@ export function callLines(call: {
 }
 
 /**
- * Builds the `cart` prepared-mandate check for `requirePayment`, `openCheckout`, or a cart-opening `emitCharge`,
- * deriving `acceptedProcessors` from the configured provider and forwarding every explicitly passed cart constraint.
- * Throws `TypeError` under client signing for a line that names a `priceId`.
+ * Builds the check that a prepared `cart` mandate matches the call, with the client's provider as its only accepted
+ * processor. Throws `TypeError` under client signing for a line that names a `priceId`.
  */
 export function cartCheckFor(
   client: LaneClient,
@@ -462,10 +451,10 @@ export function cartCheckFor(
 }
 
 /**
- * Checks that every wallet option offers a payment method of `methods`: an option with a tool names the approval tool
- * of a listed wallet, and an option with an `approval_url` needs `HOSTED_CARD_CHECKOUT`. Throws `WireError` otherwise.
+ * Throws `WireError` for a wallet option outside `methods`: a tool that is not the approval tool of a listed wallet, or
+ * an `approval_url` without `HOSTED_CARD_CHECKOUT`.
  */
-export function assertSupportedMethods(options: readonly WalletOption[], methods: readonly PaymentMethod[]): void {
+function assertSupportedMethods(options: readonly WalletOption[], methods: readonly PaymentMethod[]): void {
   for (const [i, o] of options.entries()) {
     if (o.tool !== undefined && !methods.some((m) => m !== HOSTED_CARD_CHECKOUT && m.wallet?.approvalMcpTool === o.tool)) {
       throw new WireError(`wallets[${i}].tool is not the approval tool of a supported payment method of this client`);

@@ -1,7 +1,5 @@
 /**
- * @file Checkout handoff payloads, `FreezeOptions`, `CheckoutOptions`, `FrozenQuote`, and protobuf-to-SDK field
- * mappers for `ApprovalRequired`, `PaymentAuthorized`, `CheckoutSession`, `BuyerInfo`, `SessionSubscription`,
- * `FrozenQuote`, and `FreezeQuoteRequest`.
+ * @file The types of a quote freeze and of the checkout handoff, with their conversions to and from proto messages.
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
@@ -58,36 +56,34 @@ import {Checkout, authorizationOf, authorizationToProto, type AuthorizationSumma
 import {ACTOR, type CallerIdentity} from './identities.js';
 
 /**
- * One wallet that can approve a checkout, in wire form: its registry id, its name, the wallet URL of the checkout,
- * and either the approval MCP tool of the wallet, which the agent calls with `{"checkout_url": checkout_url}`, or the
- * page of the processor's hosted wallet at `approval_url`, which the buyer opens.
+ * One wallet that can approve a checkout, in wire form. The agent calls the approval MCP `tool` of the wallet with
+ * `{"checkout_url": checkout_url}`, or the buyer opens the page of the processor's hosted wallet at `approval_url`.
  */
 export type WalletOption =
   | {wallet_id: string; name: string; checkout_url: string; tool: string; approval_url?: never}
   | {wallet_id: string; name: string; checkout_url: string; approval_url: string; tool?: never};
 
 /**
- * The `payment_required` body that the merchant returns to the agent, in wire form. `maximum_total_cents` and
- * `expected_total_cents` are in integer cents, `arguments` holds the arguments of the paid tool call, and
- * `next_step` is a plain-text instruction for the agent.
+ * The `payment_required` body that the merchant returns to the agent, in wire form. Amounts are in integer cents.
+ * `arguments` holds the arguments of the paid tool call, and `next_step` is a plain-text instruction for the agent.
  */
 export type CheckoutHandoffPayload = {
   status: typeof HandoffStatus.PaymentRequired;
   merchant_mcp_url: string;
   tool: string;
   checkout_id: string;
-  /** The wallet URL of the checkout: the agent passes it to the wallet that approves. It holds the capability of the checkout. */
+  /** The wallet URL that the agent passes to the wallet that approves. It holds the capability of the checkout. */
   checkout_url: string;
-  /** Authoritative list of buyer-facing line item snapshots included in this checkout (omitted for budget-only checkouts). */
+  /** The buyer-facing line items of the checkout. Absent for a budget-only checkout. */
   line_items?: readonly LineItem[];
   maximum_total_cents: number;
-  /** Expected spend derived from `line_items` or explicit budget. */
+  /** The expected total, from `line_items` or an explicit budget. */
   expected_total_cents: number;
-  /** Optional buyer-facing summary of this checkout. */
+  /** A buyer-facing summary of the checkout. */
   description?: string;
   currency: typeof CURRENCY;
   arguments: unknown;
-  /** Buyer fields the signed CartMandate requests; the wallet discloses them on `OpenPaymentMandate.buyer`. */
+  /** The buyer fields that the signed cart mandate requests. The wallet discloses them on `OpenPaymentMandate.buyer`. */
   requested_buyer_fields?: readonly BuyerField[];
   accepted_processors: Array<{
     processor_client_id: string;
@@ -97,23 +93,23 @@ export type CheckoutHandoffPayload = {
   next_step: string;
 };
 
-/** The handoff that Lane answers: the tool arguments never leave the merchant, and the client adds them back. */
+/** The handoff that Lane answers. The tool arguments never leave the merchant, so the client adds them back. */
 export type PaymentRequiredPayload = Omit<CheckoutHandoffPayload, 'arguments'>;
 
 /**
- * The options of `Quote.freeze`. The handle names the quote: with the caller it names the one checkout of this
- * purchase. The first call freezes the quote, mints its checkout id and signs its CartMandate; a repeat with the same
- * lines and tool binding answers the same frozen quote with `duplicate: true`. Pass `tool` and `args` to bind the
- * CartMandate to one tool name and argument hash (the client sends only the hash of `args`), or omit them so many
- * tools can bill one quote. The lines come from `lineItems`, from the one line of `price` (with optional
- * `lineItemId`/`item`), from `budget` for a cart with no line items, or, when the call names none, from the lines of
- * the quote. Every amount is in integer cents, and `expiresInSeconds` is the lifetime of the CartMandate in seconds.
+ * The options of `Quote.freeze`. The quote id and the caller name the one checkout of this purchase. The first call
+ * freezes the quote, mints its checkout id and signs its CartMandate. A repeat with the same lines and tool binding
+ * answers the same frozen quote with `duplicate: true`.
+ *
+ * Pass `tool` and `args` to bind the CartMandate to one tool call, or omit them so many tools can bill one quote. The
+ * client sends only the hash of `args`. The lines come from `lineItems`, `price` or `budget`, or from the quote when
+ * the call names none. Amounts are in integer cents. `expiresInSeconds` is the lifetime of the CartMandate.
  */
 export type FreezeOptions<Args = unknown> = FreezeCommon & FreezeLines & ToolBindingOptions<Args>;
 
 /** The fields of every `freeze` call. */
 type FreezeCommon = {
-  /** Optional explicit MCP resource URL for multi-resource servers; MUST be listed in `resources`. */
+  /** The MCP resource URL, for a server with several resources. It must be one of `resources`. */
   resource?: URL;
   /**
    * The payment methods that this cart accepts, from the `supportedPaymentMethods` of `createLanePayments`. Lane signs
@@ -126,22 +122,21 @@ type FreezeCommon = {
   expiresInSeconds?: number;
   quoteExtensions?: JsonExtensions;
   /**
-   * True for a new purchase on a quote whose checkout is closed or cancelled, or can no longer be approved: Lane
+   * True for a new purchase on a quote whose checkout is closed or cancelled, or can no longer be approved. Lane
    * freezes the quote again with a new checkout id, which needs a new approval. Without it, Lane refuses such a quote
    * with `checkout_closed`.
    */
   newCheckout?: boolean;
 };
 
-/** A cart with no line items: the expected total that the buyer approves and what it pays for. */
+/** A cart with no line items. `description` tells the buyer what the expected total pays for. */
 export type BudgetOnly = {
   expectedTotalCents: number;
   description?: string;
 };
 
 /**
- * The lines of a `freeze` call: several `lineItems`, the one line of `price` (with an optional catalog `lineItemId`
- * or inline `item`, `quantity` and `extensions`), a `budget`, or none, for the lines of the quote.
+ * The lines of a `freeze` call: `lineItems`, one line with a `price`, a `budget`, or none for the lines of the quote.
  */
 type FreezeLines =
   | {
@@ -156,8 +151,8 @@ type FreezeLines =
   | {
       lineItems?: never;
       /**
-       * The price of the one line of the call: integer cents for a fixed price, or a `price.*` builder. It is the price
-       * of the whole line; `quantity` does not multiply it.
+       * The price of the whole line, so `quantity` does not multiply it: integer cents for a fixed price, or a
+       * `price.*` builder.
        */
       price: number | LineItemPrice;
       lineItemId?: string;
@@ -188,9 +183,8 @@ type FreezeLines =
 /** The tool binding of a call: a tool name and the arguments whose hash it binds, or neither. */
 export type ToolBindingOptions<Args> =
   | {
-      /** The tool name that the CartMandate binds. */
       tool: string;
-      /** The tool arguments whose SHA-256 hash the CartMandate binds; they never leave the merchant. Defaults to `{}`. */
+      /** The CartMandate binds the SHA-256 hash of the arguments, which never leave the merchant. Defaults to `{}`. */
       args?: Args;
     }
   | {
@@ -199,22 +193,22 @@ export type ToolBindingOptions<Args> =
     };
 
 /**
- * The options of `Quote.checkout`. The tool binding must equal the binding of the frozen CartMandate; without `tool`,
+ * The options of `Quote.checkout`. The tool binding must equal the binding of the frozen CartMandate. Without `tool`,
  * the handle sends the binding of its own `freeze`.
  */
 export type CheckoutOptions<Args = unknown> = ToolBindingOptions<Args> & {
   /**
-   * The merchant's own opaque id for the user; never an email or other personal data. The first authorized purchase
-   * binds it to the buyer of the approving wallet, and Lane refuses a later purchase that another buyer approves with
-   * `buyer_identity_mismatch`. Only `identities.update` moves the binding.
+   * The merchant's own opaque id for the user, never an email or other personal data. The first authorized purchase
+   * binds it to the buyer of the approving wallet. Lane then refuses, with `buyer_identity_mismatch`, a purchase that
+   * another buyer approves. Only `identities.update` moves the binding.
    */
   customerId?: string;
 };
 
-/** The answer of `Quote.freeze`: the checkout id that the freeze minted and the signed CartMandate. */
+/** The answer of `Quote.freeze`. */
 export type FrozenQuote = {
   readonly quoteId: string;
-  /** The checkout id, the `jti` of the CartMandate. */
+  /** The `jti` of the CartMandate. */
   readonly checkoutId: string;
   readonly cartMandateJws: string;
   readonly cartHash: string;
@@ -226,14 +220,14 @@ export type FrozenQuote = {
   readonly duplicate: boolean;
 };
 
-/** A tool binding as Lane receives it: the tool, the hash of its arguments, and the contract hash of a wrapper tool. */
+/** A tool binding as Lane receives it. Only a wrapper tool has a `contractHash`. */
 export type ToolBinding = {
   tool: string;
   argsHash: string;
   contractHash?: string;
 };
 
-/** The tool and the contract hash that one inline line of a cart pays for, in a cart that serves many calls. */
+/** The tool that one inline line of a cart pays for, in a cart that serves many calls. */
 export type LineTool = {
   lineItemId: string;
   tool: string;
@@ -247,8 +241,7 @@ const currency = (value: string, field: string): typeof CURRENCY => {
   return CURRENCY;
 };
 
-/** Converts a `SessionSubscription` to a proto `SessionSubscription` init shape. */
-export const subscriptionFields = (s: SessionSubscription): MessageInitShape<typeof SessionSubscriptionSchema> => ({
+const subscriptionFields = (s: SessionSubscription): MessageInitShape<typeof SessionSubscriptionSchema> => ({
   lineItemId: s.line_item_id,
   status: subscriptionStatusCodec.toProto(s.status, 'subscription.status'),
   ...(s.paid_through !== undefined ? {paidThrough: instantToProto(s.paid_through, 'subscription.paid_through')} : {}),
@@ -300,8 +293,7 @@ export function sessionOf(s: ProtoCheckoutSession, field = 'session'): CheckoutS
   });
 }
 
-/** Converts a `WalletOption` to a proto `WalletMethod` init shape. */
-export function walletFields(w: WalletOption): MessageInitShape<typeof WalletMethodSchema> {
+function walletFields(w: WalletOption): MessageInitShape<typeof WalletMethodSchema> {
   return {
     walletId: w.wallet_id,
     name: w.name,
@@ -323,7 +315,7 @@ export function walletOf(w: ProtoWalletMethod, field: string): WalletOption {
   }
 }
 
-/** Converts a `PaymentRequiredPayload` (without tool arguments) to a proto `ApprovalRequired` init shape. */
+/** Converts a `PaymentRequiredPayload` to a proto `ApprovalRequired` init shape. */
 export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<typeof ApprovalRequiredSchema> {
   return {
     merchantMcpUrl: h.merchant_mcp_url,
@@ -409,7 +401,7 @@ export const buyerOf = ({shippingAddress, billingAddress, dateOfBirth, email, ph
   });
 
 /** The `authorized` answer of `OpenCheckout` in local form. */
-export type PaymentAuthorizedResult = {
+type PaymentAuthorizedResult = {
   checkout: CheckoutData;
   session: CheckoutSession;
   lineItems: readonly LineItem[];
@@ -418,7 +410,7 @@ export type PaymentAuthorizedResult = {
   authorization?: AuthorizationSummary;
 };
 
-/** Converts an authorized answer to a proto `PaymentAuthorized` init shape; a `null` buyer stays absent. */
+/** Converts an authorized answer to a proto `PaymentAuthorized` init shape. A `null` buyer stays absent. */
 export const authorizedFields = (a: PaymentAuthorizedResult): MessageInitShape<typeof PaymentAuthorizedSchema> => ({
   checkout: new Checkout(a.checkout).toProto(),
   session: sessionFields(a.session),
@@ -428,7 +420,7 @@ export const authorizedFields = (a: PaymentAuthorizedResult): MessageInitShape<t
   ...(a.authorization !== undefined ? {authorization: authorizationToProto(a.authorization)} : {}),
 });
 
-/** Reads an authorized answer from a proto `PaymentAuthorized`; an absent buyer becomes `null`. */
+/** Reads an authorized answer from a proto `PaymentAuthorized`. An absent buyer becomes `null`. */
 export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult & {checkout: Checkout} {
   if (!p.checkout || !p.session) throw new WireError('authorized needs a checkout and a session');
   return defined({
@@ -441,10 +433,10 @@ export function authorizedOf(p: ProtoPaymentAuthorized): PaymentAuthorizedResult
   });
 }
 
-/** The lines of a `freeze` call as Lane receives them: inline lines, a budget, or the lines of the quote. */
-export type FreezeLinesInput = {lineItems: readonly LineItemInput[]} | {budget: BudgetOnly} | 'stored';
+/** The lines of a `freeze` call as Lane receives them. `stored` stands for the lines of the quote. */
+type FreezeLinesInput = {lineItems: readonly LineItemInput[]} | {budget: BudgetOnly} | 'stored';
 
-/** Answers the inline lines of a `freeze` call: `lineItems`, the one line of `price`, a `budget`, or the lines of the quote. */
+/** Answers the lines that a `freeze` call names, as Lane receives them. */
 export function freezeLinesOf(quoteId: string, options: FreezeOptions): FreezeLinesInput {
   if (options.budget !== undefined) return {budget: options.budget};
   if (options.lineItems !== undefined) return {lineItems: options.lineItems};
@@ -480,7 +472,7 @@ export const toolBindingFields = (b: ToolBinding) => ({
   ...(b.contractHash !== undefined ? {contractHash: b.contractHash} : {}),
 });
 
-/** Converts one `freeze` call for `quoteId` by `caller` to a proto `FreezeQuoteRequest` init shape. */
+/** Converts one `freeze` call to a proto `FreezeQuoteRequest` init shape. */
 export function freezeFields(
   quoteId: string,
   caller: CallerIdentity,

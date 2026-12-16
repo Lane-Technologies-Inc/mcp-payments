@@ -1,6 +1,5 @@
 /**
- * @file The shared runtime of the conformance suites: the context of the processor suite, the failure and skip error
- * classes, the check runner and the report summarizer.
+ * @file The shared runtime of the conformance suites: the run context, the check runner and the report.
  */
 
 import type {Transport} from '@connectrpc/connect';
@@ -17,9 +16,8 @@ export type Outcome = {outcome: {case: string | undefined; value?: unknown}};
 export type Plainly = Record<string, (request: unknown) => Promise<Outcome>>;
 
 /**
- * The runtime of one run of the processor suite: the processor, the options, the merchant resource, the processor
- * issuer, the channel and its clients, the declared services in scope, and a short id that keeps the ids of one run
- * apart from every other run.
+ * The runtime of one run of the processor suite. `activeDeclared` holds the declared services in scope. `run` is a
+ * short id that keeps the ids of one run apart from every other run.
  */
 export type ConformanceContext = {
   readonly provider: Provider;
@@ -36,7 +34,7 @@ export type ConformanceContext = {
 /** The failure of one check, whose message is the detail of its result. */
 export class CheckFailed extends Error {}
 
-/** One check skipped because the target lacks an option or an optional capability that it needs. */
+/** Skips one check, because the target lacks an option or an optional capability that it needs. */
 export class CheckUnsupported extends Error {}
 
 /** Asserts `ok` or throws `CheckFailed(detail)`. */
@@ -44,13 +42,13 @@ export const expectThat = (ok: boolean, detail: string): void => {
   if (!ok) throw new CheckFailed(detail);
 };
 
-/** Answers the `code` of a thrown SDK error (`LanePaymentsError`, or an `Error` with `code`), else `undefined`. */
+/** Answers the string `code` of a thrown SDK error, else `undefined`. */
 export const codeOf = (err: unknown): string | undefined => {
   const code = (err as {code?: unknown} | null)?.code;
   return typeof code === 'string' ? code : undefined;
 };
 
-/** Answers the JSON body of an MCP tool result: its `structuredContent`, else the JSON of its first text block. */
+/** Answers the JSON body of an MCP tool result: `structuredContent`, else the JSON of its first text block. */
 export const payloadOf = (r: McpToolResult): Record<string, unknown> =>
   r.structuredContent ?? (JSON.parse(r.content[0]?.text ?? '{}') as Record<string, unknown>);
 
@@ -62,7 +60,7 @@ export const caseOf = (res: Outcome): string => {
   return `refusal:${code}`;
 };
 
-/** Executes one named check when every required service is declared, classifying failures and unsupported skips. */
+/** Runs one check when every service it needs is declared, and answers its result. */
 export async function runCheck(
   name: string,
   needs: readonly string[],
@@ -84,7 +82,7 @@ export async function runCheck(
   }
 }
 
-/** Summarizes a list of `ConformanceCheck` results into a `ConformanceReport`. */
+/** Sums up check results. The report is `ok` when nothing failed and at least one check passed. */
 export function summarizeChecks(checks: readonly ConformanceCheck[], services: readonly string[]): ConformanceReport {
   const passed = checks.filter((c) => c.status === 'passed').length;
   const failed = checks.filter((c) => c.status === 'failed').length;

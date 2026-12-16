@@ -1,6 +1,6 @@
 /**
- * @file The checks of a mandate that Lane prepared for the merchant to sign: one function per mandate kind, which
- * compares the prepared claims with the call that the merchant made.
+ * @file The checks of a mandate that Lane prepared for the merchant to sign. Each compares the prepared claims of one
+ * mandate kind with the call that the merchant made.
  */
 
 import {QuoteSnapshot} from '../line-items/quote.js';
@@ -21,10 +21,10 @@ import {
 
 const MAX_CART_LIFETIME_SECONDS = 86_400;
 
-/** One mandate that Lane prepared: the JWS `typ` and the claims to sign. */
-export type PreparedMandate = {readonly jwtType: string; readonly claims: Readonly<Record<string, unknown>>};
+/** One mandate that Lane prepared for the merchant to sign. */
+type PreparedMandate = {readonly jwtType: string; readonly claims: Readonly<Record<string, unknown>>};
 
-/** The mandate that the class of a prepared mandate builds from its claims. */
+/** What a mandate class builds from the prepared claims. */
 type Built = {readonly jwtType: string; readonly iss?: string; toJwtClaims(): object};
 
 function mismatch<B extends Built>(
@@ -43,8 +43,9 @@ function mismatch<B extends Built>(
 }
 
 /**
- * Answers the first field of a prepared charge receipt that does not equal the `EmitCharge` call, or `undefined`.
- * `amountCents` is checked only when the call passed one. Throws `TypeError` for claims that build no `ChargeReceipt`.
+ * Answers the first field of a prepared charge receipt that does not equal the `EmitCharge` call, or `undefined`. It
+ * checks `amountCents` and `discountCents` only when the call gives them. Throws `TypeError` for claims that build no
+ * `ChargeReceipt`.
  */
 export function chargeReceiptMismatch(
   prepared: PreparedMandate,
@@ -89,8 +90,7 @@ export function orderConfirmationMismatch(
 
 /**
  * Answers the first field of a prepared charge receipt that does not equal the `UpdateChargeReceipt` call, or
- * `undefined`: the receipt id, the checkout, the new proof hash, and the proof hash it replaces at the end of
- * `prior_proof_hashes`.
+ * `undefined`. The proof hash that the call replaces must be the last of `prior_proof_hashes`.
  */
 export function replacedChargeReceiptMismatch(
   prepared: PreparedMandate,
@@ -103,7 +103,7 @@ export function replacedChargeReceiptMismatch(
   }, (built) => (call.replaced !== undefined && built.prior_proof_hashes?.at(-1) !== call.replaced ? 'prior_proof_hashes' : undefined));
 }
 
-/** Answers the first field of a prepared delivery attestation of a charge proof list that differs from `proofHash`, or `undefined`. */
+/** Answers the first field of a prepared charge list attestation that does not equal the call, or `undefined`. */
 export function chargeListAttestationMismatch(
   prepared: PreparedMandate,
   call: {issuers: readonly string[]; checkoutId: string; proofHash: string},
@@ -116,7 +116,7 @@ export function chargeListAttestationMismatch(
 
 /**
  * Answers the first field of a prepared delivery attestation that does not equal the `CloseCheckout` or
- * `UpdateCheckoutReceipt` call, or `undefined`. `orderId` is checked only when the call names one.
+ * `UpdateCheckoutReceipt` call, or `undefined`. It checks `orderId` only when the call gives one.
  */
 export function deliveryAttestationMismatch(
   prepared: PreparedMandate,
@@ -131,24 +131,23 @@ export function deliveryAttestationMismatch(
 }
 
 /**
- * One line item that the `FreezeQuote` call names: its line item id when the call names one, its quantity and its
- * price. A line that names a stored price by `priceId` has no `price`, and no prepared cart with it passes the check.
+ * One line item that the `FreezeQuote` call names. A line that names a stored price by `priceId` has no `price`, and no
+ * prepared cart with it passes the check.
  */
 export type PreparedCartLine = {lineItemId?: string; quantity: number; price?: LineItemPrice};
 
 /** The line extension in which Lane records the stored price of a line that came with a `priceId`. */
-export const STORED_PRICE_EXTENSION = 'lane_price';
+const STORED_PRICE_EXTENSION = 'lane_price';
 
-/** What the SDK throws for a `priceId` line under client signing: it cannot read the stored price, so it cannot check the amount. */
+/** The message of the error for a `priceId` line under client signing. */
 export const UNSIGNABLE_PRICE_ID =
   'client signing cannot check the amount of a line that names a priceId, because the SDK cannot read the stored price. Give the line an inline price, or use the managed signer of Lane.';
 
 /**
- * Answers the first field of a prepared cart mandate that does not equal the `FreezeQuote` call, or `undefined`:
- * the resource, the caller, the tool call, the currency, the expiry window, the accepted processors, an accepted wallet
- * outside `acceptedWallets`, the requested buyer fields, the extensions, the expected and maximum budgets, a valid
- * `cart_hash` over the claims, and the line items when the call names them. A prepared line that holds a stored price never passes: the SDK cannot read the
- * stored price, so it signs no amount that Lane alone set. Throws `RangeError` for a line price that its class refuses.
+ * Answers the first field of a prepared cart mandate that does not equal the `FreezeQuote` call, or `undefined`. An
+ * accepted wallet outside `acceptedWallets` is a mismatch too. It checks the line items only when the call names them. A
+ * prepared line that holds a stored price never passes. The SDK cannot read the stored price, so it signs no amount that
+ * Lane alone set. Throws `RangeError` for a line price that its class refuses.
  */
 export function cartMandateMismatch(
   prepared: PreparedMandate,

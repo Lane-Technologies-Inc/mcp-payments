@@ -1,7 +1,6 @@
 /**
- * @file The provider registry of the SDK: `defineProvider` and `defineProviderRegistry`, which read the protobuf JSON
- * of `mcp_payments.registry.v1` into the frozen proto `Provider` form and refuse an entry that the SDK cannot use,
- * `checkProvider`, which holds those checks, and the built-in entries of `src/providers.json`.
+ * @file The provider registry of the SDK. It reads the protobuf JSON of `mcp_payments.registry.v1` into frozen
+ * `Provider`s, refuses an entry that the SDK cannot use, and holds the built-in entries of `src/providers.json`.
  */
 
 import {fromJson, type DescMessage, type JsonValue as ProtoJsonValue, type MessageShape} from '@bufbuild/protobuf';
@@ -21,12 +20,12 @@ import {SERVICES} from './services.js';
 export {AuthScheme};
 
 /**
- * One provider of one role (`mcp_payments.registry.v1.Provider`): what a client needs to open a channel to a
+ * One processor or wallet, a `mcp_payments.registry.v1.Provider`. It holds what a client needs to open a channel to a
  * processor, and the keys that verify what the provider signs.
  */
 export type Provider = ProtoProvider;
 
-/** The protobuf JSON of a message: its text, or the parsed object, such as an imported JSON file. */
+/** The protobuf JSON of a message, as text or as the parsed object, such as an imported JSON file. */
 type ProtoJson = string | object;
 
 const ID = /^[a-z0-9][a-z0-9._-]*$/;
@@ -60,12 +59,9 @@ function checkUrl(at: string, field: string, text: unknown): void {
 
 /**
  * Answers `provider` when the SDK can use it, else throws a `TypeError` that names the field under `at` and echoes no
- * value. Every entry needs a lower-case `id`, `Role.PROCESSOR` or `Role.WALLET` (`role` when given), `keys` with a
- * non-blank `issuer` and an https `jwks_url`, and an https `merchant_jwks_url` with `{merchant_id}` when it names one.
- * A processor needs `Protocol.CONNECT`, a known `AuthScheme`, the `api_version` of this SDK, a non-blank
- * `api_version_header`, an https `base_url`, an https `hosted_checkout_url` when it names one, a non-blank issuer and an https
- * `jwks_url` for a `hosted_wallet`, only services of `mcp_payments.processor.v1`, and no `wallet`. A wallet needs a non-blank `wallet.approval_mcp_tool`, no `processor`,
- * and an https `base_url` when it names one. Https also admits http on localhost; a URL with credentials is refused.
+ * value. `role`, when given, is the role that the entry must have. A processor must speak Connect at the `api_version`
+ * of this SDK and name only services of `SERVICES`. A wallet must name its approval MCP tool. Every URL must use https,
+ * or http on localhost, and carry no credentials.
  */
 export function checkProvider(provider: Provider, at: string, role?: Role | 'processor' | 'wallet'): Provider {
   if (typeof provider !== 'object' || provider === null) return refuse(at, 'role', 'is missing: the entry is not a provider');
@@ -148,19 +144,19 @@ function frozen<T>(value: T): T {
 }
 
 /**
- * Reads one provider entry, the protobuf JSON of a `mcp_payments.registry.v1.Provider` as text or as an object, and
- * answers the frozen proto `Provider` for `createLanePayments` (`provider`, `wallets`) and `channelFor`. Throws a
- * `TypeError` that names the field and echoes no value for JSON that is not a `Provider` (an unknown field too) and
- * for an entry that `checkProvider` refuses. It fetches nothing: the merchant reads the document itself.
+ * Reads one provider entry, the protobuf JSON of a `mcp_payments.registry.v1.Provider`, and answers the frozen
+ * `Provider` for the `provider` and `supportedPaymentMethods` of `createLanePayments`. Throws a `TypeError` that names the field and
+ * echoes no value for JSON that is not a `Provider`, for an unknown field, and for an entry that the SDK cannot use. It
+ * fetches nothing. The merchant reads the document itself.
  */
 export function defineProvider(input: ProtoJson): Provider {
   return frozen(checkProvider(parse(ProviderSchema, input, 'provider'), 'provider'));
 }
 
 /**
- * Reads a whole `mcp_payments.registry.v1.ProviderRegistry` document, as text or as an object, and answers its
- * entries in order, each checked as `defineProvider` checks one. Throws a `TypeError` that names `providers[i]` and the
- * field, also for an entry that repeats the role and the id of an earlier one.
+ * Reads a `mcp_payments.registry.v1.ProviderRegistry` document and answers its entries in order, each checked as
+ * `defineProvider` checks one. Throws a `TypeError` that names `providers[i]` and the field, also for an entry that
+ * repeats the role and the id of an earlier one.
  */
 export function defineProviderRegistry(input: ProtoJson): readonly Provider[] {
   const providers = parse(ProviderRegistrySchema, input, 'registry').providers;
@@ -182,9 +178,9 @@ const builtIn = (role: Role, id: string): Provider => {
   return found;
 };
 
-/** Lane as a processor: the default provider of `createLanePayments`. */
+/** Lane as a processor, the default `provider` of `createLanePayments`. */
 export const LANE_PROCESSOR: Provider = builtIn(Role.PROCESSOR, 'lane');
-/** Lane's wallet, which issues the payment mandates that a buyer signs: a default payment method of `createLanePayments`. */
+/** Lane's wallet, which issues the payment mandates that a buyer signs. A default payment method of `createLanePayments`. */
 export const LANE_WALLET: Provider = builtIn(Role.WALLET, 'lane');
 
 /**

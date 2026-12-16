@@ -1,7 +1,5 @@
 /**
- * @file `verifyWebhook` and the `webhooks` config/handler types of `createLanePayments`:
- * Standard Webhooks 1.0.0 HMAC-SHA256 verification over `webhook-id.webhook-timestamp.body` within five minutes of
- * the clock.
+ * @file The Standard Webhooks check of a delivery, and the types of the webhook config and callbacks.
  */
 
 import {createHmac, timingSafeEqual} from 'node:crypto';
@@ -13,37 +11,37 @@ import type {ReversalStatus} from '../lib/proto.js';
 import {webhookEventOf, type WebhookEvent, type WebhookEventMap} from './events.js';
 
 /**
- * The request headers of a delivery: a Fetch `Headers`, or a record such as Node's `IncomingHttpHeaders`, whose names
- * this SDK reads in any letter case.
+ * The request headers of a delivery, as a Fetch `Headers` or a record such as Node's `IncomingHttpHeaders`, whose names
+ * can have any letter case.
  */
 export type WebhookHeaders = HeaderRecord;
 
 /**
- * What a handler learns about one delivery besides the event: `id` is the `webhook-id`, the same on every
- * redelivery of one event, so it is the idempotency key; `timestamp` is when the event occurred.
+ * One delivery of an event. `id` is the `webhook-id`, the same on every redelivery of one event, so it is the
+ * idempotency key. `timestamp` is when the event occurred.
  */
 export type WebhookDelivery = {id: string; timestamp: Instant};
 
-/** A verified event delivery: the typed event, its `webhook-id` and the time the event occurred. */
+/** A verified delivery and its event. */
 export type VerifiedWebhook = WebhookDelivery & {event: WebhookEvent};
 
 /**
- * What a `dispute.evidence_requested` handler answers: the evidence that the committed proof hash was made from, a
- * summary of 1 to 2000 characters and at most seven files to contest; `{accept: true}` to concede and return the
- * funds; or nothing, to answer later with `lane.disputes` before `respond_by`.
+ * What a `dispute.evidence_requested` handler answers. To contest, it answers the evidence that the committed proof
+ * hash was made from, a summary of 1 to 2000 characters and at most seven files. `{accept: true}` concedes and returns
+ * the funds. A handler that answers nothing can answer later with `lane.disputes`, before `respond_by`.
  */
 export type DisputeWebhookAnswer =
   | {evidence: ProofEvidence; summary: string; files?: readonly DisputeEvidenceFile[]}
   | {accept: true; reason?: string};
 
-/** What a `settlement.succeeded` or `settlement.failed` handler answers to reverse or refund the checkout directly. */
+/** What a `settlement.succeeded` or `settlement.failed` handler answers to reverse or refund the checkout. */
 export type SettlementWebhookAnswer = {
   reverse: true;
   amountCents?: number;
   reason?: string;
 };
 
-/** Reversal receipt returned in `WebhookAnswer.reversal` when a settlement webhook handler returns `{reverse: true}`. */
+/** The receipt of a reversal that a settlement handler asked for with `{reverse: true}`. */
 export type WebhookReversalReceipt = {
   reversalId: string;
   checkoutId: string;
@@ -56,58 +54,51 @@ export type WebhookReversalReceipt = {
   duplicate: boolean;
 };
 
-/** Event key accepted by `WebhookHandler.on` and `WebhookHandler.off`: one specific event type or `'*'` for all events. */
+/** One webhook event type, or `'*'` for all events. */
 export type WebhookEventKey = WebhookEventType | '*';
 
-/** Event payload passed to a callback subscribed to `E` (`WebhookEvent` for `'*'`). */
+/** The event that a callback for `E` receives. */
 export type WebhookEventFor<E extends WebhookEventKey> = E extends WebhookEventType ? WebhookEventMap[E] : WebhookEvent;
 
-/** What the handler of each webhook event answers when wired to a Lane client. */
+/** What the callback of `E` can answer on the handler of a Lane client. */
 export type WebhookCallbackReturn<E extends WebhookEventKey> = E extends 'dispute.evidence_requested'
   ? DisputeWebhookAnswer | void
   : E extends 'settlement.succeeded' | 'settlement.failed'
     ? SettlementWebhookAnswer | void
     : void;
 
-/**
- * Typed callback for one webhook event `E` (or `'*'` for every verified event). Receives the narrowed event payload
- * and the `WebhookDelivery` metadata (`{id, timestamp}`).
- */
+/** The callback for one webhook event, or for every verified event with `'*'`. */
 export type WebhookCallback<E extends WebhookEventKey = WebhookEventKey, TActions extends boolean = true> = (
   event: WebhookEventFor<E>,
   delivery: WebhookDelivery,
 ) => (TActions extends true ? WebhookCallbackReturn<E> : void) | Promise<TActions extends true ? WebhookCallbackReturn<E> : void>;
 
 /**
- * One optional handler per webhook event (plus `'*'` for every verified event), each typed by its event, with the
- * `webhook-id` and the event time as the second argument. Lane can deliver one event more than once and out of order,
- * so a handler must be idempotent on `delivery.id`, which every redelivery of one event repeats, and must read the
- * checkout when the order matters. The dispute answer goes to Lane under one idempotency key per dispute.
+ * One optional handler for each webhook event, and `'*'` for every verified event. Lane can deliver one event more than
+ * once and out of order, so a handler must be idempotent on `delivery.id`, and must read the checkout when the order
+ * matters. The dispute answer goes to Lane under one idempotency key per dispute.
  */
 export type WebhookHandlers<TActions extends boolean = true> = {
   [E in WebhookEventKey]?: WebhookCallback<E, TActions>;
 };
 
-/**
- * The `webhooks` config of `createLanePayments` and `createWebhookHandler`. `secret` signs deliveries to the events
- * endpoint of `handle`. Initial callbacks in `on` are optional; attach callbacks at any time with `.on(event, callback)`.
- */
+/** The `webhooks` config of `createLanePayments`, and the config of `createWebhookHandler`. */
 export type WebhooksConfig<TActions extends boolean = true> = {
-  /** The signing secret (`whsec_` and base64) of the events endpoint; two during a rotation. */
+  /** The signing secret of the events endpoint, `whsec_` and base64. Give two during a rotation. */
   secret?: string | readonly string[];
-  /** Optional initial callbacks by event name (or `'*'`); attach more later with `.on(...)`. */
+  /** The first callbacks, by event name or `'*'`. Add more later with `.on(...)`. */
   on?: WebhookHandlers<TActions>;
 };
 
-/** One delivery as the merchant's HTTP server received it: the body exactly as received, and the request headers. */
+/** One delivery as the merchant's HTTP server received it, with the body exactly as received. */
 export type WebhookRequest = {rawBody: string; headers: WebhookHeaders};
 
 /**
- * The answer of `lane.webhooks.handle`, for the merchant to return over HTTP as `status`.
- * 400 for a delivery that fails the signature, the timestamp tolerance or the schema, and no handler ran;
- * 200 when the handler finished, the event has none, or this SDK version does not know the event; 500 when the
- * handler threw, or Lane refused or did not take its dispute answer, so that Lane delivers the event again. `receipt`
- * is Lane's receipt of a dispute answer; `error` says why for a 400 or a 500, and never holds the secret or the body.
+ * The answer of `lane.webhooks.handle`. The merchant returns `status` over HTTP. It is 400 for a delivery that fails
+ * the signature, the timestamp tolerance or the schema, and then no handler ran. It is 200 when the handler finished,
+ * the event has none, or this SDK version does not know the event. It is 500 when the handler threw, or Lane refused or
+ * did not take its answer, so that Lane delivers the event again. `receipt` is Lane's receipt of a dispute answer.
+ * `error` says why for a 400 or a 500.
  */
 export type WebhookAnswer = {
   status: number;
@@ -116,7 +107,7 @@ export type WebhookAnswer = {
   error?: string;
 };
 
-/** The input of `verifyWebhook`: the delivery, the secret or the secrets of its endpoint, and the clock in Unix milliseconds. */
+/** The input of `verifyWebhook`. `now` answers Unix milliseconds. */
 type VerifyInput = {
   rawBody: string;
   headers: WebhookHeaders;
@@ -174,17 +165,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /**
  * Verifies a webhook that Lane sent to the merchant's events endpoint, by the symmetric scheme of Standard Webhooks
- * 1.0.0: it requires the `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-signature` headers, refuses a
- * timestamp more than 300 seconds before or after `now` (Unix milliseconds, default `Date.now`), and accepts the
- * delivery when any one `v1,` signature in the space-separated header is the base64 HMAC-SHA256 of
- * `<webhook-id>.<webhook-timestamp>.<rawBody>` under any one `secret`; it ignores a signature of another version. Pass
- * the body exactly as received. Each secret is `whsec_` followed by the base64 of 24 to 64 bytes; pass two during a
- * rotation. Only then it reads the body, the `{type, timestamp, data}` envelope, and answers the typed event with
- * only the fields of its type, the `webhook-id` and the `timestamp` of the event, or `null` for a correctly signed type
- * that this SDK version does not know. It throws an `Error` for a missing, repeated or malformed header, a timestamp
- * outside the tolerance, no valid signature, a body that is not JSON or not the envelope, and a known event with a
- * missing or invalid field; the message never holds the secret, a signature or the body. It throws a `TypeError` for
- * a secret of another form.
+ * 1.0.0. Answers the typed event with its delivery, or `null` for a correctly signed type that this SDK version does
+ * not know. Pass the body exactly as received. One `v1` signature that is valid under any one `secret` is enough. Each
+ * secret is `whsec_` followed by the base64 of 24 to 64 bytes. Pass two during a rotation. The `webhook-timestamp` must
+ * be within 300 seconds of `now`, which is `Date.now` by default.
+ *
+ * Throws an `Error` for a missing, repeated or malformed header, a timestamp outside the tolerance, no valid signature,
+ * a body that is not JSON or not a `{type, timestamp, data}` envelope, and a known event with a missing or invalid
+ * field. The message never holds the secret, a signature or the body. Throws a `TypeError` for a secret of another
+ * form.
  */
 export function verifyWebhook(input: VerifyInput): VerifiedWebhook | null {
   const id = verifiedId(input);
