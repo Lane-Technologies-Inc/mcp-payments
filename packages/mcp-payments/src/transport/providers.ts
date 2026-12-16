@@ -184,5 +184,14 @@ const builtIn = (role: Role, id: string): Provider => {
 
 /** Lane as a processor: the default provider of `createLanePayments`. */
 export const LANE_PROCESSOR: Provider = builtIn(Role.PROCESSOR, 'lane');
-/** Lane's wallet, which issues the payment mandates that a buyer signs: the default `wallets` of `createLanePayments`. */
+/** Lane's wallet, which issues the payment mandates that a buyer signs: a default payment method of `createLanePayments`. */
 export const LANE_WALLET: Provider = builtIn(Role.WALLET, 'lane');
+
+/**
+ * The hosted card checkout of the processor: the buyer pays with a card on the page of the processor's hosted wallet.
+ * A default payment method of `createLanePayments` when the processor hosts a wallet.
+ */
+export const HOSTED_CARD_CHECKOUT = 'hosted_card';
+
+/** One payment method that a merchant accepts: a wallet entry of `defineProvider`, such as `LANE_WALLET`, or `HOSTED_CARD_CHECKOUT`. */
+export type PaymentMethod = Provider | typeof HOSTED_CARD_CHECKOUT;

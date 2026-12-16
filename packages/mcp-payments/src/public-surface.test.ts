@@ -163,8 +163,8 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
     types: ['LaneCryptoKey', 'LaneKeyPair', 'SignerConfig'],
   },
   './providers': {
-    values: ['LANE_PROCESSOR', 'LANE_WALLET', 'defineProvider'],
-    types: ['Provider', 'RequestHeaderContext', 'RequestHeaders'],
+    values: ['HOSTED_CARD_CHECKOUT', 'LANE_PROCESSOR', 'LANE_WALLET', 'defineProvider'],
+    types: ['PaymentMethod', 'Provider', 'RequestHeaderContext', 'RequestHeaders'],
   },
   './providers/conformance': {
     values: [
@@ -207,16 +207,16 @@ const OPTION_FIELDS: Record<string, readonly string[]> = {
   CloseCheckoutOptions: ['checkoutId', 'content', 'customerId', 'follows', 'metadata', 'orderId', 'proofHash', 'structuredContent'],
   ConformanceOptions: ['attemptTimeoutMs', 'backoff', 'clientId', 'clientSecret', 'domain', 'fetchImpl', 'headers', 'instrument', 'openDispute', 'refusedClientId', 'refusedClientSecret', 'refusedHeaders', 'resource', 'services', 'signingKeys', 'wallet', 'walletKey', 'walletWebhook'],
   DiscountLineItemInput: ['appliesToLineItemId', 'description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
-  CheckoutOptions: ['args', 'customerId', 'paymentMethods', 'tool'],
+  CheckoutOptions: ['args', 'customerId', 'tool'],
   EmitChargeOptions: ['amountCents', 'checkoutId', 'discountCents', 'follows', 'idempotencyKey', 'lineItemId', 'proofHash', 'quoteId', 'reason', 'toolName', 'usage'],
   FreezeOptions: [
     'args', 'budget', 'expiresInSeconds', 'extensions', 'item', 'lineItemId', 'lineItems', 'maximumTotalCents',
-    'newCheckout', 'price', 'quantity', 'quoteExtensions', 'requiredBuyerFields', 'resource', 'tool',
+    'newCheckout', 'price', 'quantity', 'quoteExtensions', 'requiredBuyerFields', 'resource', 'supportedPaymentMethods', 'tool',
   ],
   LanePaymentsConfig: [
-    'clientId', 'clientSecret', 'fetchImpl', 'headers', 'merchantId', 'paymentMethods', 'provider',
+    'clientId', 'clientSecret', 'fetchImpl', 'headers', 'merchantId', 'provider',
     'resolveCallId', 'resolveCaller', 'resource', 'resources', 'signer', 'signingJwksUri', 'signingKeys',
-    'variableBudget', 'wallets', 'webhooks',
+    'supportedPaymentMethods', 'variableBudget', 'webhooks',
   ],
   LineItemDefinitionInput: ['description', 'extensions', 'fulfillment', 'id', 'metadata', 'title', 'version'],
   MeteredPriceOptions: ['estimatedUnits', 'expectedCents', 'perUnits', 'unit', 'unitPriceCents'],
@@ -595,7 +595,7 @@ export function refusedAtCompileTime(lane: LanePayments, signingKeys: NonNullabl
   void q.freeze({price: 500, item: 'sku', quantity: 2});
   void q.freeze({lineItems: [{id: 'a', title: 'A', price: 100}], maximumTotalCents: 500});
   void q.freeze({budget: {expectedTotalCents: 500, description: 'b'}, tool: 't'});
-  void q.checkout({customerId: 'cus_1', paymentMethods: ['wallet']});
+  void q.checkout({customerId: 'cus_1'});
   void q.checkout({tool: 't', args: {}});
   // @ts-expect-error
   void q.freeze({lineItems: [{id: 'a', title: 'A', price: 100}], price: 100});

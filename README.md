@@ -149,7 +149,16 @@ names its id in `refusedLineItemIds`.
 
 A `payment_required` result lists `wallets[]`. Each wallet has a
 `checkout_url` and either an approval MCP `tool`, which the agent calls with
-the `checkout_url`, or an `approval_url`, which the buyer opens. The buyer
+the `checkout_url`, or an `approval_url`, which the buyer opens. The list
+holds only the payment methods of `supportedPaymentMethods` (default: the Lane
+Wallet and the hosted card checkout), and the processor refuses an approval
+from any other wallet.
+
+```ts
+import {LANE_WALLET} from '@getonlane/mcp-payments/providers';
+
+const lane = createLanePayments({supportedPaymentMethods: [LANE_WALLET]});
+``` The buyer
 approves, and the agent calls the tool again. Card saving and approval
 without a screen are wallet policy, not merchant options.
 
@@ -180,7 +189,7 @@ code or an RPC status in snake case.
 | Import | Holds |
 | --- | --- |
 | `@getonlane/mcp-payments` | `createLanePayments`, `price`, `defineLineItem`, `computeProofHash`, errors, webhooks |
-| `@getonlane/mcp-payments/providers` | `defineProvider`, `LANE_PROCESSOR`, `LANE_WALLET`, for another processor or wallet |
+| `@getonlane/mcp-payments/providers` | `defineProvider`, `LANE_PROCESSOR`, `LANE_WALLET`, `HOSTED_CARD_CHECKOUT`, for another processor or wallet |
 | `@getonlane/mcp-payments/providers/conformance` | `runConformance`, `runWalletConformance`, the CLI checks |
 
 A processor or a wallet builds on the wire contract in

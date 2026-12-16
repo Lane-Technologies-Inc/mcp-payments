@@ -124,6 +124,6 @@ export async function updatePricing(
       };
     }
     case 'reauthorizationRequired':
-      return reauthorizationResult(o.value, on.client.wallets, PRICING_REAUTH_NEXT_STEP);
+      return reauthorizationResult(o.value, on.client.supportedPaymentMethods, PRICING_REAUTH_NEXT_STEP);
   }
 }

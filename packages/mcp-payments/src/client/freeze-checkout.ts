@@ -21,7 +21,7 @@ import {ACTOR, type CallerIdentity} from '../checkout/identities.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import type {McpToolResult} from '../lib/common.js';
 import {decodeJwtPayload} from '../lib/crypto.js';
-import {paymentMethodRailCodec, type RefusalCode, type SignedMandate} from '../lib/proto.js';
+import type {RefusalCode, SignedMandate} from '../lib/proto.js';
 import type {CartMandateLineTool} from '../mandates/cart-mandate.js';
 import {decodeOpenPaymentMandate, type OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import {PaymentReceiptMandate} from '../mandates/receipts.js';
@@ -37,6 +37,7 @@ import {
   withClientSigning,
   type ActingCaller,
 } from './base.js';
+import {narrowedPaymentMethods, paymentMethodsWire} from './payment-methods.js';
 
 /**
  * The data of a paid answer: the caller, the customer, the verified mandate and receipt, the checkout, the buyer, and
@@ -128,8 +129,9 @@ export function bindingOf(options: {tool?: string; args?: unknown}, contractHash
  * Freezes the quote `quoteId` of the resolved caller and answers the frozen quote: the checkout id that the freeze
  * minted and the signed CartMandate. It binds the tool of `options`, with the contract hash of a wrapper tool when a
  * wrapper passes one; a raw call sends none. A shared cart of wrapper tools binds `lineTools`, one tool and contract
- * hash per line, in place of one tool. A repeat with the same lines and binding answers the same frozen quote with
- * `duplicate: true`.
+ * hash per line, in place of one tool. The cart accepts the payment methods of `options.supportedPaymentMethods`, which
+ * must be methods of the merchant (else `TypeError`), or the merchant's methods. A repeat with the same lines and
+ * binding answers the same frozen quote with `duplicate: true`.
  */
 export async function freezeQuote<Args>(
   on: ActingCaller,
@@ -142,9 +144,14 @@ export async function freezeQuote<Args>(
   const lines = freezeLinesOf(quoteId, options);
   if (!on.ok) return quoteRefused(on.errorCode, on.message);
   const {client, caller} = on;
+  const methods =
+    options.supportedPaymentMethods !== undefined
+      ? narrowedPaymentMethods(client.supportedPaymentMethods, options.supportedPaymentMethods, 'supportedPaymentMethods', 'freeze', client.provider)
+      : client.supportedPaymentMethods;
   const resource = options.resource !== undefined || client.explicitResource ? client.merchant.resolveResource(options.resource) : undefined;
   const call = {
     lines,
+    supportedPaymentMethods: paymentMethodsWire(methods),
     ...(binding ? {binding} : {}),
     ...(lineTools?.length ? {lineTools} : {}),
     ...(resource ? {resource} : {}),
@@ -170,6 +177,7 @@ export async function freezeQuote<Args>(
     ...(options.requiredBuyerFields ? {requiredBuyerFields: options.requiredBuyerFields} : {}),
     quoteExtensions: options.quoteExtensions,
     ...(options.expiresInSeconds !== undefined ? {expiresInSeconds: options.expiresInSeconds} : {}),
+    supportedPaymentMethods: methods,
   });
   const send = (signedMandates?: readonly SignedMandate[]) =>
     client.rpc.quote.freezeQuote(freezeFields(quoteId, caller, {...call, ...(signedMandates ? {signedMandates} : {})}));
@@ -186,23 +194,21 @@ export async function openCheckout<P>(
   on: ActingCaller,
   checkoutId: string,
   binding: ToolBinding | undefined,
-  options: Pick<CheckoutOptions, 'paymentMethods' | 'customerId'>,
+  options: Pick<CheckoutOptions, 'customerId'>,
   args: unknown,
   paid: (fields: PaidCheckoutFields) => P,
 ): Promise<QuoteNotAdmitted | P> {
   if (!on.ok) return quoteRefused(on.errorCode, on.message);
   const {client, caller} = on;
-  const rails = options.paymentMethods?.length ? options.paymentMethods : client.paymentMethods;
   const res = await client.rpc.checkout.openCheckout({
     checkoutId,
     actor: ACTOR.toProto(caller),
     ...(binding ? {toolBinding: toolBindingFields(binding)} : {}),
-    paymentMethods: (rails ?? []).map((m) => paymentMethodRailCodec.toProto(m, 'payment_methods')),
     ...(options.customerId !== undefined ? {customerId: options.customerId} : {}),
   });
   const o = settled(res.outcome);
   if (o.case === 'refused') return quoteRefused(o.errorCode, o.message);
   if (o.case === 'authorized') return paid(paidFields(caller, authorizedOf(o.value)));
-  const handoff = handoffOf(o.value, args, client.wallets);
+  const handoff = handoffOf(o.value, args, client.supportedPaymentMethods);
   return {paid: false, stage: 'handoff', handoff, response: plainOutboundResult(handoff)};
 }

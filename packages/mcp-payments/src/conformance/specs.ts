@@ -265,6 +265,13 @@ export const STATIC_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze
     description: 'SubmitApproval with a mandate from an issuer outside accepted_wallets answers wallet_not_accepted.',
   }),
   spec({
+    name: 'wallet_service.supported_payment_methods',
+    domain: 'merchant',
+    services: PAID,
+    description:
+      'A merchant that supports only the wallet of the suite freezes a cart that accepts only that wallet and a handoff that offers only it; SubmitApproval from an external wallet and from the hosted card checkout answers wallet_not_accepted, the supported wallet approves, and a merchant that adds the hosted card checkout freezes a cart that accepts it.',
+  }),
+  spec({
     name: 'wallet_service.revoke',
     domain: 'merchant',
     services: PAID,

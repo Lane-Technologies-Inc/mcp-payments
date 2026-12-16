@@ -111,6 +111,8 @@ message EmitChargeResponse {
 // when covered by the live payment mandate, or returns
 // `reauthorization_required` when buyer approval is needed.
 message UpdateCheckoutPricingRequest {
+  reserved 9;
+  reserved "payment_methods";
   string checkout_id = 1;
   mcp_payments.common.v1.Actor actor = 2;
   // Optional idempotency key for deduplicating pricing updates.
@@ -131,8 +133,6 @@ message UpdateCheckoutPricingRequest {
   // When true, require explicit buyer re-approval through the wallet or hosted
   // card handshake even if the live mandate already covers the updated pricing.
   optional bool force_approval = 8;
-  // Optional approval rails to offer if buyer approval is required.
-  repeated mcp_payments.processor.v1.PaymentMethodRail payment_methods = 9;
 }
 
 // The checkout pricing update succeeded under the live or replacement payment

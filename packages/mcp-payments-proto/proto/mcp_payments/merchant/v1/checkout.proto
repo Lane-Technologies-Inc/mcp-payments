@@ -170,14 +170,14 @@ message PaymentAuthorized {
 
 // Open the checkout of a frozen quote at the processor, or read it.
 message OpenCheckoutRequest {
+  reserved 4;
+  reserved "payment_methods";
   // The checkout id that `FreezeQuote` minted.
   string checkout_id = 1;
   mcp_payments.common.v1.Actor actor = 2;
   // The tool binding of the call. It must equal the binding of the frozen
   // CartMandate.
   ToolBinding tool_binding = 3;
-  // The approval rails to offer. Defaults to the rails of the merchant.
-  repeated mcp_payments.processor.v1.PaymentMethodRail payment_methods = 4;
   // The merchant's own opaque id for the user; never an email or other
   // personal data. The first authorized purchase binds it to the buyer of the
   // approving wallet, and the processor refuses a later purchase that another

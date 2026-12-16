@@ -22,7 +22,6 @@ import {
   refusalCodeCodec,
   type RefusalCode,
   type BuyerField,
-  type PaymentMethodRail,
   type RefusalCodeValue,
   type SignedMandate,
   type UnsignedMandate,
@@ -34,11 +33,13 @@ import type {CartMandateLineTool} from '../mandates/cart-mandate.js';
 import type {Signer} from '../signer/signers.js';
 import {checkPreparedMandates, signMandates, type PreparedChecks} from '../signer/signing-hook.js';
 import {LanePaymentsError, noOutcome, type Answer, type ProcessorClients} from '../transport/connect.js';
+import {HOSTED_CARD_CHECKOUT, type PaymentMethod} from '../transport/providers.js';
 import type {Provider} from '../transport/providers.js';
+import {acceptedIssuersOf} from './payment-methods.js';
 import type {MerchantConfig} from './merchant.js';
 
 /**
- * What the public operations run on: the merchant, the processor, the wallets whose approval tool a handoff may name,
+ * What the public operations run on: the merchant, the processor, the payment methods that the merchant supports,
  * the service clients and the local helpers of one `LanePayments` record. When `clientSigning` is true, Connect RPCs
  * request unsigned artifacts from Lane, sign them with `signer` in the merchant process, and resubmit the compact JWSs.
  */
@@ -46,9 +47,8 @@ export type LaneClient = {
   readonly merchant: MerchantConfig;
   readonly explicitResource?: boolean;
   readonly provider: Provider;
-  readonly wallets: readonly Provider[];
+  readonly supportedPaymentMethods: readonly PaymentMethod[];
   readonly rpc: ProcessorClients;
-  readonly paymentMethods?: readonly PaymentMethodRail[];
   readonly signer: Signer;
   readonly clientSigning?: boolean;
 };
@@ -268,11 +268,11 @@ type ReauthorizationWire = {
 /** Converts a `ReauthorizationRequired` proto answer into a `ReauthorizationRequiredResult` and MCP handoff response. */
 export function reauthorizationResult(
   value: ReauthorizationWire,
-  wallets: readonly Provider[],
+  methods: readonly PaymentMethod[],
   nextStep: {wallet: string; hosted: string},
 ): ReauthorizationRequiredResult {
   const walletOptions = value.wallets.map((w, i) => walletOf(w, `reauthorization_required.wallets[${i}]`));
-  assertWalletTools(walletOptions, wallets);
+  assertSupportedMethods(walletOptions, methods);
   const requestedBudgetCents =
     value.requestedBudgetCents !== undefined
       ? centsFromProto(value.requestedBudgetCents, 'reauthorization_required.requested_budget_cents')
@@ -435,10 +435,12 @@ export function cartCheckFor(
     requiredBuyerFields?: readonly BuyerField[];
     quoteExtensions?: JsonExtensions;
     expiresInSeconds?: number;
+    supportedPaymentMethods?: readonly PaymentMethod[];
   },
 ): (mandate: UnsignedMandate) => string | undefined {
   if (client.clientSigning && call.lines?.some((l) => l.price === undefined)) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const acceptedProcessors = client.provider.keys ? [client.provider.keys.issuer] : undefined;
+  const acceptedWallets = acceptedIssuersOf(call.supportedPaymentMethods ?? client.supportedPaymentMethods, client.provider);
   return (m) =>
     cartMandateMismatch(m, {
       resource: call.resource,
@@ -452,6 +454,7 @@ export function cartCheckFor(
       ...(call.expectedTotalCents !== undefined ? {expectedTotalCents: call.expectedTotalCents} : {}),
       ...(call.description !== undefined ? {description: call.description} : {}),
       ...(acceptedProcessors ? {acceptedProcessors} : {}),
+      acceptedWallets,
       ...(call.requiredBuyerFields ? {requiredBuyerFields: call.requiredBuyerFields} : {}),
       quoteExtensions: call.quoteExtensions,
       ...(call.expiresInSeconds !== undefined ? {expiresInSeconds: call.expiresInSeconds} : {}),
@@ -459,24 +462,27 @@ export function cartCheckFor(
 }
 
 /**
- * Checks that every wallet option with a tool names the approval tool of a configured wallet of the client. Throws
- * `WireError` otherwise.
+ * Checks that every wallet option offers a payment method of `methods`: an option with a tool names the approval tool
+ * of a listed wallet, and an option with an `approval_url` needs `HOSTED_CARD_CHECKOUT`. Throws `WireError` otherwise.
  */
-export function assertWalletTools(options: readonly WalletOption[], wallets: readonly Provider[]): void {
+export function assertSupportedMethods(options: readonly WalletOption[], methods: readonly PaymentMethod[]): void {
   for (const [i, o] of options.entries()) {
-    if (o.tool !== undefined && !wallets.some((w) => w.wallet?.approvalMcpTool === o.tool)) {
-      throw new WireError(`wallets[${i}].tool is not the approval tool of a wallet of this client`);
+    if (o.tool !== undefined && !methods.some((m) => m !== HOSTED_CARD_CHECKOUT && m.wallet?.approvalMcpTool === o.tool)) {
+      throw new WireError(`wallets[${i}].tool is not the approval tool of a supported payment method of this client`);
+    }
+    if (o.approval_url !== undefined && !methods.includes(HOSTED_CARD_CHECKOUT)) {
+      throw new WireError(`wallets[${i}].approval_url offers the hosted card checkout, which is not a supported payment method of this client`);
     }
   }
 }
 
 /**
  * Answers the handoff for the agent of a `payment_required` answer, with the tool arguments added back. Throws
- * `WireError` for a wallet option that names the approval tool of no wallet of the client.
+ * `WireError` for a wallet option that offers no payment method of `methods`.
  */
-export function handoffOf(p: Parameters<typeof requiredOf>[0], args: unknown, wallets: readonly Provider[]): CheckoutHandoffPayload {
+export function handoffOf(p: Parameters<typeof requiredOf>[0], args: unknown, methods: readonly PaymentMethod[]): CheckoutHandoffPayload {
   const {requested_buyer_fields, accepted_processors, wallets: options, next_step, ...head} = requiredOf(p);
-  assertWalletTools(options, wallets);
+  assertSupportedMethods(options, methods);
   return {
     ...head,
     arguments: args,

@@ -23,7 +23,7 @@ import {
   type PreparedChecks,
 } from '../signer/signing-hook.js';
 import {LanePaymentsError, type ProcessorClients} from '../transport/connect.js';
-import type {Provider} from '../transport/providers.js';
+import type {PaymentMethod} from '../transport/providers.js';
 import {
   checkedCents,
   mandateGraph,
@@ -177,13 +177,13 @@ function itemOutcomes(rpc: string, results: readonly {outcome: ChargeOutcome}[],
   return results.map((r) => r.outcome);
 }
 
-function chargeResult(outcome: ChargeOutcome, wallets: readonly Provider[]): EmitChargeResult {
+function chargeResult(outcome: ChargeOutcome, methods: readonly PaymentMethod[]): EmitChargeResult {
   const o = settled(outcome);
   switch (o.case) {
     case 'refused':
       return statusRefused(o.errorCode, o.message);
     case 'reauthorizationRequired':
-      return reauthorizationResult(o.value, wallets, CHARGE_REAUTH_NEXT_STEP);
+      return reauthorizationResult(o.value, methods, CHARGE_REAUTH_NEXT_STEP);
     case 'recorded': {
       if (!o.value.chargeReceipt) {
         throw new LanePaymentsError(502, 'EmitCharge recorded response is missing charge_receipt', undefined, {code: 'internal'});
@@ -335,14 +335,14 @@ export async function emitCharge(
     }
   }
   const key = options.idempotencyKey ?? `chg_${randomUUID().replace(/-/g, '')}`;
-  const {clientSigning, wallets} = on.client;
+  const {clientSigning, supportedPaymentMethods} = on.client;
   const outcome = await withClientSigning(
     on.client,
     {name: 'EmitCharge', field: 'emit_charge'},
     (signedMandates) => on.client.rpc.billing.emitCharge(chargeItem(on.actor, options, key, clientSigning, signedMandates)),
     () => receiptChecks(on, options, key, options.checkoutId),
   );
-  const result = chargeResult(outcome, wallets);
+  const result = chargeResult(outcome, supportedPaymentMethods);
   if (result.status === RecordStatus.Refused) {
     const subResult = await tryDeriveSubscription(on, options, result, context);
     if (subResult) return subResult;
@@ -368,7 +368,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
   }
   if (!on.ok) return charges.map(() => statusRefused(on.errorCode, on.message));
   if (charges.length === 0) return [];
-  const {clientSigning, wallets} = on.client;
+  const {clientSigning, supportedPaymentMethods} = on.client;
   const res = await on.client.rpc.billing.emitCharges({
     charges: charges.map((c) => chargeItem(on.actor, c, c.idempotencyKey, clientSigning)),
   });
@@ -384,7 +384,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
       }
       pending.push({index: i, item: charges[i]!, signingRequired: itemOutcome.value});
     } else {
-      results[i] = chargeResult(itemOutcome, wallets);
+      results[i] = chargeResult(itemOutcome, supportedPaymentMethods);
     }
   }
   const resolveBatchSubscriptions = async () => {
@@ -416,7 +416,7 @@ export async function emitCharges(on: Acting, charges: readonly EmitChargesItem[
     results[pending[j]!.index] =
       itemOutcome.case === 'signingRequired'
         ? statusRefused('charge_invalid', 'Lane asked to sign the charge receipt of this item again after the client signed it')
-        : chargeResult(itemOutcome, wallets);
+        : chargeResult(itemOutcome, supportedPaymentMethods);
   }
   return resolveBatchSubscriptions();
 }

@@ -19,7 +19,8 @@ import type {CallerIdentity} from '../checkout/identities.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import {normalizeToolResult, type McpToolResult, type ToolReturn} from '../lib/common.js';
 import type {JsonValue} from '../lib/json.js';
-import type {BuyerField, PaymentMethodRail} from '../lib/proto.js';
+import type {BuyerField} from '../lib/proto.js';
+import type {PaymentMethod} from '../transport/providers.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {PaymentReceiptMandate} from '../mandates/receipts.js';
 import {argsHash, callerOf, deriveActor} from './base.js';
@@ -34,7 +35,7 @@ type OfArgs<Args, T> = T | ((args: Args) => T);
 /**
  * The definition of a fixed-price paid tool (`lane.paidTool`): the listed tool whose contract hash it binds (`name`,
  * `description`, `inputSchema`, `annotations`), the fixed `price` (non-negative integer cents or `price.fixed`),
- * optional catalog or inline `item`, payment method rails, and buyer fields.
+ * optional catalog or inline `item`, the payment methods of its carts, and buyer fields.
  */
 export type PaidToolDefinition<Args> = {
   name: string;
@@ -46,8 +47,11 @@ export type PaidToolDefinition<Args> = {
   price: OfArgs<Args, number | FixedPrice>;
   /** Optional catalog line item id or inline line item definition; synthesized from `name` when omitted. */
   item?: OfArgs<Args, string | LineItemDefinition | LineItemDefinitionInput>;
-  /** Optional payment method rails advertised in the approval handoff. */
-  paymentMethods?: readonly PaymentMethodRail[];
+  /**
+   * The payment methods that the carts of this tool accept: methods of the `supportedPaymentMethods` of
+   * `createLanePayments` (else `lane.paidTool` throws `TypeError`). Default: every method of the merchant.
+   */
+  supportedPaymentMethods?: readonly PaymentMethod[];
   requiredBuyerFields?: readonly BuyerField[];
 };
 
@@ -141,6 +145,7 @@ export function paidTool<Args, Ctx>(
         ...bound,
         lineItems,
         ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
+        ...(definition.supportedPaymentMethods ? {supportedPaymentMethods: definition.supportedPaymentMethods} : {}),
         newCheckout: true,
       },
       contractHash,
@@ -150,7 +155,7 @@ export function paidTool<Args, Ctx>(
       on,
       frozen.checkoutId,
       bindingOf(bound, contractHash),
-      definition.paymentMethods?.length ? {paymentMethods: definition.paymentMethods} : {},
+      {},
       args,
       (fields) => deriveActor(client, new PaidCheckout(fields)),
     );

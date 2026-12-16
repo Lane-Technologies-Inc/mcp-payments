@@ -58,7 +58,7 @@ export type VariablePaidToolDefinition = {
   annotations?: Record<string, unknown>;
   item?: string | LineItemDefinition | LineItemDefinitionInput;
   callFee?: MeteredPrice;
-  paymentMethods?: never;
+  supportedPaymentMethods?: never;
   requiredBuyerFields?: never;
 } & (MeteredPerCall | OpenPerCall);
 

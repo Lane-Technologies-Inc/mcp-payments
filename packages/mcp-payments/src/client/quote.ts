@@ -631,7 +631,7 @@ export class Quote extends ActorClient {
    * `PaymentNotAdmitted`.
    */
   async checkout<Args = unknown>(options: CheckoutOptions<Args> & {autoClose?: boolean} = {}): Promise<PaidCheckout> {
-    const {autoClose, paymentMethods, customerId, ...bound} = options;
+    const {autoClose, customerId, ...bound} = options;
     const checkoutId = await this.#resolveCheckoutId('checkout');
     if (!checkoutId) throw new PaymentNotAdmitted(quoteRefused('quote_not_frozen', `${this.#unfrozenMessage()}: freeze it first`));
     const own = bound.tool !== undefined ? {binding: bindingOf(bound)!, args: bound.args ?? {}} : this.#bound;
@@ -639,7 +639,7 @@ export class Quote extends ActorClient {
       await callerOf(this),
       checkoutId,
       own?.binding,
-      {...(paymentMethods ? {paymentMethods} : {}), ...(customerId !== undefined ? {customerId} : {})},
+      customerId !== undefined ? {customerId} : {},
       own?.args ?? null,
       (fields) => deriveActor(this, new PaidCheckout(fields)),
     );

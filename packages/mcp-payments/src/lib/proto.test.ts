@@ -13,7 +13,6 @@ import {
   CheckoutSessionStatus as ProtoCheckoutSessionStatus,
   DisputeEvidenceStatus as ProtoDisputeEvidenceStatus,
   DisputeFileContentType as ProtoDisputeFileContentType,
-  PaymentMethodRail as ProtoPaymentMethodRail,
   SubscriptionStatus as ProtoSubscriptionStatus,
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import {CancellationSource, DisputeSource} from '@getonlane/mcp-payments-proto/webhook/v1';
@@ -39,7 +38,6 @@ import {
   jsonObject,
   lineItemSyncModeCodec,
   mandateKindCodec,
-  paymentMethodRailCodec,
   present,
   recurrenceFrequencyCodec,
   refusalCodeCodec,
@@ -131,7 +129,6 @@ describe('proto enum codecs', () => {
     ['CheckoutState', ProtoCheckoutState, checkoutStateCodec],
     ['CheckoutSessionStatus', ProtoCheckoutSessionStatus, checkoutSessionStatusCodec],
     ['SubscriptionStatus', ProtoSubscriptionStatus, subscriptionStatusCodec],
-    ['PaymentMethodRail', ProtoPaymentMethodRail, paymentMethodRailCodec],
     ['CloseStatus', ProtoCloseStatus, closeStatusCodec],
     ['BuyerIdentitiesSort', ProtoBuyerIdentitiesSort, buyerIdentitiesSortCodec],
     ['BuyerCheckoutStatus', ProtoBuyerCheckoutStatus, buyerCheckoutStatusCodec],

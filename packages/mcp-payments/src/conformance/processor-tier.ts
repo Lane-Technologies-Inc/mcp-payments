@@ -11,7 +11,7 @@ import {DiscountPrice, FixedPrice, VariablePrice, type LineItem} from '../line-i
 import {CartMandate, computeCartHash} from '../mandates/cart-mandate.js';
 import {signJws} from '../mandates/mandate.js';
 import {LanePaymentsError} from '../transport/connect.js';
-import {CheckoutSessionStatus, PaymentMethodRail, SERVICES} from '../transport/services.js';
+import {CheckoutSessionStatus, SERVICES} from '../transport/services.js';
 import {CheckFailed, caseOf, expectThat, type ConformanceContext, type Outcome, type Plainly} from './harness.js';
 
 const ARGS_HASH = '0'.repeat(64);
@@ -78,7 +78,7 @@ async function signedCart(ctx: ConformanceContext, key: LaneKeyPair, input: Cart
 const processorCheckout = (ctx: ConformanceContext) => ctx.rpc.processorCheckout;
 
 async function createCheckout(ctx: ConformanceContext, checkoutId: string, cartMandateJws: string): Promise<Outcome> {
-  return processorCheckout(ctx).createCheckout({checkoutId, cartMandateJws, paymentMethods: [PaymentMethodRail.WALLET], actor: MERCHANT_ACTOR});
+  return processorCheckout(ctx).createCheckout({checkoutId, cartMandateJws, actor: MERCHANT_ACTOR});
 }
 
 /** Runs `rpcs.processor.<name>`: every RPC of the service answers an outcome for a request with only its actor. */

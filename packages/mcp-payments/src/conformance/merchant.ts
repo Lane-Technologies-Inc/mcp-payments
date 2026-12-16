@@ -12,6 +12,7 @@ import type {McpToolResult} from '../lib/common.js';
 import {decodeJwtPayload, generateLaneKeyPair} from '../lib/crypto.js';
 import type {ProofEvidence} from '../checkout/delivery.js';
 import {price} from '../line-items/prices.js';
+import {HOSTED_CARD_CHECKOUT, type PaymentMethod} from '../transport/providers.js';
 import {verifyWebhook} from '../webhooks/verify-webhook.js';
 import {CheckFailed, CheckUnsupported, caseOf, codeOf, expectThat, payloadOf, type ConformanceContext} from './harness.js';
 import {WalletActor, answersNotFound, forgedUrl} from './wallet-actor.js';
@@ -28,14 +29,17 @@ type Merchant = {
   extra(): Extra;
 };
 
-/** Builds a merchant on the processor under test for one check, with a caller of its own. */
-export function merchantOf(ctx: ConformanceContext, label: string, o: {variableBudgetCents?: number} = {}): Merchant {
+/**
+ * Builds a merchant on the processor under test for one check, with a caller of its own. It supports the payment
+ * methods `o.methods`, else the wallet of the suite, else the default methods.
+ */
+export function merchantOf(ctx: ConformanceContext, label: string, o: {variableBudgetCents?: number; methods?: readonly PaymentMethod[]} = {}): Merchant {
   const {clientId, clientSecret, headers, fetchImpl, signingKeys} = ctx.options;
   const caller = {sub: `conformance-${ctx.run}-${label}`, clientResource: 'https://conformance.example/agent'};
   let calls = 0;
   const lane = createLanePayments<Extra>({
     provider: ctx.provider,
-    ...(ctx.options.wallet ? {wallets: [ctx.options.wallet]} : {}),
+    ...(o.methods ? {supportedPaymentMethods: o.methods} : ctx.options.wallet ? {supportedPaymentMethods: [ctx.options.wallet]} : {}),
     resource: ctx.resource,
     ...(clientId !== undefined ? {clientId} : {}),
     ...(clientSecret !== undefined ? {clientSecret} : {}),
@@ -88,17 +92,18 @@ async function optional<T>(what: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function fixedHandoff(ctx: ConformanceContext, label: string) {
-  const m = merchantOf(ctx, label);
+async function fixedHandoff(ctx: ConformanceContext, label: string, methods?: readonly PaymentMethod[]) {
+  const m = merchantOf(ctx, label, methods ? {methods} : {});
   let ran = 0;
   const tool = m.lane.paidTool({name: 'conformance_report', description: 'Writes a report on a topic.', price: 125}, async (args: {topic: string}) => {
     ran++;
     return `report on ${args.topic}`;
   });
   const call = () => tool({topic: 'lane'}, m.extra());
-  const h = handoffOf(await call(), 'the fixed paid tool');
+  const answer = await call();
+  const h = handoffOf(answer, 'the fixed paid tool');
   expectThat(ran === 0, 'the paid tool ran its handler before the buyer approved');
-  return {m, call, ...h, ran: () => ran};
+  return {m, call, ...h, offered: payloadOf(answer).wallets as readonly {tool?: string; approval_url?: string}[], ran: () => ran};
 }
 
 /** `line_items.round_trip`. */
@@ -289,6 +294,32 @@ export async function walletNotAccepted(ctx: ConformanceContext): Promise<void> 
   expectThat(caseOf(res) === 'refusal:wallet_not_accepted', `SubmitApproval from an unaccepted wallet answered ${caseOf(res)}, expected refusal:wallet_not_accepted`);
   expectThat(f.ran() === 0 && (await wallet.picture(f.checkoutUrl)).checkoutId === f.checkoutId, 'the refused approval changed the checkout');
 }
+
+/** `wallet_service.supported_payment_methods`. */
+export async function walletSupportedPaymentMethods(ctx: ConformanceContext): Promise<void> {
+  const wallet = walletOf(ctx);
+  const own = ctx.options.wallet!;
+  const hosted = ctx.provider.processor?.hostedWallet?.issuer;
+  const f = await fixedHandoff(ctx, 'methods', [own]);
+  expectThat(f.offered.every((w) => w.tool === own.wallet!.approvalMcpTool), 'the handoff offers a payment method that the merchant does not support');
+  const shown = await wallet.picture(f.checkoutUrl);
+  expectThat(stableList(shown.acceptedWallets) === stableList([own.keys!.issuer]), `the cart accepts [${shown.acceptedWallets.join(', ')}], expected only the wallet of the merchant`);
+  const outsiders = [{key: await generateLaneKeyPair(), issuer: `https://external-wallet-${ctx.run}.conformance.invalid`}, ...(hosted ? [{key: await generateLaneKeyPair(), issuer: hosted}] : [])];
+  for (const outsider of outsiders) {
+    const res = await wallet.submit(f.checkoutUrl, shown, (await wallet.mandate(shown, {as: outsider})).jws);
+    expectThat(caseOf(res) === 'refusal:wallet_not_accepted', `SubmitApproval from ${outsider.issuer === hosted ? 'the disabled hosted card checkout' : 'an external wallet'} answered ${caseOf(res)}, expected refusal:wallet_not_accepted`);
+  }
+  expectThat(f.ran() === 0, 'a refused approval ran the paid tool');
+  await wallet.approve(f.checkoutUrl);
+  const out = await f.call();
+  expectThat(!out.isError && f.ran() === 1, `the call approved by a supported wallet answered ${textOf(out)}`);
+  if (!hosted) return;
+  const card = await fixedHandoff(ctx, 'methods_card', [own, HOSTED_CARD_CHECKOUT]);
+  const accepted = (await wallet.picture(card.checkoutUrl)).acceptedWallets;
+  expectThat(stableList(accepted) === stableList([own.keys!.issuer, hosted]), `a cart with the hosted card checkout accepts [${accepted.join(', ')}], expected the wallet and the hosted wallet`);
+}
+
+const stableList = (list: readonly string[]): string => JSON.stringify([...list].sort());
 
 /** `wallet_service.revoke`. */
 export async function walletRevoke(ctx: ConformanceContext): Promise<void> {
