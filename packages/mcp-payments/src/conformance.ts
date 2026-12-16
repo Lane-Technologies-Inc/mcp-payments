@@ -1,8 +1,6 @@
 /**
- * @file Public `@getonlane/mcp-payments/providers/conformance` entry point: the processor suite (`runConformance`,
- * `runServiceConformance`), which builds a merchant with `createLanePayments` on the processor under test and plays its
- * wallet at each `checkout_url`; the wallet suite (`runWalletConformance`), which runs a processor in process for a
- * wallet under test; and the packaged SDK smoke suite (`runSmokeChecks`).
+ * @file The `@getonlane/mcp-payments/providers/conformance` entry point: the suites that test a processor, a wallet and
+ * the packaged SDK.
  */
 
 import {API_VERSION} from './definitions.js';
@@ -88,10 +86,10 @@ const RUNNERS: Readonly<Record<string, (ctx: ConformanceContext) => Promise<void
 
 /**
  * Runs the processor suite against `provider` and answers one result per check of `listConformanceChecks`, in that
- * order. Each check runs through the merchant primitives of a merchant that `createLanePayments` builds on `provider`,
- * except the checks of the processor-tier services, which no merchant primitive reaches. A check whose services the
- * provider does not declare in `processor.services`, or that needs an option that `options` lacks, answers
- * `unsupported`. With `options.services` or `options.domain`, only the matching checks (plus `unauthenticated`) run.
+ * order. The checks drive a merchant that `createLanePayments` builds on `provider`, except the checks of the
+ * processor-tier services, which no merchant primitive reaches. A check answers `unsupported` when `processor.services`
+ * lacks a service that it needs, or `options` lacks an option that it needs. With `options.services` or
+ * `options.domain`, only the matching checks and `unauthenticated` run.
  */
 export async function runConformance(provider: Provider, options: ConformanceOptions = {}): Promise<ConformanceCheck[]> {
   const resource = options.resource !== undefined ? assertLaneUrl('resource', options.resource) : new URL('https://conformance-merchant.example/mcp');
@@ -125,9 +123,9 @@ export async function runConformance(provider: Provider, options: ConformanceOpt
 }
 
 /**
- * Verifies one or more services (or an entire domain) at the base URL of a processor, returning an aggregated
- * `ConformanceReport`. Callers can pass a full `provider` or simply `{baseUrl, services}` (or `{baseUrl, domain}`)
- * without authoring a `provider.json`.
+ * Runs the processor suite against the services at the base URL of a processor, and answers a `ConformanceReport`. Pass
+ * a full `provider`, or only a `baseUrl`, which needs no `provider.json`. `services` or `domain` selects the services
+ * to check, by default all.
  */
 export async function runServiceConformance(options: ServiceConformanceOptions): Promise<ConformanceReport> {
   const target = resolveTargetServices({

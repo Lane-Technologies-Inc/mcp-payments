@@ -1,8 +1,5 @@
 /**
- * @file `updatePricing`, which submits or adjusts variable line item prices (or a budget-only checkout's
- * expected total or budget ceiling) on an authorized checkout without emitting a billing event. The processor updates
- * its internal authorization silently when the live payment mandate covers the updated pricing, or returns a
- * wallet/card reauthorization handoff when buyer approval is required.
+ * @file `updatePricing`, which changes the prices or the budget of an authorized checkout without a charge.
  */
 
 import type {VariablePriceAdjustment} from '../line-items/quote.js';
@@ -22,31 +19,31 @@ import {
 
 /** Options for `updatePricing` on an authorized checkout. */
 export type UpdatePricingOptions = {
-  /** Authorized checkout identifier to update. */
+  /** The authorized checkout to update. */
   checkoutId: string;
-  /** Submissions or adjustments to variable line item prices or estimated units (for checkouts with line items). */
+  /** New prices or estimated units for variable line items. */
   lineItems?: readonly VariablePriceAdjustment[];
   /** Updated expected total in integer cents (`>= 0`) for a budget-only checkout with no line items. */
   expectedTotalCents?: number;
-  /** Optional new total budget ceiling in integer cents (`>= 1`). */
+  /** New budget ceiling in integer cents, `>= 1`. */
   budgetCents?: number;
-  /** Optional buyer-facing reason displayed by the wallet when buyer reauthorization is required. */
+  /** The reason the wallet shows the buyer when reauthorization is required. */
   reason?: string;
-  /** When `true`, requires fresh buyer wallet or card approval even if the current live mandate covers the updated pricing. */
+  /** Requires fresh buyer approval even when the live mandate covers the new pricing. */
   forceApproval?: boolean;
-  /** Optional merchant idempotency key for deduplicating this pricing update. */
+  /** Merchant idempotency key of this update. */
   idempotencyKey?: string;
 };
 
-/** Accepted outcome of `updatePricing` (under the existing live mandate or a completed replacement mandate). */
+/** The `updated` answer of `updatePricing`. */
 export type PricingUpdatedResult = {
   status: 'updated';
   checkoutId: string;
   paymentMandateId: string;
   paymentId?: string;
-  /** Updated expected total of the checkout in integer cents. */
+  /** The expected total after the update, in integer cents. */
   expectedTotalCents: number;
-  /** `true` when a replacement buyer payment mandate completed for this update; `false` when the existing live mandate covered it. */
+  /** `true` when a replacement payment mandate completed for this update, `false` when the live mandate covered it. */
   reauthorized: boolean;
   checkout: Checkout;
   authorization: AuthorizationSummary | null;
@@ -66,10 +63,9 @@ const PRICING_REAUTH_NEXT_STEP = {
 } as const;
 
 /**
- * Submits or adjusts variable line item prices (or a budget-only checkout's expected total or budget ceiling) on an
- * authorized checkout without emitting a billing event. When the live payment mandate covers the updated pricing and
- * `forceApproval` is not set, the processor handles any internal authorization refresh transparently and answers
- * `'updated'`; otherwise it returns `'reauthorization_required'` with the `checkoutUrl` and the `wallets` that can approve.
+ * Changes variable line prices, the expected total of a budget-only checkout, or the budget of an authorized checkout,
+ * without a charge. Answers `updated` when the live payment mandate covers the change and `forceApproval` is not set.
+ * Otherwise it answers `reauthorization_required` with the wallets that can approve, or a refusal.
  */
 export async function updatePricing(
   on: Acting,

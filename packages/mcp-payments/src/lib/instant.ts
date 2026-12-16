@@ -1,6 +1,5 @@
 /**
- * @file Conversions between Unix seconds and an `Instant`. Part of the `lib` leaf; the stores, the mandate data
- * and the engine use them.
+ * @file The `Instant` time type and its conversions to and from Unix seconds.
  */
 
 /**

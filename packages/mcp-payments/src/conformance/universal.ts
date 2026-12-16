@@ -1,7 +1,7 @@
 /**
- * @file The `unauthenticated` check: a merchant built with a refused credential is refused. It reads through
- * `lane.lineItems` or `quote(id)` when the processor declares that merchant service, and calls the first RPC of the
- * first declared processor-tier service only for a processor that declares no merchant service.
+ * @file The `unauthenticated` check: the processor refuses a merchant with a refused credential. It reads through
+ * `lane.lineItems` or `quote(id)` when the processor declares that service, else it calls the first RPC of the first
+ * declared service.
  */
 
 import {createLanePayments} from '../client/create-lane-payments.js';
@@ -12,7 +12,7 @@ import {SERVICE_DEFINITIONS} from '../transport/services.js';
 import {caseOf, codeOf, expectThat, runCheck, type ConformanceContext, type Plainly} from './harness.js';
 import {SERVICE_IDS, type ConformanceCheck, type ConformanceOptions} from './specs.js';
 
-/** The credential of a refused merchant: a client id and secret, headers, or both. */
+/** The credential of a refused merchant. */
 type Refused = {clientId?: string; clientSecret?: string; headers?: RequestHeaders};
 
 function refusedChannelCredentials(provider: Provider, options: ConformanceOptions): Refused | null {

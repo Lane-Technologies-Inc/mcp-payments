@@ -1,7 +1,7 @@
 /**
- * @file The raw checks of the processor suite: the processor-tier services (`mcp_payments.processor.v1`
- * `CheckoutService`, `BillingService`, `DisputeService`) that no merchant primitive reaches, because the merchant
- * tier of a processor calls them. They build and sign the carts that the merchant tier would build.
+ * @file The checks that call the processor-tier services directly. The merchant tier of a processor calls those
+ * services, so no merchant primitive reaches them. The checks build and sign the carts that the merchant tier would
+ * build.
  */
 
 import {create, type DescService, type MessageInitShape} from '@bufbuild/protobuf';
@@ -26,7 +26,7 @@ const USAGE: LineItem = {
   price: new VariablePrice({billing_terms: 'per unit', expected_cents: 500, open: {max_cents_per_charge: 500}}),
 };
 
-/** The terms of one cart that a raw check signs; every amount is in integer cents. */
+/** The terms of one cart that a raw check signs, in integer cents. */
 type CartInput = {
   checkoutId: string;
   maximumTotalCents?: number;

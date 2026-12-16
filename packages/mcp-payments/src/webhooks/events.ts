@@ -12,8 +12,8 @@ import {
 } from '../lib/proto.js';
 
 /**
- * `dispute.evidence_requested`: Lane asks the merchant to contest or accept a dispute by `respond_by`. The merchant
- * contests with the evidence that hashes to `committed_proof_hash`, or concedes. Each amount is integer cents.
+ * Lane asks the merchant to contest or accept a dispute by `respond_by`. The merchant contests with the evidence that
+ * hashes to `committed_proof_hash`. Each amount is integer cents.
  */
 export type DisputeEvidenceRequestedEvent = {
   event: 'dispute.evidence_requested';
@@ -33,8 +33,8 @@ export type DisputeEvidenceRequestedEvent = {
 };
 
 /**
- * `hold.reauthorization_requested`: a charge on a hold went over the hold limit, and Lane recorded nothing. The buyer
- * approves a larger limit at `approval_url`; then the merchant retries the charge. Each amount is integer cents.
+ * A charge on a hold went over the hold limit, and Lane recorded nothing. The buyer approves a larger limit at
+ * `approval_url`, and then the merchant retries the charge. Each amount is integer cents.
  */
 export type HoldReauthorizationRequestedEvent = {
   event: 'hold.reauthorization_requested';
@@ -48,8 +48,8 @@ export type HoldReauthorizationRequestedEvent = {
 };
 
 /**
- * `mandate.approved`: the buyer signed the payment mandate, and the processor authorized the checkout and holds funds
- * up to `maximum_total_cents`. The merchant can deliver and charge the checkout. `buyer_id` is the pairwise hash, never
+ * The buyer signed the payment mandate, and the processor authorized the checkout and holds funds up to
+ * `maximum_total_cents`. The merchant can deliver and charge the checkout. `buyer_id` is the pairwise hash, never
  * personal data.
  */
 export type MandateApprovedEvent = {
@@ -66,10 +66,7 @@ export type MandateApprovedEvent = {
   approved_at: Instant;
 };
 
-/**
- * `mandate.declined`: the buyer declined the checkout at the approval step. The merchant delivers nothing, and the
- * checkout takes no charge.
- */
+/** The buyer declined the checkout at the approval step. The merchant delivers nothing, and the checkout takes no charge. */
 export type MandateDeclinedEvent = {
   event: 'mandate.declined';
   checkout_id: string;
@@ -79,8 +76,8 @@ export type MandateDeclinedEvent = {
 };
 
 /**
- * `mandate.expired`: the approval window passed with no approval, or the approved payment mandate reached its `exp`.
- * `payment_mandate_id` is present when the buyer had approved. The merchant starts a new checkout to charge again.
+ * The approval window passed with no approval, or the approved payment mandate reached its `exp`. `payment_mandate_id`
+ * is present when the buyer had approved. The merchant starts a new checkout to charge again.
  */
 export type MandateExpiredEvent = {
   event: 'mandate.expired';
@@ -92,9 +89,8 @@ export type MandateExpiredEvent = {
 };
 
 /**
- * `mandate.cancelled`: the buyer, the merchant or Lane cancelled the mandate, also after the close. The merchant stops
- * the service and bills nothing more on the checkout: Lane refuses a later charge. `payment_mandate_id` is absent when
- * the cancel came before the approval.
+ * The buyer, the merchant or Lane cancelled the mandate, also after the close. The merchant stops the service, and Lane
+ * refuses a later charge. `payment_mandate_id` is absent when the cancel came before the approval.
  */
 export type MandateCancelledEvent = {
   event: 'mandate.cancelled';
@@ -109,8 +105,8 @@ export type MandateCancelledEvent = {
 };
 
 /**
- * `mandate.reauthorized`: after `hold.reauthorization_requested`, the buyer signed a replacement payment mandate with
- * the larger budget `maximum_total_cents`. The merchant retries the refused charge with the same idempotency key.
+ * The buyer signed a replacement payment mandate with the larger budget `maximum_total_cents`. The merchant retries the
+ * refused charge with the same idempotency key.
  */
 export type MandateReauthorizedEvent = {
   event: 'mandate.reauthorized';
@@ -125,8 +121,8 @@ export type MandateReauthorizedEvent = {
 };
 
 /**
- * `mandate.revoked`: the wallet that issued the live payment mandate revoked it. The processor records no further
- * charge and settles the `recorded_cents` it recorded. The merchant stops serving the checkout.
+ * The wallet that issued the live payment mandate revoked it. The processor records no further charge and settles the
+ * `recorded_cents`. The merchant stops serving the checkout.
  */
 export type MandateRevokedEvent = {
   event: 'mandate.revoked';
@@ -141,9 +137,8 @@ export type MandateRevokedEvent = {
 };
 
 /**
- * `subscription.paused`: a period of the recurring line `line_item_id` passed the budget or the `exp` of the payment
- * mandate, and the processor billed nothing. The merchant stops the service after `paid_through` until
- * `subscription.resumed`.
+ * A period of the recurring line `line_item_id` passed the budget or the `exp` of the payment mandate, and the
+ * processor billed nothing. The merchant stops the service after `paid_through` until `subscription.resumed`.
  */
 export type SubscriptionPausedEvent = {
   event: 'subscription.paused';
@@ -155,8 +150,8 @@ export type SubscriptionPausedEvent = {
 };
 
 /**
- * `subscription.resumed`: a replacement payment mandate resumed a paused subscription, and its due period bills at the
- * next run of the processor clock. The merchant restores the service.
+ * A replacement payment mandate resumed a paused subscription, and its due period bills at the next run of the
+ * processor clock. The merchant restores the service.
  */
 export type SubscriptionResumedEvent = {
   event: 'subscription.resumed';
@@ -168,8 +163,8 @@ export type SubscriptionResumedEvent = {
 };
 
 /**
- * `subscription.cancelled`: the subscription of the recurring line `line_item_id` stopped, and the processor bills no
- * later period. The merchant ends the service at `paid_through`.
+ * The subscription of the recurring line `line_item_id` stopped, and the processor bills no later period. The merchant
+ * ends the service at `paid_through`.
  */
 export type SubscriptionCancelledEvent = {
   event: 'subscription.cancelled';
@@ -182,7 +177,7 @@ export type SubscriptionCancelledEvent = {
   cancelled_at: Instant;
 };
 
-/** `settlement.succeeded`: the processor settled a closed checkout and captured `amount_cents`. */
+/** The processor settled a closed checkout and captured `amount_cents`. */
 export type SettlementSucceededEvent = {
   event: 'settlement.succeeded';
   checkout_id: string;
@@ -199,7 +194,7 @@ export type SettlementSucceededEvent = {
   settled_at: Instant;
 };
 
-/** `settlement.failed`: capture of a closed checkout failed terminally; the merchant can reverse the checkout or order. */
+/** The capture of a closed checkout failed for good. The merchant can reverse the checkout or the order. */
 export type SettlementFailedEvent = {
   event: 'settlement.failed';
   checkout_id: string;
@@ -234,12 +229,12 @@ export type WebhookEvent =
   | SettlementSucceededEvent
   | SettlementFailedEvent;
 
-/** Map from each webhook event type name to its typed event payload. */
+/** The event of each webhook event type. */
 export type WebhookEventMap = {
   [E in WebhookEventType]: Extract<WebhookEvent, {event: E}>;
 };
 
-/** The check of one field of a webhook event: true when the value is valid. */
+/** True when the value of one field of a webhook event is valid. */
 type Check = (v: unknown) => boolean;
 
 const text: Check = (v) => typeof v === 'string' && v !== '';
@@ -393,9 +388,8 @@ const FIELDS: {readonly [E in WebhookEventType]: Fields} = {
 };
 
 /**
- * Answers the event `name` with the fields of `body` that the event names, in their order, and without an absent
- * optional field; it drops every other field. Throws an `Error` that names each missing or invalid field, never its
- * value.
+ * Answers the event `name` with only the fields of `body` that the event has. Throws an `Error` that names each missing
+ * or invalid field, never its value.
  */
 export function webhookEventOf(name: WebhookEventType, body: Readonly<Record<string, unknown>>): WebhookEvent {
   const fields = FIELDS[name];

@@ -1,9 +1,6 @@
 /**
- * @file `paidTool`, the fixed-price paid tool wrapper that `lane.paidTool` answers for integer cents or `price.fixed`.
- * Authorizes a fixed price on a quote whose id derives from the tool name and the arguments before running the
- * handler, wraps plain string/JSON returns into `McpToolResult`, bills the fixed line on success, closes with delivery
- * proof, and cancels on handler failure. A `price.metered` or `price.variable` paid tool shares one cart per caller instead
- * (`variable-paid-tool.ts`).
+ * @file The fixed-price form of `lane.paidTool`, with one quote per tool name and arguments. `variable-paid-tool.ts`
+ * has the metered and variable forms.
  */
 
 import {FixedPrice} from '../line-items/prices.js';
@@ -33,9 +30,8 @@ import type {CancelCheckoutResult} from './settlement.js';
 type OfArgs<Args, T> = T | ((args: Args) => T);
 
 /**
- * The definition of a fixed-price paid tool (`lane.paidTool`): the listed tool whose contract hash it binds (`name`,
- * `description`, `inputSchema`, `annotations`), the fixed `price` (non-negative integer cents or `price.fixed`),
- * optional catalog or inline `item`, the payment methods of its carts, and buyer fields.
+ * The definition of a fixed-price `lane.paidTool`. `name`, `description`, `inputSchema` and `annotations` must match
+ * the listed tool, whose contract hash the cart binds.
  */
 export type PaidToolDefinition<Args> = {
   name: string;
@@ -43,9 +39,9 @@ export type PaidToolDefinition<Args> = {
   /** The JSON Schema of the arguments, as the server lists it in `tools/list`. */
   inputSchema?: Record<string, unknown>;
   annotations?: Record<string, unknown>;
-  /** Fixed price of the whole line in non-negative integer cents or `price.fixed` (value or function of tool arguments). */
+  /** The price of the whole line, in integer cents `>= 0` or `price.fixed`, or a function of the arguments. */
   price: OfArgs<Args, number | FixedPrice>;
-  /** Optional catalog line item id or inline line item definition; synthesized from `name` when omitted. */
+  /** A catalog line item id or an inline line item. Without it, the line is built from `name`. */
   item?: OfArgs<Args, string | LineItemDefinition | LineItemDefinitionInput>;
   /**
    * The payment methods that the carts of this tool accept: methods of the `supportedPaymentMethods` of
@@ -55,35 +51,31 @@ export type PaidToolDefinition<Args> = {
   requiredBuyerFields?: readonly BuyerField[];
 };
 
-/** What a `lane.paidTool` handler receives beside the arguments: the caller, the authorized quote, the verified mandate and receipt, the buyer, and cancel. */
+/** What a fixed-price `lane.paidTool` handler receives beside the arguments. */
 export type PaidToolCall = {
   readonly caller: CallerIdentity;
-  /** The authorized `PaidCheckout` of this tool call; it names one quote and its checkout for its life. */
+  /** The authorized checkout of this call. */
   readonly quote: PaidCheckout;
-  /** The quote id, `‹tool›:‹args hash›`. */
+  /** The quote id, `<tool>:<args hash>`. */
   readonly quoteId: string;
-  /** The checkout id of the authorized checkout. */
   readonly checkoutId: string;
-  /** The authorized `Checkout` snapshot, updated after `get` or `cancel`. */
+  /** The latest `Checkout` snapshot of `quote`. */
   readonly checkout: PaidCheckout['snapshot'];
-  /** The verified buyer-signed open payment mandate captured by the processor-wallet handshake. */
+  /** The buyer-signed open payment mandate. */
   readonly mandate: OpenPaymentMandate;
-  /** The verified processor-signed payment receipt proving credential exchange and authorization. */
+  /** The processor-signed payment receipt of the authorization. */
   readonly paymentReceipt: PaymentReceiptMandate;
-  /** The admission state of the authorization window when the call authorized the checkout, else `null`. */
+  /** The admission state of the authorization window, or `null` when the processor does not report it. */
   readonly authorization: AuthorizationSummary | null;
-  /** The disclosed buyer fields on the call that authorized the checkout, else `null`. */
+  /** The fields that the buyer disclosed, or `null` when the cart requested none. */
   readonly buyer: BuyerInfo | null;
-  /** Reads the checkout from the processor and updates the cached snapshot of `quote`. */
+  /** Reads the checkout from the processor and updates `checkout`. */
   get(): ReturnType<PaidCheckout['get']>;
-  /** Cancels the checkout and releases its hold, skipping automatic billing and closing. */
+  /** Cancels the checkout and releases its hold. The wrapper then neither bills nor closes it. */
   cancel(options?: QuoteCancelOptions): Promise<CancelCheckoutResult>;
 };
 
-/**
- * The handler of a fixed-price paid tool: runs only after authorization and may return an `McpToolResult`, a plain
- * string, or a plain JSON object/array (sync or async).
- */
+/** The handler of a `lane.paidTool`. It runs only after authorization, and may return a string or plain JSON. */
 export type PaidToolHandler<Args> = (args: Args, paid: PaidToolCall) => Promise<ToolReturn> | ToolReturn;
 
 const valueOf = <Args, T>(v: OfArgs<Args, T> | undefined, args: Args): T | undefined =>
@@ -119,11 +111,10 @@ function resolveFixedLineItems<Args>(
 }
 
 /**
- * Answers the MCP handler for a fixed-price paid tool. Before running `handler`, it freezes the fixed price (with a
- * new checkout for a quote whose checkout is closed or stale) and checks out: without buyer approval it answers the
- * handoff, and for a refusal it answers the refusal without running `handler`. When `handler` succeeds, the wrapper normalizes its
- * return value to an `McpToolResult`, bills the fixed line on the active `Quote` handle, and closes the
- * checkout with delivery proof. On a handler error or `isError` result, the wrapper cancels the checkout.
+ * Answers the MCP handler of a fixed-price paid tool. It freezes the price, with a new checkout when the old one is
+ * closed or stale, and opens the checkout. Without approval it answers the handoff or the refusal, and runs no handler.
+ * After the handler succeeds, it bills the fixed line and closes with delivery proof. It cancels the checkout for an
+ * `isError` result, and for a thrown error other than `PaymentNotAdmitted`.
  */
 export function paidTool<Args, Ctx>(
   clientOf: (extra: Ctx) => CallerClient,

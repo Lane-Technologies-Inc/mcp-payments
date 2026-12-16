@@ -34,17 +34,14 @@ function computeJwkThumbprint(jwk: unknown): string | null {
 }
 
 /**
- * Resolves the persistent, pairwise merchant-scoped `buyerId` (`sha256:<64-hex>`)
- * client-side directly from a verified AP2 `OpenPaymentMandate` and/or `PaymentReceipt`
- * with zero network calls and zero PII.
+ * Answers the persistent, pairwise, merchant-scoped `buyerId` (`sha256:<64-hex>`) of a verified AP2
+ * `OpenPaymentMandate`, `PaymentReceipt`, or both, with no network call and no PII.
  *
- * - Prefers the processor-stamped `buyer_id` on `PaymentReceipt` (or a same-issuer open payment mandate).
- * - Namespaces third-party wallet `mandate.buyer_id` claims under `(merchantOrigin, iss)`
- *   when `mandate.iss` differs from `receipt.iss` so external wallets cannot spoof another
- *   wallet's or processor's `buyer_id`.
- * - Falls back to deterministic derivation from `(merchantOrigin, iss, sub)` or RFC 7638
- *   holder-key thumbprint `(merchantOrigin, iss, cnf.jwk)` for offline or third-party wallets,
- *   returning `null` for anonymous guest mandates with no buyer identifier.
+ * - The processor-stamped `buyer_id` of the receipt wins, then the `buyer_id` of a mandate from the same issuer.
+ * - When `mandate.iss` differs from `receipt.iss`, it hashes the wallet's `buyer_id` under `(merchantOrigin, iss)`,
+ *   so an external wallet cannot spoof the `buyer_id` of another wallet or the processor.
+ * - Otherwise it derives one from `(merchantOrigin, iss, sub)`, then from the RFC 7638 thumbprint of `cnf.jwk`.
+ *   It answers `null` for a guest mandate with no buyer identifier.
  */
 export function extractBuyerId(input: ExtractBuyerIdInput): string | null {
   const receiptId = input.receipt?.buyer_id?.trim();

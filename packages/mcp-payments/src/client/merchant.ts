@@ -1,5 +1,5 @@
 /**
- * @file Merchant configuration (`MerchantConfig`, `MerchantConfigInput`, `merchantConfigFrom`).
+ * @file The merchant's config: its resource URLs, its Lane merchant id and the URL of its signing key set.
  */
 
 import {assertLaneUrl} from '../lib/common.js';
@@ -8,37 +8,30 @@ import {assertLaneUrl} from '../lib/common.js';
  * The input of `MerchantConfig`: the merchant's resource URLs, its Lane merchant id and the URL of its signing key
  * set. The constructor checks each URL and refuses an input that names no resource.
  */
-export type MerchantConfigInput = {
+type MerchantConfigInput = {
   /**
-   * Primary canonical public MCP resource URL (e.g. `new URL('https://shop.example/mcp')`).
-   * Used as `iss` on signed CartMandates/OrderConfirmations, `aud` on payment receipts, the payee an open
-   * payment mandate must allow, and origin for JWKS URLs.
-   *
-   * Required unless a non-empty `resources` list is provided; when both are set it comes first.
+   * The primary canonical public MCP resource URL. It is the `iss` of signed CartMandates and OrderConfirmations, the
+   * `aud` of payment receipts, the payee that an open payment mandate must allow, and the origin of the default key set
+   * URL. Required without `resources`. It comes first when both are set.
    */
   resource?: URL;
   /**
-   * Explicit allowlist of canonical public MCP resource URLs hosted by this merchant server
-   * (e.g. `[new URL('https://shop.example/mcp'), new URL('https://shop.example/v2/mcp')]`).
-   *
-   * Incoming HTTP `Host` / `X-Forwarded-Host` headers are NEVER trusted to derive or mutate
-   * merchant resources.
+   * Every public MCP resource URL that this merchant server hosts. The SDK never derives a resource from the `Host` or
+   * `X-Forwarded-Host` header.
    */
   resources?: readonly URL[];
-  /** Optional Lane merchant identifier (`mch_...`). */
+  /** The Lane merchant id, `mch_...`. */
   merchantId?: string;
   /**
-   * Public URI of the signing JWKS where the merchant serves `exportPublicJwks(signingKeys)`. Only with
-   * `signingKeys`: Lane publishes the key set of its own signer.
+   * Where the merchant serves `exportPublicJwks(signingKeys)`. Set it only with `signingKeys`, because Lane publishes
+   * the key set of its own signer.
    */
   signingJwksUri?: URL;
 };
 
 /**
- * Immutable, validated merchant identity & resource configuration, built from the flat `resource`, `resources`,
- * `merchantId` and `signingJwksUri` of `createLanePayments`, so `CartMandate.iss`,
- * `OpenPaymentMandate.constraints.payment.allowed_payees` and JWKS URLs are never derived from forgeable HTTP request
- * headers (`Host` / `X-Forwarded-Host`).
+ * The merchant's validated, immutable config. Its resource URLs, which mandates name as issuer and payee, come only
+ * from the config and never from a forgeable `Host` or `X-Forwarded-Host` header.
  */
 export class MerchantConfig {
   readonly resource: URL;
@@ -102,15 +95,12 @@ export class MerchantConfig {
   }
 }
 
-/** True when `config` names a resource URL through `resource` or a non-empty `resources`. */
+/** True when `config` names a resource URL. An empty `resources` names none. */
 export function hasExplicitResource(config: Pick<MerchantConfigInput, 'resource' | 'resources'>): boolean {
   return config.resource !== undefined || (Array.isArray(config.resources) && config.resources.length > 0);
 }
 
-/**
- * Builds the `MerchantConfig` of `createLanePayments` from its flat `resource`, `resources`, `merchantId` and
- * `signingJwksUri`. A config that names no resource takes `defaultResource`.
- */
+/** Builds the `MerchantConfig` of `config`, with `defaultResource` when it names no resource. */
 export function merchantConfigFrom(config: MerchantConfigInput, defaultResource?: URL): MerchantConfig {
   const {resource, resources, merchantId, signingJwksUri} = config;
   const fallback = hasExplicitResource(config) ? undefined : defaultResource;

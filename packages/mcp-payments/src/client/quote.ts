@@ -1,9 +1,6 @@
 /**
- * @file `Quote`, the immutable quote and checkout resource handle (`quoteId`, `checkoutId`, `snapshot`, `add`,
- * `remove`, `clear`, `items`, `status`, `freeze`, `checkout`, `get`, `emitCharge`, `chargeStep`, `updatePricing`,
- * `close`, `withReceipt`, `cancel`, `reverse`, `updateReceipt`, `cancelSubscription`), `PaidCheckout`,
- * `PaymentNotAdmitted`, `getCheckout`, `closeWithRetry`, `bindTool`, and the quote references (`QuoteRef`,
- * `QuoteTarget`).
+ * @file `Quote`, the handle of one quote and its checkout, `PaidCheckout`, the same handle once the buyer approved, and
+ * `PaymentNotAdmitted`, the error of an operation that the buyer has not approved or that Lane refuses.
  */
 
 import {QuoteSnapshot, type VariablePriceAdjustment} from '../line-items/quote.js';
@@ -70,17 +67,17 @@ import {
   type CancelSubscriptionResult,
 } from './subscriptions.js';
 
-/** A charge or subscription that the window did not admit: a reauthorization, a handoff or a refusal, each with its MCP result. */
-export type ChargeNotAdmitted = Exclude<EmitChargeResult, {status: typeof RecordStatus.Recorded}>;
+/** A charge or subscription that was not admitted: a reauthorization or a refusal, each with its MCP result. */
+type ChargeNotAdmitted = Exclude<EmitChargeResult, {status: typeof RecordStatus.Recorded}>;
 
 /** A pricing update that did not succeed immediately: a reauthorization challenge or a refusal, each with its MCP result. */
-export type PricingUpdateNotAdmitted = Exclude<UpdatePricingResult, {status: 'updated'}>;
+type PricingUpdateNotAdmitted = Exclude<UpdatePricingResult, {status: 'updated'}>;
 
-/** A freeze, checkout, charge, or pricing update outcome that was not admitted, carrying the MCP result to return to the agent. */
-export type PaymentFailure = QuoteNotAdmitted | ChargeNotAdmitted | PricingUpdateNotAdmitted;
+/** An answer that was not admitted, with the MCP result for the agent. */
+type PaymentFailure = QuoteNotAdmitted | ChargeNotAdmitted | PricingUpdateNotAdmitted;
 
 /** Normalized non-admitted payment status exposed on `PaymentNotAdmitted.status`. */
-export type PaymentNotAdmittedStatus =
+type PaymentNotAdmittedStatus =
   | typeof HandoffStatus.PaymentRequired
   | ChargeNotAdmitted['status']
   | PricingUpdateNotAdmitted['status'];
@@ -91,11 +88,9 @@ function failureStatus(outcome: PaymentFailure): PaymentNotAdmittedStatus {
 }
 
 /**
- * The one failure of an operation that the buyer has not approved or that Lane refuses, thrown by `Quote.freeze`,
- * `Quote.checkout`, `emitCharge`, `updatePricing`, `chargeStep`, and the same operations of a client or a
- * `lane.tool` context: buyer approval is needed (`payment_required`), buyer reauthorization is needed
- * (`reauthorization_required`), or Lane refused it (`refused`). `status` names which, `result` is the MCP result to
- * answer, and `outcome` is the full answer. `lane.tool` and `lane.paidTool` catch this error and answer `result`.
+ * The error of an operation that needs the buyer's approval or that Lane refuses. `status` is `payment_required`,
+ * `reauthorization_required` or `refused`, `outcome` is the full answer, and `result` is the MCP result for the agent.
+ * When the handler of a `lane.tool` or of a fixed-price `lane.paidTool` throws it, the wrapper answers `result`.
  */
 export class PaymentNotAdmitted extends Error {
   readonly status: PaymentNotAdmittedStatus;
@@ -124,10 +119,10 @@ export function updated(res: UpdatePricingResult): PricingUpdatedResult {
   return res;
 }
 
-/** The lifecycle state of a `Quote`, derived from the quote and its freezing checkout when present. */
+/** The state of a quote: `open` before the freeze, then the state of its checkout. */
 export type QuoteStatusState = 'open' | CheckoutState;
 
-/** Combined snapshot of a `Quote` and, once frozen, the `Checkout` that froze it. */
+/** The state and the snapshot of a quote, with its `Checkout` once frozen. */
 export type QuoteStatus = {
   readonly quoteId: string;
   readonly status: QuoteStatusState;
@@ -135,55 +130,51 @@ export type QuoteStatus = {
   readonly checkout: Checkout | null;
 };
 
-/** Structured reference to a `Quote` by `quoteId`, `checkoutId`, and/or `Checkout` snapshot. */
+/** A quote named by at least one of `quoteId`, `checkoutId` and `checkout`. */
 export type QuoteRef = {
   quoteId?: string;
   checkoutId?: string;
   checkout?: Checkout;
 };
 
-/** The quote that a handle names for its life: a `quoteId`, a `Checkout`, or a `QuoteRef`. */
+/** The quote that a handle names: a `quoteId`, a `Checkout` or a `QuoteRef`. */
 export type QuoteTarget = string | Checkout | QuoteRef;
 
-/** The options of a `Quote` call that changes the quote: an idempotency key and a reason. */
-export type ClearQuoteOptions = {
-  /** Merchant-set key: a repeat of a call with the same key is one quote event. Omit it and every call is a new event. */
+/** The options of every `Quote` call that changes the lines. */
+type ClearQuoteOptions = {
+  /** Merchant-set key: a repeat with the same key is one quote event. Without it, every call is a new event. */
   idempotencyKey?: string;
   reason?: string;
 };
 
-/**
- * The options of `Quote.add`: one line item (catalog `lineItemId`, inline `item`, or ad-hoc `id`/`title`)
- * with its price. `quantity` defaults to 1.
- */
-export type AddLineItemOptions = ClearQuoteOptions &
+/** The options of `Quote.add`. It needs `lineItemId`, `item` or `id`. `quantity` defaults to 1. */
+type AddLineItemOptions = ClearQuoteOptions &
   LineItemInput & {
     tool?: string;
   };
 
-/** The options of `Quote.remove`; without `quantity`, the whole line goes. */
-export type RemoveLineItemOptions = ClearQuoteOptions & {
+/** The options of `Quote.remove`. Without `quantity`, the whole line goes. */
+type RemoveLineItemOptions = ClearQuoteOptions & {
   lineItemId: string;
   quantity?: number;
 };
 
-/** Options for `Quote.emitCharge`: every checkout charge field except `checkoutId` and `quoteId`. */
-export type QuoteChargeOptions = Omit<CheckoutChargeOptions, 'checkoutId' | 'quoteId'>;
+/** The options of `Quote.emitCharge`. */
+type QuoteChargeOptions = Omit<CheckoutChargeOptions, 'checkoutId' | 'quoteId'>;
 
-/** The `lane.tool` that a handle serves: the tool name, its contract hash, and what an `autoClose` checkout turns on. */
-export type ToolOfQuote = {
+/** The `lane.tool` that a handle serves. `autoClose` turns on the automatic close of that tool. */
+type ToolOfQuote = {
   readonly name: string;
   readonly contractHash: string;
   readonly autoClose: () => void;
 };
 
 /**
- * Options for `Quote.updatePricing`: submit or adjust variable line item prices (via `lineItems`, or
- * shorthand `expectedCents` / `estimatedUnits` with optional `lineItemId`), or update a budget-only checkout's
- * `expectedTotalCents` or `budgetCents`, without emitting a billing event.
+ * The options of `Quote.updatePricing`. `expectedCents` or `estimatedUnits` prices one variable line, and `lineItems`
+ * prices several. Pass one way only.
  */
 export type QuotePricingOptions = Omit<UpdatePricingOptions, 'checkoutId'> & {
-  /** Shorthand variable line item id when passing `expectedCents` or `estimatedUnits` directly; defaults to the single variable line item. */
+  /** The variable line that `expectedCents` or `estimatedUnits` prices. Default: the only variable line. */
   lineItemId?: string;
   /** Shorthand updated price estimate in integer cents for one variable line item. */
   expectedCents?: number;
@@ -191,21 +182,21 @@ export type QuotePricingOptions = Omit<UpdatePricingOptions, 'checkoutId'> & {
   estimatedUnits?: string;
 };
 
-/** Options for `Quote.close` and `Quote.withReceipt`: optional `orderId` defaults to `ord_<checkoutId>`. */
+/** The options of `Quote.close` and `Quote.withReceipt`. `orderId` defaults to `ord_<checkoutId>`. */
 export type QuoteCloseOptions = Omit<CloseCheckoutOptions, 'checkoutId' | 'orderId'> & {
   orderId?: string;
 };
 
-/** Options for `Quote.cancel`: optional cancellation reason and custom tool output content. */
+/** The options of `Quote.cancel`. */
 export type QuoteCancelOptions = Omit<CancelCheckoutOptions, 'checkoutId'>;
 
-/** Options for `Quote.reverse`: optional partial amount, idempotency key, reason, and custom tool output content. */
+/** The options of `Quote.reverse`. `amountCents` makes the reversal partial. */
 export type QuoteReverseOptions = Omit<ReverseCheckoutOptions, 'checkoutId'>;
 
-/** Input for `Quote.updateReceipt`: delivery `proofHash` with optional metadata and customer id. */
+/** The input of `Quote.updateReceipt`. */
 export type QuoteReceiptInput = Omit<UpdateReceiptInput, 'checkoutId'>;
 
-/** Options for `Quote.cancelSubscription`: optional `lineItemId` (defaults to the single recurring line) and content. */
+/** The options of `Quote.cancelSubscription`. `lineItemId` defaults to the only recurring line. */
 export type QuoteCancelSubscriptionOptions = Omit<CancelSubscriptionOptions, 'checkoutId' | 'lineItemId'> & {
   lineItemId?: string;
 };
@@ -244,7 +235,7 @@ export type ChargeStepResult<T> = {
   readonly billing: BillingRecordedResult;
 };
 
-/** Normalized init target for constructing a `Quote`. */
+/** A parsed `QuoteTarget`. */
 type ParsedQuoteInit = {
   readonly quoteId?: string;
   readonly checkoutId?: string;
@@ -421,11 +412,8 @@ function normalizeStepOptions(
   return input;
 }
 
-/**
- * Resolves `QuotePricingOptions` shorthand (`lineItemId`, `expectedCents`, `estimatedUnits`) into the wire
- * `lineItems` adjustment array, loading the checkout snapshot via `loadSnapshot` if needed.
- */
-export async function resolvePricingOptions(
+/** Turns the one-line shorthand of `options` into `lineItems`. It finds a missing `lineItemId` on the checkout. */
+async function resolvePricingOptions(
   callerLabel: string,
   options: QuotePricingOptions,
   loadSnapshot: () => Promise<Checkout | null>,
@@ -464,7 +452,7 @@ export async function resolvePricingOptions(
 
 const CLOSE_RETRY_DELAYS_MS = [200, 500] as const;
 
-/** Closes a `Quote` checkout with bounded retries on `store_conflict` and transient HTTP statuses. */
+/** Closes the checkout of `quote`, with up to two retries on `store_conflict` and transient HTTP statuses. */
 export async function closeWithRetry(
   quote: Quote,
   options: QuoteCloseOptions,
@@ -488,19 +476,13 @@ export async function closeWithRetry(
 
 let toolOf: (quote: Quote, tool: ToolOfQuote) => void;
 
-/**
- * Binds `quote` to the `lane.tool` that names it: a freeze whose binding names that tool sends its contract hash, and
- * a checkout with `autoClose` turns on the automatic close of that tool.
- */
+/** Binds `quote` to `tool`: a freeze that names it sends its contract hash, and `autoClose` turns on its close. */
 export const bindTool = (quote: Quote, tool: ToolOfQuote): void => toolOf(quote, tool);
 
 /**
- * The resource handle of one quote across its full lifecycle, bound to an actor. A handle names one quote for its
- * life: no method changes the quote it names. Before freeze, it stages line items (`add`, `remove`, `clear`, `items`,
- * `status`); `freeze` signs its CartMandate and `checkout` opens buyer approval; after freeze (or when constructed for
- * an existing `checkoutId` / `Checkout`), it reads, bills, reprices, and settles the checkout (`get`, `emitCharge`, `chargeStep`,
- * `updatePricing`, `close`, `withReceipt`, `cancel`, `reverse`, `updateReceipt`, `cancelSubscription`). The handle
- * records the checkout id that an operation learns; it has no public setter.
+ * The handle of one quote and its checkout, for one actor. It names the same quote for its life. Before the freeze, it
+ * edits the line items. `freeze` signs the CartMandate and `checkout` asks for the buyer's approval. After the freeze,
+ * it bills, reprices and settles the checkout.
  */
 export class Quote extends ActorClient {
   #quoteId?: string;
@@ -517,12 +499,12 @@ export class Quote extends ActorClient {
     this.#snapshot = parsed.snapshot;
   }
 
-  /** The active quote identifier targeted by pre-freeze and quote-scoped operations, or `null` when bound only to a `checkoutId`. */
+  /** The quote id, or `null` on a handle made from a `checkoutId` alone. */
   get quoteId(): string | null {
     return this.#quoteId ?? null;
   }
 
-  /** The active checkout identifier targeted by post-freeze operations, or `null` while the quote is open and unfrozen. */
+  /** The checkout id, or `null` until the handle learns it. */
   get checkoutId(): string | null {
     return this.#checkoutId ?? null;
   }
@@ -562,40 +544,35 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Adds one line item and answers the quote snapshot. A line item whose id the quote already holds merges
-   * into it at the same price type, terms and unit price. Throws `quote_line_items_conflict` for a line item of that id
-   * at any other price, `quote_frozen` on a frozen quote and `line_item_unavailable` on an unknown line item. A tool
-   * that adds and freezes its lines in one call runs again after the buyer approves, and that add throws `quote_frozen`:
-   * it passes its lines to `freeze({tool, args, lineItems})` instead.
+   * Adds one line item and answers the quote snapshot. A line whose id the quote already holds merges when everything
+   * but the quantity is the same. Throws an `Error` with `code`: `quote_line_items_conflict` when it cannot merge,
+   * `quote_frozen` on a frozen quote, and `line_item_unavailable` for an unknown line item. A tool that adds and freezes
+   * in one call runs again after the buyer approves, and that add throws `quote_frozen`. Such a tool passes its lines to
+   * `freeze({tool, args, lineItems})` instead.
    */
   async add(options: AddLineItemOptions): Promise<QuoteSnapshot> {
     return addLine(await callerOf(this), this.#requireQuoteId('add'), options);
   }
 
   /**
-   * Removes a quantity of one line item, or the whole line when `quantity` is absent or covers the line, and answers
-   * the quote snapshot. Throws `quote_line_items_conflict` for a partial remove that leaves an amount that is
-   * not whole cents, and `quote_frozen` on a frozen quote.
+   * Removes `quantity` of one line item, or the whole line without it, and answers the quote snapshot. Throws
+   * `quote_line_items_conflict` when the amount that stays is not whole cents, and `quote_frozen` on a frozen quote.
    */
   async remove(options: RemoveLineItemOptions): Promise<QuoteSnapshot> {
     return removeLine(await callerOf(this), this.#requireQuoteId('remove'), options);
   }
 
-  /** Removes every line item of the quote and answers the empty snapshot. Throws `quote_frozen` on a frozen quote. */
+  /** Removes every line item and answers the empty snapshot. Throws `quote_frozen` on a frozen quote. */
   async clear(options: ClearQuoteOptions = {}): Promise<QuoteSnapshot> {
     return clearSession(await callerOf(this), this.#requireQuoteId('clear'), options);
   }
 
-  /** Answers the quote snapshot: its line items, what it is due now and its expected total. */
+  /** Answers the quote snapshot: its line items, the amount due now and the expected total. */
   async items(): Promise<QuoteSnapshot> {
     return sessionItems(await callerOf(this), this.#requireQuoteId('items'));
   }
 
-  /**
-   * Answers the combined status of this quote (`open`, `awaiting_approval`, `authorized`, `closed`, or
-   * `cancelled`), its `QuoteSnapshot`, and its `Checkout` when frozen. Caches the freezing checkout on this
-   * handle when present.
-   */
+  /** Answers the state and snapshot of this quote, and once frozen its checkout, which the handle caches. */
   async status(): Promise<QuoteStatus> {
     const st = await quoteStatus(await callerOf(this), this.#requireQuoteId('status'));
     if (st.checkout && (this.#checkoutId ?? st.checkout.checkoutId) === st.checkout.checkoutId) {
@@ -606,10 +583,10 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Freezes this quote: mints its checkout id, signs its CartMandate, records the checkout id on this handle, and
-   * answers the frozen quote. With `tool` and `args` it binds the tool name and the argument hash, and the contract
-   * hash only for the `lane.tool` that named this handle. A repeat with the same lines and binding answers the same
-   * frozen quote with `duplicate: true`. When Lane refuses, it throws `PaymentNotAdmitted`.
+   * Freezes this quote and answers its checkout id and signed CartMandate. With `tool` and `args` it binds the tool
+   * name and the argument hash, and also the contract hash when `tool` is the `lane.tool` that named this handle. A
+   * repeat with the same lines and binding answers the same frozen quote with `duplicate: true`. A refusal throws
+   * `PaymentNotAdmitted`.
    */
   async freeze<Args = unknown>(options: FreezeOptions<Args> = {}): Promise<FrozenQuote> {
     const quoteId = this.#requireQuoteId('freeze');
@@ -624,11 +601,10 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Opens the checkout of this frozen quote and answers the `PaidCheckout` once the buyer approved. The tool binding is
-   * the binding of `options` when it names a tool, else the binding of this handle's `freeze`; it must equal the
-   * binding of the CartMandate. When the buyer must approve (`payment_required`, with the handoff in
-   * `outcome.handoff`), when Lane refuses, or when the quote is not frozen (`quote_not_frozen`), it throws
-   * `PaymentNotAdmitted`.
+   * Opens the checkout of this frozen quote and answers the `PaidCheckout` once the buyer approved. The tool binding of
+   * `options`, or else of this handle's `freeze`, must equal the binding of the CartMandate. Throws
+   * `PaymentNotAdmitted` until the buyer approves, with the handoff in `outcome.handoff`, for a refusal, and for a
+   * quote that is not frozen (`quote_not_frozen`).
    */
   async checkout<Args = unknown>(options: CheckoutOptions<Args> & {autoClose?: boolean} = {}): Promise<PaidCheckout> {
     const {autoClose, customerId, ...bound} = options;
@@ -649,10 +625,7 @@ export class Quote extends ActorClient {
     return res;
   }
 
-  /**
-   * Reads the checkout of this quote from the processor, caches the snapshot and identifiers on this handle,
-   * and answers the `Checkout` or `null` when missing or not yet frozen.
-   */
+  /** Reads the checkout of this quote and caches it. Answers null when it is missing or the quote is not frozen. */
   async get(): Promise<Checkout | null> {
     const targetId = await this.#resolveCheckoutId('get');
     if (!targetId) return null;
@@ -662,10 +635,9 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Bills one line (fixed, variable, budget-only, or recurring subscription) on the checkout of this quote and answers
-   * the recorded charge or subscription. Uses the cached snapshot when present so recurring lines route directly to
-   * `EmitSubscription` in one RPC. Throws `PaymentNotAdmitted` when the quote is not frozen (`quote_not_frozen`) or the
-   * window does not admit the charge.
+   * Bills one line of the checkout, or an amount of a budget-only one, and answers the recorded charge. A recurring
+   * line starts its subscription. Throws `PaymentNotAdmitted` for a quote that is not frozen (`quote_not_frozen`), a
+   * reauthorization or a refusal.
    */
   async emitCharge(options: QuoteChargeOptions = {}): Promise<BillingRecordedResult> {
     const targetId = await this.#resolveCheckoutId('emitCharge');
@@ -681,10 +653,9 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Runs one metered work unit paired with a deterministic idempotency key (`${checkoutId}:${stepId}` or
-   * `${quoteId}:${stepId}`). Bills before running `work` by default so an over-budget or unapproved step never runs
-   * expensive work, or after `work` when `when: 'after'` or `charge` is a function of `work`'s result. Throws
-   * `PaymentNotAdmitted` when the charge is not admitted.
+   * Runs `work` and bills it under the idempotency key `<checkoutId>:<stepId>`, or `<quoteId>:<stepId>` while the
+   * handle knows no checkout. It bills before `work`, so a charge that is not admitted throws `PaymentNotAdmitted`
+   * before any work. With `when: 'after'`, or a `charge` that is a function of the result, it bills after `work`.
    */
   async chargeStep<T>(
     stepId: string,
@@ -731,8 +702,8 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Submits or adjusts variable line item prices or budget estimates on this quote without emitting a billing event.
-   * Throws `PaymentNotAdmitted` for a quote with no checkout, a reauthorization, or a refusal.
+   * Changes variable line prices, the expected total of a budget-only checkout, or the budget, without a charge. Throws
+   * `PaymentNotAdmitted` for a quote that is not frozen, a reauthorization or a refusal.
    */
   async updatePricing(options: QuotePricingOptions = {}): Promise<PricingUpdatedResult> {
     const targetId = await this.#resolveCheckoutId('updatePricing');
@@ -745,7 +716,7 @@ export class Quote extends ActorClient {
     return res;
   }
 
-  /** Closes this quote checkout with order confirmation and optional delivery proof. `orderId` defaults to `ord_<checkoutId>`. */
+  /** Closes the checkout as the order `orderId`, `ord_<checkoutId>` by default. `proofHash` also attests delivery. */
   async close(options: QuoteCloseOptions = {}): Promise<CloseCheckoutResult> {
     const targetId = await this.#resolveCheckoutId('close');
     if (!targetId) return okRefused('checkout_not_approved', this.#unfrozenMessage());
@@ -755,14 +726,14 @@ export class Quote extends ActorClient {
     return res;
   }
 
-  /** Closes this quote checkout and answers its MCP tool result; a refusal throws an `Error` with `code`. */
+  /** Closes the checkout and answers its MCP tool result. A refusal throws an `Error` with `code`. */
   async withReceipt(options: QuoteCloseOptions = {}): Promise<McpToolResult> {
     const closed = await this.close(options);
     if (!closed.ok) throw Object.assign(new Error(`${closed.errorCode}: ${closed.message}`), {code: closed.errorCode});
     return closed.result;
   }
 
-  /** Cancels this quote checkout and releases its authorization hold. */
+  /** Cancels the checkout and releases its hold. */
   async cancel(options: QuoteCancelOptions = {}): Promise<CancelCheckoutResult> {
     const targetId = await this.#resolveCheckoutId('cancel');
     if (!targetId) return okRefused('checkout_not_approved', this.#unfrozenMessage());
@@ -771,7 +742,7 @@ export class Quote extends ActorClient {
     return res;
   }
 
-  /** Reverses or refunds this closed quote checkout (full or partial). */
+  /** Reverses or refunds the closed checkout, in full or in part. */
   async reverse(options: QuoteReverseOptions = {}): Promise<ReverseCheckoutResult> {
     const targetId = await this.#resolveCheckoutId('reverse');
     if (!targetId) return okRefused('checkout_not_approved', this.#unfrozenMessage());
@@ -780,7 +751,7 @@ export class Quote extends ActorClient {
     return res;
   }
 
-  /** Attests delivery with `proofHash` on this closed quote checkout. */
+  /** Attests delivery with `proofHash` on the closed checkout. A refusal throws an `Error` with `code`. */
   async updateReceipt(input: QuoteReceiptInput): Promise<UpdateReceiptResult> {
     const targetId = await this.#resolveCheckoutId('updateReceipt');
     if (!targetId) {
@@ -789,17 +760,14 @@ export class Quote extends ActorClient {
     return updateReceipt(await actingOf(this), {...input, checkoutId: targetId});
   }
 
-  /** Replaces the proof hash of one charge receipt of this quote checkout, and keeps the old one in `prior_proof_hashes`. */
+  /** Replaces the proof hash of one charge receipt, and keeps the old one in `prior_proof_hashes`. */
   async updateChargeReceipt(input: Omit<UpdateChargeReceiptInput, 'checkoutId'>): Promise<UpdateChargeReceiptResult> {
     const targetId = await this.#resolveCheckoutId('updateChargeReceipt');
     if (!targetId) return okRefused('checkout_not_approved', this.#unfrozenMessage());
     return updateChargeReceipt(await actingOf(this), {...input, checkoutId: targetId});
   }
 
-  /**
-   * Stops the subscription of one recurring line item on this quote checkout. When `options.lineItemId` is
-   * omitted, resolves the single recurring line item from the cached or freshly read checkout snapshot.
-   */
+  /** Stops the subscription of one recurring line item, by default the only one on the checkout. */
   async cancelSubscription(options: QuoteCancelSubscriptionOptions = {}): Promise<CancelSubscriptionResult> {
     const targetId = await this.#resolveCheckoutId('cancelSubscription');
     if (!targetId) return okRefused('checkout_not_approved', this.#unfrozenMessage());
@@ -822,9 +790,8 @@ export class Quote extends ActorClient {
 }
 
 /**
- * The authorized answer of `Quote.checkout`, for the caller of the client that asked. Extends `Quote` and names
- * the authorized checkout, so `get`, `emitCharge`, `chargeStep`, `updatePricing`, `close`, `withReceipt`, `cancel`,
- * `reverse`, `updateReceipt`, and `cancelSubscription` all run directly on this handle as that caller.
+ * The answer of `Quote.checkout` once the buyer approved: a `Quote` handle that names the authorized checkout, for the
+ * same caller.
  */
 export class PaidCheckout extends Quote {
   readonly paid = true;
@@ -833,7 +800,7 @@ export class PaidCheckout extends Quote {
   readonly mandate: OpenPaymentMandate;
   readonly paymentReceipt: PaymentReceiptMandate;
   readonly buyer: BuyerInfo | null;
-  /** The admission state of the authorization window when this call authorized the checkout, else `null`. */
+  /** The admission state of the authorization window, or `null` when the processor does not report it. */
   readonly authorization: AuthorizationSummary | null;
   readonly #initialCheckout: Checkout;
 
@@ -858,9 +825,8 @@ export class PaidCheckout extends Quote {
     return super.checkoutId ?? this.#initialCheckout.checkoutId;
   }
 
-  /** The authorized `Checkout` snapshot, reflecting updates from `get`, `updatePricing`, `close`, `cancel`, or `reverse`. */
+  /** The latest `Checkout` snapshot that this handle read, at first the authorized one. */
   override get snapshot(): Checkout {
     return super.snapshot ?? this.#initialCheckout;
   }
 }
-

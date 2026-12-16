@@ -1,7 +1,5 @@
 /**
- * @file Subscription RPC helpers (`emitSubscriptionRpc`, `cancelSubscription`), `singleRecurringLineItemId`, and
- * their option and result types. Subscription billing is exposed through `emitCharge`, which derives when to invoke
- * `EmitSubscription` versus `EmitCharge`.
+ * @file Starts and cancels the subscription of a recurring line item. Callers start one through `emitCharge`.
  */
 
 import type {LineItem} from '../line-items/prices.js';
@@ -23,7 +21,7 @@ import {
   type StatusRefused,
 } from './base.js';
 
-/** Recorded recurring subscription start and authorization window state returned by `emitCharge`. */
+/** The `emitCharge` answer for a started subscription. */
 export type SubscriptionRecordedResult = {
   status: typeof RecordStatus.Recorded;
   kind: 'subscription';
@@ -37,7 +35,7 @@ export type SubscriptionRecordedResult = {
   }): McpToolResult;
 };
 
-/** Options for `client.cancelSubscription`: the checkout, the recurring line item, and optional tool output text. */
+/** The options of `cancelSubscription`. `content` is optional tool output text. */
 export type CancelSubscriptionOptions = {
   checkoutId: string;
   /** The `id` of the subscription's recurring line item. */
@@ -55,7 +53,7 @@ const SUBSCRIPTION_REAUTH_NEXT_STEP = {
     'The first period is over the approved budget. Share the approval_url of the hosted wallet in wallets for a new budget, then retry the call.',
 } as const;
 
-/** Resolves the single recurring line item id from a checkout's frozen cart, throwing `TypeError` when absent or ambiguous. */
+/** Answers the id of the one recurring line item in a frozen cart. Throws `TypeError` for none or several. */
 export function singleRecurringLineItemId(lineItems: readonly LineItem[], caller: string): string {
   const recurring = lineItems.filter((l) => l.price.type === 'recurring');
   if (recurring.length === 1) return recurring[0]!.id;
@@ -65,10 +63,7 @@ export function singleRecurringLineItemId(lineItems: readonly LineItem[], caller
   throw new TypeError(`${caller} found multiple recurring line items on this checkout; pass lineItemId`);
 }
 
-/**
- * Starts the subscription of one recurring line item via `BillingService.EmitSubscription`. Called internally by
- * `emitCharge` when the target line item is derived to be recurring.
- */
+/** Starts the subscription of one recurring line item with `BillingService.EmitSubscription`. `emitCharge` calls it. */
 export async function emitSubscriptionRpc(
   on: Extract<Acting, {ok: true}>,
   checkoutId: string,

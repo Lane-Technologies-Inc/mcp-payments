@@ -37,7 +37,7 @@ const HOSTED_ISSUER = LANE_PROCESSOR.processor!.hostedWallet!.issuer;
 const acceptedWalletsOf = (req: FreezeQuoteRequest): string[] =>
   req.supportedPaymentMethods ? [...req.supportedPaymentMethods.wallets, ...(req.supportedPaymentMethods.hostedCard ? [HOSTED_ISSUER] : [])] : [LANE_ISSUER, HOSTED_ISSUER];
 
-export type HeldCharge = {
+type HeldCharge = {
   readonly key: string;
   readonly lineItemId?: string;
   readonly amountCents: number;
@@ -48,7 +48,7 @@ export type HeldCharge = {
   readonly jws: string;
 };
 
-export type HeldSubscription = {
+type HeldSubscription = {
   readonly key: string;
   readonly lineItemId: string;
   readonly periodCents: number;
@@ -57,7 +57,7 @@ export type HeldSubscription = {
   status: 'active' | 'cancelled';
 };
 
-export type HeldCheckout = {
+type HeldCheckout = {
   readonly checkoutId: string;
   readonly quoteId: string;
   readonly sub: string;
@@ -74,9 +74,9 @@ export type HeldCheckout = {
   buyer?: BuyerInfo;
 };
 
-export type HeldReversal = {readonly checkoutId: string; readonly idempotencyKey?: string; readonly reason?: string; readonly amountCents: number};
+type HeldReversal = {readonly checkoutId: string; readonly idempotencyKey?: string; readonly reason?: string; readonly amountCents: number};
 
-export type HeldDisputeEvidence = {readonly disputeId: string; readonly summary: string; readonly canonicalJson: string | null};
+type HeldDisputeEvidence = {readonly disputeId: string; readonly summary: string; readonly canonicalJson: string | null};
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 const refusal = (code: RefusalCode, message: string) => ({outcome: {case: 'refusal' as const, value: {code, message}}});

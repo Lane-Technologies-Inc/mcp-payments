@@ -1,8 +1,6 @@
 /**
- * @file The public entry point of `@getonlane/mcp-payments`, the `.` export of `package.json`.
- * Exposes only the merchant SDK surface: `createLanePayments`, the `price` builders, line
- * item/proof/buyer helpers, error classes, event-driven webhook handling and verification, and the portable TypeScript
- * types needed by callers. AP2 mandates live in `./ap2`, signing keys in `./signing`, and providers in `./providers`.
+ * @file The main entry point of `@getonlane/mcp-payments`, the merchant SDK. AP2 mandates live in `./ap2`, signing keys
+ * in `./signing`, and providers in `./providers`.
  */
 
 export {

@@ -1,6 +1,6 @@
 /**
- * @file Line item definitions, hashing, wire conversions, the `LaneLineItems` contract and `HttpLineItems` over
- * `LineItemService`.
+ * @file The line item definitions that a merchant registers or writes inline, and the `LaneLineItems` contract with
+ * its client over Lane's `LineItemService`.
  */
 
 import {createHash} from 'node:crypto';
@@ -34,17 +34,17 @@ import {
   type LineItemSyncMode,
 } from '../lib/proto.js';
 import {LanePaymentsError, answerOf, processorClients, type ProcessorClients} from '../transport/connect.js';
-import {BasePrice, DiscountPrice, priceOf, type LineItem, type LineItemPrice} from './prices.js';
+import {BasePrice, DiscountPrice, priceOf, type LineItemPrice} from './prices.js';
 
 /**
- * Merchant-private string values of a line item definition, for example an internal SKU. A cart mandate does not carry
- * them, and `lineItemHash` leaves them out.
+ * Merchant-private values of a line item definition, such as an internal SKU. A cart mandate never carries them, and
+ * `lineItemHash` leaves them out.
  */
 export type LineItemMetadata = Readonly<Record<string, string>>;
 
-/** The fulfillment rules of a line item definition: the buyer fields that the wallet must disclose. */
+/** The buyer fields that the wallet must disclose for a line item. */
 export type LineItemFulfillment = {
-  /** Buyer fields this line item needs; committed into `CartMandate.requested_buyer_fields` and verified on `OpenPaymentMandate.buyer`. */
+  /** The cart mandate requests them in `requested_buyer_fields`, and `OpenPaymentMandate.buyer` must disclose them. */
   requiredBuyerFields?: readonly BuyerField[];
 };
 
@@ -53,41 +53,34 @@ export type LineItemFulfillment = {
  * defaults.
  */
 export type LineItemDefinitionInput = {
-  /** Unique, stable line item identifier. */
+  /** The unique, stable id of the line item. */
   id: string;
-  /** Human-readable line item title shown in approval UI (defaults to `id` when `extensions` is provided). */
+  /** The title that the approval screen shows. Defaults to `id` when `extensions` is set. */
   title?: string;
-  /** Optional plain-language description of what the buyer receives. */
+  /** What the buyer receives, in plain language. */
   description?: string;
   /**
-   * Free-form structured JSON data extensions (nested objects/arrays/primitives) preserved on
-   * `CartMandate.line_items[].extensions` and in Lane's store so merchants can define line items and quotes
-   * freely and Lane Pay can parse them server-side.
+   * Free-form JSON data. Lane stores it, and the cart mandate carries it in `line_items[].extensions`, where Lane Pay
+   * can read it.
    */
   extensions?: JsonExtensions;
   /** The buyer fields that the wallet must disclose. */
   fulfillment?: LineItemFulfillment;
-  /**
-   * Merchant-private key-value metadata (e.g. internal ERP/warehouse SKU).
-   * NEVER exposed in buyer-facing `CartMandate`.
-   */
+  /** Merchant-private values, such as an internal SKU. A cart mandate never carries them. */
   metadata?: LineItemMetadata;
-  /** Monotonic line item version (defaults to `1`). */
+  /** The version, an integer of at least 1 that only grows. Defaults to 1. */
   version?: number;
 };
 
-/**
- * A discount or promotion line item input. `new DiscountLineItem(...)` validates it and binds it to the target line
- * item `appliesToLineItemId`.
- */
+/** The input of `new DiscountLineItem(...)`. */
 export type DiscountLineItemInput = LineItemDefinitionInput & {
-  /** Line item identifier in the quote that this discount or promotion applies to. */
+  /** The id of the line item on the quote that this discount applies to. */
   appliesToLineItemId: string;
 };
 
 /**
  * A checked line item definition, as `defineLineItem` answers it. Every field has its value or its default. A
- * definition carries no price: each quote entry carries its own.
+ * definition carries no price. Each quote line carries its own.
  */
 export type LineItemDefinition = {
   readonly id: string;
@@ -145,8 +138,8 @@ function normalizeBaseLineItem(input: LineItemDefinition | LineItemDefinitionInp
 }
 
 /**
- * A discount or promotion line item definition that carries `appliesToLineItemId`. Only a `DiscountLineItem` can be
- * paired with a `DiscountPrice` on a quote line, and a `DiscountLineItem` accepts only a `DiscountPrice`.
+ * The line item definition of a discount or promotion. On a quote line, it takes only a `DiscountPrice`, and a
+ * `DiscountPrice` goes only with it.
  */
 export class DiscountLineItem implements LineItemDefinition {
   readonly #discount = true;
@@ -157,7 +150,7 @@ export class DiscountLineItem implements LineItemDefinition {
   declare readonly extensions?: JsonExtensions;
   declare readonly fulfillment: LineItemFulfillment;
   declare readonly metadata?: LineItemMetadata;
-  /** Line item identifier on the quote that this discount applies to. */
+  /** The id of the line item on the quote that this discount applies to. */
   readonly appliesToLineItemId: string;
 
   constructor(input: DiscountLineItem | DiscountLineItemInput) {
@@ -182,47 +175,42 @@ export function isDiscountLineItem(lineItem: unknown): lineItem is DiscountLineI
 }
 
 /**
- * One quote or checkout line item: a catalog `lineItemId`, an inline `LineItemDefinition` /
- * `DiscountLineItem`, or an ad-hoc line item definition.
+ * One line item of a quote or checkout. Name it with one of `lineItemId`, `item` and `id`. An `id` defines an ad-hoc
+ * line item.
  */
 export type LineItemInput = {
-  /** Registered line item identifier to resolve from `LineItemService`. */
+  /** The id of a registered line item. */
   lineItemId?: string;
-  /** Inline `LineItemDefinition`, `LineItemDefinitionInput`, `DiscountLineItem`, or catalog line item id string. */
+  /** A definition, or the id of a registered line item. */
   item?: string | LineItemDefinition | LineItemDefinitionInput | DiscountLineItem;
-  /** Ad-hoc line item identifier when not referencing a catalog line item or passing `item`. */
+  /** The id of an ad-hoc line item. */
   id?: string;
-  /** Ad-hoc line item title shown in buyer approval UI (defaults to `id` when `extensions` is provided). */
+  /** The title of an ad-hoc line item. Defaults to `id` when `extensions` is set. */
   title?: string;
-  /** Optional ad-hoc line item description. */
+  /** The description of an ad-hoc line item. */
   description?: string;
-  /** Monotonic version for an ad-hoc line item (defaults to `1`). */
+  /** The version of an ad-hoc line item. Defaults to 1. */
   version?: number;
-  /** Fulfillment requirements for an ad-hoc line item. */
+  /** The buyer fields that an ad-hoc line item needs. */
   fulfillment?: LineItemFulfillment;
-  /** Quantity of this line item (defaults to `1`). The buyer sees it; it does not multiply `price`. */
+  /** The quantity that the buyer sees. It does not multiply `price`. Defaults to 1. */
   quantity?: number;
   /**
-   * The price of the whole line for its `quantity`, not a unit price: integer cents for a fixed price (`500`), or a
-   * `price.variable`, `price.recurring`, `price.discount` or `price.fixed` builder. Three seats at $5 each are
-   * `{quantity: 3, price: 1500}`. Give exactly one of `price` and `priceId`.
+   * The price of the whole line, not a unit price: integer cents for a fixed price (`500`), or a `price.*` builder.
+   * Three seats at $5 each are `{quantity: 3, price: 1500}`. Give exactly one of `price` and `priceId`.
    */
   price?: number | LineItemPrice;
   /**
-   * The id (`price_...`) of a stored active price of the catalog line item in `lineItemId`, as the Lane console shows
-   * it. Lane bills its unit amount for each unit of `quantity`, and refuses an unknown or inactive price. Give exactly
-   * one of `price` and `priceId`.
+   * The id (`price_...`) of an active stored price of `lineItemId`, as the Lane console shows it. Lane bills its unit
+   * amount for each unit of `quantity`, and refuses an unknown or inactive price. Give exactly one of `price` and
+   * `priceId`.
    */
   priceId?: string;
-  /** Free-form structured JSON data extensions attached to this line item. */
+  /** JSON data for this line, merged onto the extensions of its definition. */
   extensions?: JsonExtensions;
 };
 
-/**
- * Answers the inline price of a line, or the stored price id. Throws `TypeError` unless the line gives exactly one
- * of `price` and `priceId`, and when `priceId` comes without a catalog line item id.
- */
-export function linePriceOf(l: Pick<LineItemInput, 'lineItemId' | 'item' | 'price' | 'priceId'>): {price: LineItemPrice} | {priceId: string} {
+function linePriceOf(l: Pick<LineItemInput, 'lineItemId' | 'item' | 'price' | 'priceId'>): {price: LineItemPrice} | {priceId: string} {
   if ((l.price === undefined) === (l.priceId === undefined)) {
     throw new TypeError('line item needs exactly one of price and priceId');
   }
@@ -235,41 +223,23 @@ export function linePriceOf(l: Pick<LineItemInput, 'lineItemId' | 'item' | 'pric
   return {priceId};
 }
 
-/**
- * A line item after the engine resolved it: the `LineItemDefinition` and the `LineItem` snapshot that the
- * cart mandate signs. The engine's line item resolver produces it.
- */
-export type ResolvedLineItem = {
-  lineItem: LineItemDefinition;
-  snapshot: LineItem;
-};
-
-/**
- * The query of `LaneLineItems.list`: a cursor and a limit. The engine's store reads `cursor` as a decimal offset into
- * the list sorted by id.
- */
+/** The query of `LaneLineItems.list`. `cursor` is a decimal offset into the list sorted by id. */
 export type ListLineItemsQuery = {
   cursor?: string;
   limit?: number;
 };
 
-/**
- * The answer of `LaneLineItems.sync`: the mode and the counts of the line items that it created, updated, and archived.
- */
+/** The answer of `LaneLineItems.sync`, with the counts of the line items that it changed. */
 export type LineItemSyncResult = {
   mode: LineItemSyncMode;
   created: number;
   updated: number;
   archived: number;
-  /** The ids that the sync left unchanged because the Lane console owns the line item. Absent when a processor reports none. */
+  /** The ids that the sync left unchanged because the Lane console owns the line item. */
   refusedLineItemIds?: string[];
 };
 
-/**
- * Answers a copy of the merchant-private metadata, or `undefined` when there is none. Throws `TypeError` when `raw`
- * is not a plain object or when a value is not a string.
- */
-export function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMetadata | undefined {
+function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMetadata | undefined {
   if (!raw) return undefined;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new TypeError('lineItem.metadata must be a string key-value object');
@@ -284,10 +254,7 @@ export function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMe
   return out;
 }
 
-/**
- * Computes a deterministic `sha256:<hex>` hash over the canonical public fields of
- * a `LineItemDefinition` (excluding merchant-private `metadata`).
- */
+/** Answers the `sha256:<hex>` hash of the public fields of a definition, without its `metadata`. */
 export function lineItemHash(lineItem: LineItemDefinition): string {
   const canonical = stableJson({
     ...(isDiscountLineItem(lineItem) ? {applies_to_line_item_id: lineItem.appliesToLineItemId} : {}),
@@ -302,8 +269,8 @@ export function lineItemHash(lineItem: LineItemDefinition): string {
 }
 
 /**
- * Validates and normalizes a declarative `LineItemDefinition` (free-form structured JSON `extensions`, fulfillment
- * rules, and merchant-private `metadata`). Preserves a `DiscountLineItem` instance.
+ * Checks a line item definition, trims its text and fills its defaults. A `DiscountLineItem` stays one. Throws
+ * `TypeError` or `RangeError` for a field outside its limits.
  */
 export function defineLineItem(input: LineItemDefinition | LineItemDefinitionInput): LineItemDefinition {
   if (input instanceof DiscountLineItem) return new DiscountLineItem(input);
@@ -326,7 +293,7 @@ const fulfillmentFromProto = (f: ProtoFulfillment | undefined, field: string): L
 const fulfillmentToProto = (f: LineItemFulfillment | undefined) =>
   f?.requiredBuyerFields?.length ? {requiredBuyerFields: f.requiredBuyerFields.map((bf) => buyerFieldCodec.toProto(bf))} : {};
 
-/** Converts a `LineItemDefinition` to the proto `LineItemUpload` / `CreateLineItemRequest` init shape with its `line_item_hash`. */
+/** Converts a `LineItemDefinition` to a proto `LineItemUpload` or `CreateLineItemRequest` init shape, with its hash. */
 export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof LineItemUploadSchema> & MessageInitShape<typeof CreateLineItemRequestSchema> {
   return {
     id: p.id,
@@ -341,7 +308,7 @@ export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof L
   };
 }
 
-/** Converts a proto `LineItemRecord`, `LineItemUpload`, or `CreateLineItemRequest` to a `LineItemDefinition` (or `DiscountLineItem`). */
+/** Converts a proto line item record, upload or create request to a `LineItemDefinition`, or to a `DiscountLineItem` for a discount. */
 export function lineItemOf(
   p: Pick<LineItemRecord | LineItemUpload | CreateLineItemRequest, 'id' | 'version' | 'title' | 'description' | 'extensions' | 'fulfillment' | 'metadata' | 'appliesToLineItemId'>,
   field = 'lineItem',
@@ -360,7 +327,7 @@ export function lineItemOf(
     : defineLineItem(base);
 }
 
-/** Converts a partial `LineItemDefinitionInput` patch to the proto `UpdateLineItemRequest` fields (without `lineItemId`). */
+/** Converts a line item patch to the fields of a proto `UpdateLineItemRequest`, without `lineItemId`. */
 export function patchFields(patch: Partial<LineItemDefinitionInput> & {appliesToLineItemId?: string}): {
   title?: string;
   description?: string;
@@ -379,7 +346,7 @@ export function patchFields(patch: Partial<LineItemDefinitionInput> & {appliesTo
   };
 }
 
-/** Reads a partial `LineItemDefinitionInput` patch from a proto `UpdateLineItemRequest`. */
+/** Reads a line item patch from a proto `UpdateLineItemRequest`. */
 export function patchOf(
   p: Omit<ProtoLineItemPatch, 'lineItemId' | '$typeName' | '$unknown'>,
   field = 'lineItem',
@@ -394,7 +361,7 @@ export function patchOf(
   };
 }
 
-/** Converts an inline line item definition to the proto `LineItemDefinition` init shape without `metadata`. */
+/** Converts an inline definition to a proto `LineItemDefinition` init shape, without its `metadata`. */
 export function definitionFields(
   input: LineItemDefinition | LineItemDefinitionInput,
 ): MessageInitShape<typeof LineItemDefinitionSchema> {
@@ -410,7 +377,7 @@ export function definitionFields(
   };
 }
 
-/** Reads a `LineItemDefinitionInput` (or `DiscountLineItem`) from a proto `LineItemDefinition`. */
+/** Reads a `LineItemDefinitionInput`, or a `DiscountLineItem` for a discount, from a proto `LineItemDefinition`. */
 export function definitionOf(p: ProtoLineItemDefinition, field = 'item'): LineItemDefinitionInput | DiscountLineItem {
   const base: LineItemDefinitionInput = {
     id: p.id,
@@ -423,7 +390,7 @@ export function definitionOf(p: ProtoLineItemDefinition, field = 'item'): LineIt
   return p.appliesToId !== undefined ? new DiscountLineItem({...base, appliesToLineItemId: p.appliesToId}) : base;
 }
 
-/** Verifies that an inline line item and price respect the `DiscountLineItem` <-> `DiscountPrice` attachment invariant. */
+/** Throws `TypeError` unless an inline `DiscountLineItem` and a `DiscountPrice` come together. */
 export function assertLineItemPrice(
   item: string | LineItemDefinition | LineItemDefinitionInput | undefined,
   price: LineItemPrice,
@@ -460,7 +427,7 @@ function inlineItemOf(l: LineItemInput): string | LineItemDefinition | LineItemD
  * Converts a line item selector (`lineItemId` or `item`) to the proto `item_ref` oneof init shape, or `undefined`
  * when neither is named.
  */
-export function itemRef(
+function itemRef(
   lineItemId: string | undefined,
   item: string | LineItemDefinition | LineItemDefinitionInput | undefined,
 ): MessageInitShape<typeof LineItemInputSchema>['itemRef'] {
@@ -469,7 +436,7 @@ export function itemRef(
   return item === undefined ? undefined : {case: 'item', value: definitionFields(item)};
 }
 
-/** Converts one line item input to the shared proto `LineItemInput` / `AddQuoteLineRequest` line fields. */
+/** Converts one line item input to the fields that proto `LineItemInput` and `AddQuoteLineRequest` share. */
 export function lineFields(l: LineItemInput): {
   itemRef?: MessageInitShape<typeof LineItemInputSchema>['itemRef'];
   quantity?: number;
@@ -527,26 +494,22 @@ export function lineItemSyncResultFromProto(r: ProtoLineItemSyncResult, field = 
 }
 
 /**
- * The registered line items of one merchant. A line item definition carries no price; each quote line carries
- * its own. The merchant receives it as `lane.lineItems`, and never constructs or implements it. `freeze`
- * and `Quote.add` call `get` when a line names a registered item by id, and refuse an id that `get` does not
- * find. An archived line item does not exist for reads: `get` answers `null` for it, and `list` omits it.
+ * The registered line items of one merchant. The merchant receives it as `lane.lineItems` and never implements it. A
+ * definition carries no price. Each quote line carries its own. Lane refuses a line of `freeze` or `Quote.add` that
+ * names an unknown or archived id.
  *
- * `get` answers `null` and `list` answers `[]` when nothing matches, never `undefined`; `update` and `archive` throw
- * when the line item does not exist.
+ * `get` answers `null` and `list` answers `[]` when nothing matches. Both leave out an archived line item. `update` and
+ * `archive` throw when the line item does not exist.
  */
 export interface LaneLineItems {
   /**
-   * Stores a line item definition and answers it. When the id exists and the input has no `version`, the engine's
-   * store stores the next version.
+   * Stores a line item definition and answers it. When the id exists and the input has no `version`, Lane stores the
+   * next version.
    */
   create(input: LineItemDefinitionInput | LineItemDefinition): Promise<LineItemDefinition>;
   /** Answers the line item definition with `id`, or `null` when there is none or it is archived. */
   get(id: string): Promise<LineItemDefinition | null>;
-  /**
-   * Answers the line item definitions that are not archived, from the offset in `query.cursor`, cut to `query.limit`.
-   * The engine's store sorts them by id.
-   */
+  /** Answers the definitions that are not archived, sorted by id, from offset `query.cursor`, cut to `query.limit`. */
   list(query?: ListLineItemsQuery): Promise<LineItemDefinition[]>;
   /**
    * Applies `patch` to the line item definition with `id`, stores the next version and answers it. Throws when the
@@ -559,9 +522,9 @@ export interface LaneLineItems {
   /** Archives the line item definition with `id`. Throws when it does not exist or is archived. */
   archive(id: string): Promise<void>;
   /**
-   * Stores each line item definition in `items` and answers the counts of created, updated and archived items. Mode
-   * `upsert`, the default, archives nothing. Mode `replace` also archives each stored item that `items` does not name.
-   * The thin client throws `RangeError` when `items` names one id twice.
+   * Stores each definition in `items` and answers the counts of its changes. Mode `upsert`, the default, archives
+   * nothing. Mode `replace` also archives each stored item that `items` does not name. Throws `RangeError` when `items`
+   * names one id twice.
    */
   sync(
     items: readonly (LineItemDefinition | LineItemDefinitionInput)[],
@@ -570,9 +533,8 @@ export interface LaneLineItems {
 }
 
 /**
- * `LaneLineItems` over Lane's hosted line item service: each method is one `LineItemService` call (`CreateLineItem`,
- * `GetLineItem`, …) over `transport`, the channel to the processor. `lane.lineItems` of the thin client answers it.
- * A refusal or a failed request throws `LanePaymentsError`; `get` answers `null` for `not_found`.
+ * `LaneLineItems` over `LineItemService`, with one call per method. A refusal or a failed request throws
+ * `LanePaymentsError`, but `get` answers `null` for `not_found`.
  */
 export class HttpLineItems implements LaneLineItems {
   readonly #lane: ProcessorClients['lineItem'];

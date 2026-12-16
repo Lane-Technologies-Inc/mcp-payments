@@ -1,7 +1,6 @@
 /**
- * @file `QuoteSnapshot`, the immutable snapshot of a quote: its line items, the buyer fields that
- * they need, the checkout that froze it, and its totals. It owns the line rules. A change answers a new
- * `QuoteSnapshot` or a `QuoteRefusal`, and never rounds or drops a unit.
+ * @file The immutable snapshot of a quote, and the rules of its lines. A change answers a new snapshot or a refusal,
+ * and never rounds or drops a unit.
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
@@ -20,19 +19,19 @@ import {
 } from './prices.js';
 import {isDiscountLineItem, type LineItemDefinition} from './line-items.js';
 
-/** The line options of `QuoteSnapshot.line`: the quantity (1 when absent), the price and the line extensions. */
-export type QuoteLineOptions = {
+/** The line options of `QuoteSnapshot.line`. `quantity` defaults to 1. */
+type QuoteLineOptions = {
   quantity?: number;
   price: LineItemPrice;
   /** Per-line JSON data extensions merged onto `lineItem.extensions` into `LineItem.extensions`. */
   extensions?: JsonExtensions;
 };
 
-/** One line of a `QuoteSnapshot` as its constructor takes it: the line item snapshot and the buyer fields that it needs. */
-export type QuoteEntry = {lineItem: LineItem; requiredBuyerFields?: readonly BuyerField[]};
+/** One line of a `QuoteSnapshot`, with the buyer fields that it needs. */
+type QuoteEntry = {lineItem: LineItem; requiredBuyerFields?: readonly BuyerField[]};
 
-/** What a `QuoteSnapshot` change answers in place of a new snapshot: the refusal code and its message. */
-export type QuoteRefusal = {ok: false; code: 'quote_line_items_conflict' | 'quote_frozen'; message: string};
+/** What a `QuoteSnapshot` change answers in place of a new snapshot. */
+type QuoteRefusal = {ok: false; code: 'quote_line_items_conflict' | 'quote_frozen'; message: string};
 
 const LINE_AMOUNTS: {readonly [K in LineItemPrice['type']]: readonly string[]} = {
   fixed: ['amount_cents'],
@@ -89,22 +88,20 @@ function reduced(line: LineItem, quantity: number): LineItem | null {
 }
 
 /**
- * The immutable snapshot of a quote. The constructor computes `requiredBuyerFields`, `expectedTotalCents`
- * and `dueNowCents` once from the line items, and freezes the snapshot and its line items array. `add`, `remove`,
- * `clear` and `freeze` answer a new `QuoteSnapshot`, or a `QuoteRefusal` and leave the snapshot
- * unchanged; a frozen quote refuses each with `quote_frozen`. A method of a `QuoteSnapshot` that
- * `Quote` answers records nothing: only a `Quote` call changes the stored quote.
+ * The immutable snapshot of a quote. `add`, `remove`, `clear` and `freeze` answer a new `QuoteSnapshot` or a
+ * `QuoteRefusal`, and a frozen quote refuses each with `quote_frozen`. They record nothing. Only a `Quote` call changes
+ * the stored quote.
  */
 export class QuoteSnapshot {
   /** The line items of the quote, at most one per line item id. */
   readonly lineItems: readonly LineItem[];
   /** The union of the buyer fields that the line items need, in line order. */
   readonly requiredBuyerFields: readonly BuyerField[];
-  /** The checkout that froze the quote; absent while the quote takes changes. */
+  /** The checkout that froze the quote. Absent while the quote takes changes. */
   declare readonly frozenFor?: string;
-  /** The expected total derived from the line items: the sum of the `expectedCents` of the line prices. */
+  /** The sum of the `expectedCents` of the line prices. */
   readonly expectedTotalCents: number;
-  /** What the quote is due now: the sum of the `dueNowCents` of the line prices. */
+  /** What the quote is due now, the sum of the `dueNowCents` of the line prices. */
   readonly dueNowCents: number;
   readonly #fields: readonly (readonly BuyerField[])[];
 
@@ -161,9 +158,9 @@ export class QuoteSnapshot {
   }
 
   /**
-   * Adds `line` and its buyer fields. A line item whose id the quote already holds merges into it only when
-   * the snapshot apart from quantity and price, the price type, the price terms and the unit price of each amount are
-   * equal: the quantities and the amounts add. Any other second line with the same id answers `quote_line_items_conflict`.
+   * Adds `line` and its buyer fields. A line with an id that the quote already holds merges into it when the two differ
+   * only in quantity, at the same unit price. The quantities and the amounts add. Any other second line with the same
+   * id answers `quote_line_items_conflict`, and so does one with `estimated_units`.
    */
   add(line: LineItem, requiredBuyerFields: readonly BuyerField[] = []): QuoteSnapshot | QuoteRefusal {
     const frozen = this.#frozen();
@@ -184,9 +181,9 @@ export class QuoteSnapshot {
   }
 
   /**
-   * Removes `quantity` units of `lineItemId`, or the whole line when `quantity` is absent or covers the line. A
-   * partial remove scales each amount of the price to the units that stay, and answers `quote_line_items_conflict` when
-   * an amount would not be whole cents. Answers this snapshot when it holds no such line.
+   * Removes `quantity` units of `lineItemId`, or the whole line when `quantity` is absent or covers the line. A partial
+   * remove scales each amount of the price to the units that stay. It answers `quote_line_items_conflict` when an
+   * amount would not be whole cents or the price has `estimated_units`. Without such a line, it answers this snapshot.
    */
   remove(lineItemId: string, quantity?: number): QuoteSnapshot | QuoteRefusal {
     if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1)) {
@@ -214,14 +211,14 @@ export class QuoteSnapshot {
     return this.#frozen() ?? new QuoteSnapshot();
   }
 
-  /** Freezes the quote for `checkoutId`: the quote that the checkout signs. */
+  /** Answers the quote frozen for `checkoutId`. */
   freeze(checkoutId: string): QuoteSnapshot | QuoteRefusal {
     return this.#frozen() ?? new QuoteSnapshot(this.entries(), checkoutId);
   }
 
   /**
-   * @internal Builds the quote snapshot of a proto `Cart`: each line item with its buyer fields, and the
-   * checkout that froze it. Throws `WireError` for an entry with no line item and for a field that the wire cannot hold.
+   * @internal Builds the snapshot of a proto `Quote`. Throws `WireError` for an entry with no line item and for a field
+   * that the wire cannot hold.
    */
   static fromProto(cart: ProtoQuote): QuoteSnapshot {
     return new QuoteSnapshot(
@@ -236,7 +233,7 @@ export class QuoteSnapshot {
     );
   }
 
-  /** @internal Converts the snapshot to the proto `Cart` of `quoteId`: each line item with its buyer fields, and the checkout that froze it. */
+  /** @internal Converts the snapshot to the proto `Quote` of `quoteId`. */
   toProto(quoteId: string): MessageInitShape<typeof QuoteSchema> {
     return {
       quoteId: quoteId,
@@ -273,9 +270,8 @@ export function discountCentsFor(lineItems: readonly LineItem[], lineItemId: str
 }
 
 /**
- * Validates quote discount invariants: every discount line must target a non-discount line item present on
- * the quote, discounts on a fixed line item must not exceed its fixed price, and the net expected total must be at
- * least 0 cents. Answers a refusal message, or `null` when valid.
+ * Answers why the discounts of a quote are invalid, or `null`. Each discount must apply to a non-discount line on the
+ * quote, the discounts on a fixed line must not exceed its price, and the expected total must be at least 0 cents.
  */
 export function quoteDiscountRefusal(lineItems: readonly LineItem[]): string | null {
   const targets = new Map<string, LineItem>();
@@ -309,8 +305,8 @@ export function quoteDiscountRefusal(lineItems: readonly LineItem[]): string | n
   return null;
 }
 
-/** Input for validating and resolving one charge against a frozen quote's line items, structured unit rate, and discounts. */
-export type LineChargeCheckInput = {
+/** The input of `validateLineCharge`. `priorDiscountCents` is the discount that earlier charges took on the line. */
+type LineChargeCheckInput = {
   readonly lineItems: readonly LineItem[];
   readonly lineItemId?: string;
   readonly amountCents?: number;
@@ -321,16 +317,15 @@ export type LineChargeCheckInput = {
 };
 
 /** Resolved net charge amount and applied negative discount (when any), or a refusal message. */
-export type LineChargeResolution =
+type LineChargeResolution =
   | {readonly ok: true; readonly amountCents: number; readonly discountCents?: number}
   | {readonly ok: false; readonly message: string};
 
 /**
- * Validates and resolves a single charge against a frozen `CartMandate.line_items`: supports budget-only checkouts
- * (`lineItems.length === 0`, no `lineItemId`, positive `amountCents`) and line-item checkouts (enforcing fixed
- * exactness, discount line non-billability, recurring subscription routing, a metered line's unit and the amount that
- * its signed rate computes, a variable line's cap per charge, and remaining `DiscountLineItem` credit budgets across
- * charges on the same line).
+ * Answers the net amount and the discount of one charge on a frozen cart, or why the cart refuses it. On a cart with no
+ * line items, a charge names no line and gives a positive `amountCents`. A fixed line bills its exact price once. A
+ * metered line bills what its signed rate computes for `usage`. A variable line bills at most its cap per charge,
+ * before discounts. A discount line takes no charge, and a recurring line bills through its subscription.
  */
 export function validateLineCharge(input: LineChargeCheckInput): LineChargeResolution {
   const {lineItems, lineItemId, amountCents, usage, discountCents, priorDiscountCents = 0, alreadyBilled = false} = input;

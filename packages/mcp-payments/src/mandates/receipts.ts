@@ -1,6 +1,6 @@
 /**
- * @file Receipt and attestation mandates (`PaymentReceiptMandate`, `OrderConfirmationMandate`,
- * `DeliveryAttestationMandate`), `ChargeReceipt`, `MandateGraph`, and their wire record conversions.
+ * @file The receipts, confirmations and attestations of a checkout, the charge receipt, and the graph that connects
+ * mandates, with their protobuf conversions.
  */
 
 import {createHash} from 'node:crypto';
@@ -15,7 +15,6 @@ import type {
   MandateRecord as ProtoMandateRecord,
   MandateRecordSchema,
   OrderLineTotal as ProtoOrderLineTotal,
-  OrderLineTotalSchema,
 } from '@getonlane/mcp-payments-proto/merchant/v1';
 import {discountCentsFor} from '../line-items/quote.js';
 import {addDecimalQuantities, parsePositiveDecimal, type LineItem} from '../line-items/prices.js';
@@ -29,7 +28,7 @@ import {
 import {decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
 import {instantFromUnixSeconds, isInstant, unixSecondsFromInstant, type Instant} from '../lib/instant.js';
 import {stableJson} from '../lib/json.js';
-import {WireError, centsFromProto, centsToProto, instantFromProto, instantToProto, jsonObject} from '../lib/proto.js';
+import {WireError, centsFromProto, instantFromProto, instantToProto, jsonObject} from '../lib/proto.js';
 import {
   AP2Mandate,
   type AP2MandateBaseInit,
@@ -39,25 +38,22 @@ import {
   type ReceiptMetadataValue,
 } from './mandate.js';
 
-/** The `payment_status` claim of a payment receipt: the funds status that the processor reports. */
-export type PaymentReceiptStatus = {
+/** The `payment_status` claim of a payment receipt, the funds status that the processor reports. */
+type PaymentReceiptStatus = {
   status: PaymentReceiptStatusValue;
 };
 
-/** The `amount` claim of an AP2 payment receipt: integer minor units (cents) and ISO-4217 currency code. */
+/** The `amount` claim of an AP2 payment receipt. */
 export type PaymentReceiptAmount = {
-  /** Held, escrowed, or final settled amount in integer minor units (`>= 0`). */
+  /** The held, escrowed or settled amount in integer minor units, such as cents, zero or more. */
   readonly value: number;
-  /** ISO-4217 currency code (e.g. `USD`). */
+  /** The ISO 4217 currency code, such as `USD`. */
   readonly currency: string;
 };
 
 /**
- * The processor-signed AP2 payment receipt (`typ` `ap2+payment-receipt+jwt`, `vct` `ap2.payment_receipt.1`). It names
- * the open payment mandate that it answers, the processor's payment id, the funds status, the optional held or settled
- * `amount`, and the cart hash and environment of the payment. `iat` and `exp` are Unix seconds. The constructor links
- * it `receipt_for` the payment mandate and, with a checkout id or order id, `settles` them. The processor signs it; the
- * merchant only verifies it.
+ * The processor-signed AP2 payment receipt, which the merchant only verifies. `iat` and `exp` are Unix seconds. The
+ * constructor links it `receipt_for` the payment mandate, and `settles` the checkout and the order that it names.
  */
 export class PaymentReceiptMandate extends AP2Mandate<'payment_receipt'> {
   override get kind(): 'payment_receipt' {
@@ -78,9 +74,9 @@ export class PaymentReceiptMandate extends AP2Mandate<'payment_receipt'> {
 
   /** The `jti` of the user-signed open payment mandate. */
   readonly payment_mandate_id: string;
-  /** Processor's pre-auth hold, escrow hold, or settlement transaction ID. */
+  /** The processor's id of the hold, the escrow or the settlement. */
   readonly payment_id: string;
-  /** Held, escrowed, or final settled amount in minor units (`{ value, currency }`), when reported by the processor. */
+  /** The held, escrowed or settled amount, when the processor reports it. */
   declare readonly amount?: PaymentReceiptAmount;
   readonly payment_status: PaymentReceiptStatus;
   readonly payment_method_details: {
@@ -91,7 +87,7 @@ export class PaymentReceiptMandate extends AP2Mandate<'payment_receipt'> {
     order_id?: string;
     charges_hash?: string;
   };
-  /** Persistent, zero-PII pairwise merchant-scoped buyer ID stamped by the AP2 processor. */
+  /** The persistent, pairwise, merchant-scoped buyer id that the processor stamps. It holds no PII. */
   declare readonly buyer_id?: string;
 
   constructor(
@@ -174,7 +170,7 @@ export class PaymentReceiptMandate extends AP2Mandate<'payment_receipt'> {
     return input instanceof PaymentReceiptMandate ? input : new PaymentReceiptMandate(input);
   }
 
-  /** Decodes a stored `PaymentReceiptMandate` compact JWS without a signature check. */
+  /** Decodes a stored payment receipt JWS without a signature check. */
   static fromJws(jws: string): PaymentReceiptMandate {
     const raw = decodeJwtPayload<ConstructorParameters<typeof PaymentReceiptMandate>[0]>(jws);
     return new PaymentReceiptMandate({...raw, jws});
@@ -201,41 +197,28 @@ export class PaymentReceiptMandate extends AP2Mandate<'payment_receipt'> {
   }
 }
 
-/**
- * Verifies the signature, the `typ`, the expiry, the `aud` and the `iss` of a payment receipt JWS, and answers the
- * `PaymentReceiptMandate`. A receipt with no `exp` is refused. `options.now` answers Unix seconds and replaces the
- * clock.
- */
-export async function verifyPaymentReceiptJws(
-  jws: string,
-  verifyKey: LaneCryptoKey | JWTVerifyGetKey,
-  options: {expectedAudience: string; expectedIssuer: string; now?: () => number},
-): Promise<PaymentReceiptMandate> {
-  return PaymentReceiptMandate.verifyJws(jws, verifyKey, options);
-}
-
-/** Final settled summary for one billable line of the signed cart (or unattached budget-only charges) at close. */
+/** The settled total of one billable line of the signed cart at close, or of the charges of a budget-only checkout. */
 export type OrderLineTotal = {
-  /** A non-discount `id` from `CartMandate.line_items`; omitted for unattached budget-only checkout charges. */
+  /** The id of a non-discount line of `CartMandate.line_items`. Absent for the charges of a budget-only checkout. */
   readonly line_item_id?: string;
-  /** Gross billed amount before discounts, in integer cents (`>= 0`). */
+  /** The amount before discounts, in integer cents, zero or more. */
   readonly gross_cents: number;
-  /** Total negative discount cents applied to this line (`<= 0`; `0` when none). */
+  /** The discount on the line, zero or negative. */
   readonly discount_cents: number;
-  /** Final net billed amount (`gross_cents + discount_cents`, `>= 0`). */
+  /** The net amount, `gross_cents + discount_cents`, zero or more. */
   readonly amount_cents: number;
-  /** Number of `ChargeReceipt`s recorded for this line (`0` for a fixed line settled implicitly at close). */
+  /** The number of charge receipts of the line. It is 0 for a line that close settles without a charge. */
   readonly charge_count: number;
-  /** Total decimal units billed across charges for this line when all charges shared one `unit`. */
+  /** The total units of the charges, when every charge has usage in the same `unit`. */
   readonly total_units?: string;
-  /** Billing unit for `total_units`, when present. */
+  /** The unit of `total_units`. */
   readonly unit?: string;
-  /** `jti` values of the `ChargeReceipt`s for this line, in ledger order. */
+  /** The `jti` of each charge receipt of the line, in ledger order. */
   readonly charge_receipt_ids: readonly string[];
 };
 
-/** Canonical final settlement rollup carried on `OrderConfirmationMandate` and `CheckoutClosed`. */
-export type OrderSettlementRollup = {
+/** The final settlement that an `OrderConfirmationMandate` and `CheckoutClosed` carry. */
+type OrderSettlementRollup = {
   readonly final_total_cents: number;
   readonly line_totals: readonly OrderLineTotal[];
   readonly charges_hash: string;
@@ -244,7 +227,7 @@ export type OrderSettlementRollup = {
 const isUnitName = (v: unknown): v is string =>
   typeof v === 'string' && v.length >= 1 && v.length <= MAX_BILLING_UNIT_LENGTH && v.trim() === v;
 
-/** Computes the canonical `sha256:<64 hex>` digest over `final_total_cents` and `line_totals`. */
+/** Answers the `sha256:<64 hex>` hash of `final_total_cents` and `line_totals`. */
 export function computeOrderChargesHash(input: {
   final_total_cents: number;
   line_totals: readonly OrderLineTotal[];
@@ -252,11 +235,8 @@ export function computeOrderChargesHash(input: {
   return `sha256:${createHash('sha256').update(stableJson({final_total_cents: input.final_total_cents, line_totals: input.line_totals})).digest('hex')}`;
 }
 
-/**
- * Validates the internal accounting consistency of an order settlement rollup (`final_total_cents`, `line_totals`, and
- * `charges_hash`). Answers an error message, or `null` when valid (including when all three fields are absent).
- */
-export function validateOrderRollup(input: {
+/** Answers what is wrong with the settlement fields, or `null` when they agree or are all absent. */
+function validateOrderRollup(input: {
   final_total_cents?: number;
   line_totals?: readonly OrderLineTotal[];
   charges_hash?: string;
@@ -313,9 +293,8 @@ export function validateOrderRollup(input: {
 }
 
 /**
- * Computes the canonical final settlement rollup for `lineItems` and recorded `receipts`: one `OrderLineTotal` per
- * billable cart line (reconciling fixed lines, variable charges, discounts, and metered unit sums) or an unattached
- * entry for budget-only checkout charges, plus `final_total_cents` and `charges_hash`.
+ * Answers the final settlement of `lineItems` and their charge `receipts`, with one total per billable line. A
+ * recurring line, and a fixed line with no charge, settle at what is due now less their discounts.
  */
 export function computeOrderRollup(
   lineItems: readonly LineItem[],
@@ -377,18 +356,6 @@ export function computeOrderRollup(
   return {final_total_cents, line_totals: lineTotals, charges_hash};
 }
 
-/** Converts an `OrderLineTotal` to the proto `OrderLineTotal` init shape. */
-export const orderLineTotalToProto = (line: OrderLineTotal): MessageInitShape<typeof OrderLineTotalSchema> => ({
-  ...(line.line_item_id !== undefined ? {lineItemId: line.line_item_id} : {}),
-  grossCents: centsToProto(line.gross_cents, 'line_total.gross_cents'),
-  discountCents: centsToProto(line.discount_cents, 'line_total.discount_cents'),
-  amountCents: centsToProto(line.amount_cents, 'line_total.amount_cents'),
-  chargeCount: line.charge_count,
-  ...(line.total_units !== undefined ? {totalUnits: line.total_units} : {}),
-  ...(line.unit !== undefined ? {unit: line.unit} : {}),
-  chargeReceiptIds: [...line.charge_receipt_ids],
-});
-
 /** Reads a proto `OrderLineTotal` into an `OrderLineTotal`. */
 export const orderLineTotalFromProto = (line: ProtoOrderLineTotal, field = 'line_total'): OrderLineTotal => ({
   ...(line.lineItemId !== undefined ? {line_item_id: line.lineItemId} : {}),
@@ -402,11 +369,9 @@ export const orderLineTotalFromProto = (line: ProtoOrderLineTotal, field = 'line
 });
 
 /**
- * The merchant-signed AP2 order confirmation of one order (`typ` `ap2+order+jwt`, `vct` `ap2.order_confirmation.1`).
- * `iat` is Unix seconds, and the id is `ord_mnd_<order_id>`. The constructor links it `confirms` the checkout, the
- * payment mandate and the payment. When present, `final_total_cents`, `line_totals`, and `charges_hash` commit the
- * itemized final settlement rollup across fixed lines, variable charges, and discounts. The engine constructs it in
- * `closeCheckout`.
+ * The merchant-signed AP2 order confirmation of one order. `iat` is Unix seconds, and the id is `ord_mnd_<order_id>`.
+ * The constructor links it `confirms` the checkout, the payment mandate and the payment, and throws `RangeError` when
+ * the settlement fields do not agree. The engine builds it in `closeCheckout`.
  */
 export class OrderConfirmationMandate extends AP2Mandate<'order_confirmation'> {
   override get kind(): 'order_confirmation' {
@@ -430,13 +395,12 @@ export class OrderConfirmationMandate extends AP2Mandate<'order_confirmation'> {
   declare readonly payment_id?: string;
   /** The `sha256:` proof hash of the delivery, when the close delivers. */
   declare readonly proof_hash?: string;
-  /** Additional flat merchant receipt metadata. */
   declare readonly metadata?: ReceiptMetadata;
-  /** Final settled net total across all cart lines, in integer cents. */
+  /** The net total of the order, in integer cents. */
   declare readonly final_total_cents?: number;
-  /** Per-line settled rollup tying variable charges, fixed lines, and discounts to `CartMandate.products`. */
+  /** The settled total of each billable line of `CartMandate.line_items`. */
   declare readonly line_totals?: readonly OrderLineTotal[];
-  /** Canonical `sha256:<64 hex>` digest over `final_total_cents` and `line_totals`. */
+  /** The `sha256:<64 hex>` hash of `final_total_cents` and `line_totals`. */
   declare readonly charges_hash?: string;
 
   constructor(
@@ -520,7 +484,7 @@ export class OrderConfirmationMandate extends AP2Mandate<'order_confirmation'> {
 }
 
 /**
- * Verifies the signature, the `typ` and the expiry of an order confirmation JWS, and answers the
+ * Verifies the signature and the `typ` of an order confirmation JWS, and its `exp` when it has one, and answers the
  * `OrderConfirmationMandate`. `options.now` answers Unix seconds and replaces the clock.
  */
 export async function verifyOrderConfirmationJws(
@@ -532,10 +496,9 @@ export async function verifyOrderConfirmationJws(
 }
 
 /**
- * The merchant-signed AP2 delivery attestation of one order (`typ` `ap2+delivery+jwt`, `vct`
- * `ap2.delivery_attestation.1`). It carries the `sha256:` proof hash of the order. `iat` is Unix seconds, and the id is
- * `del_mnd_<order_id>`. The constructor links it `attests_delivery_for` the order confirmation and the checkout. The
- * engine constructs it in `closeCheckout` with a delivery and in `updateCheckoutReceipt`.
+ * The merchant-signed AP2 delivery attestation of one order. `iat` is Unix seconds, and the id is `del_mnd_<order_id>`.
+ * The constructor links it `attests_delivery_for` the order confirmation and the checkout. The engine builds it in
+ * `closeCheckout` with a delivery, and in `updateCheckoutReceipt`.
  */
 export class DeliveryAttestationMandate extends AP2Mandate<'delivery_attestation'> {
   override get kind(): 'delivery_attestation' {
@@ -627,7 +590,7 @@ export class DeliveryAttestationMandate extends AP2Mandate<'delivery_attestation
 }
 
 /**
- * Verifies the signature, the `typ` and the expiry of a delivery attestation JWS, and answers the
+ * Verifies the signature and the `typ` of a delivery attestation JWS, and its `exp` when it has one, and answers the
  * `DeliveryAttestationMandate`. `options.now` answers Unix seconds and replaces the clock.
  */
 export async function verifyDeliveryAttestationJws(
@@ -638,30 +601,29 @@ export async function verifyDeliveryAttestationJws(
   return DeliveryAttestationMandate.verifyJws(jws, verifyKey, options);
 }
 
-/** The JWS `typ` of a charge receipt. */
 const CHARGE_RECEIPT_TYP = 'lane+charge-receipt+jwt';
 
-/** Structured billed usage carried in wire form on a `ChargeReceipt` (`usage` claim). */
+/** The billed usage of a charge, the `usage` claim of a `ChargeReceipt`. */
 export type ChargeUsage = {
-  /** Positive decimal quantity string (e.g. `"42"`, `"1.5"`, `"2500"`), canonicalized without trailing fractional zeros. */
+  /** A positive decimal string, such as `"1.5"`, with no trailing fractional zeros. */
   readonly quantity: string;
-  /** Machine-readable billing unit (e.g. `"gpu_minute"`, `"token"`, `"request"`), 1 to 64 non-blank characters. */
+  /** The billing unit, such as `"gpu_minute"` or `"token"`, 1 to 64 characters with no space at either end. */
   readonly unit: string;
-  /** Optional inclusive start of the metered usage window (`Instant`). */
+  /** The inclusive start of the usage window. */
   readonly period_start?: Instant;
-  /** Optional exclusive end of the metered usage window (`Instant`). */
+  /** The exclusive end of the usage window. */
   readonly period_end?: Instant;
 };
 
-/** SDK input shape for structured billed usage passed to `emitCharge` or `emitCharges`. */
+/** The billed usage that `emitCharge` and `emitCharges` take. */
 export type ChargeUsageInput = {
-  /** Positive decimal quantity string (e.g. `"42"`, `"1.5"`, `"2500"`). */
+  /** A positive decimal string, such as `"42"` or `"1.5"`. */
   readonly quantity: string;
-  /** Machine-readable billing unit (e.g. `"gpu_minute"`, `"token"`, `"request"`). */
+  /** The billing unit, such as `"gpu_minute"` or `"token"`, 1 to 64 characters with no space at either end. */
   readonly unit: string;
-  /** Optional inclusive start of the metered usage window (`Instant`). */
+  /** The inclusive start of the usage window. */
   readonly periodStart?: Instant;
-  /** Optional exclusive end of the metered usage window (`Instant`). */
+  /** The exclusive end of the usage window. */
   readonly periodEnd?: Instant;
 };
 
@@ -688,7 +650,7 @@ function normalizeChargeUsage(raw: unknown, field = 'usage'): ChargeUsage {
   };
 }
 
-/** Explicit wire and protobuf conversions for `ChargeUsage`. */
+/** The conversions of `ChargeUsage` from its input, and to and from protobuf. */
 export const CHARGE_USAGE = {
   fromInput: (input: ChargeUsageInput, field = 'usage'): ChargeUsage =>
     normalizeChargeUsage(
@@ -725,13 +687,7 @@ export const CHARGE_USAGE = {
   }),
 };
 
-/**
- * The signed claims of a charge receipt: the merchant (`iss`), the receipt id (`jti`), the time in Unix seconds
- * (`iat`), the checkout, the payment mandate the charge attaches to, the optional line item id (omitted for
- * budget-only checkouts), the amount in integer cents, the idempotency key, optional structured `usage` and negative
- * `discount_cents`, an optional reason and the key of the charge it `follows`, and the optional evidence of the charge
- * (`proof_hash`) with the proof hashes it replaced (`prior_proof_hashes`).
- */
+/** The signed claims of a `ChargeReceipt`. `iat` is in Unix seconds, and amounts are in integer cents. */
 export type ChargeReceiptClaims = {
   iss: string;
   jti: string;
@@ -796,11 +752,10 @@ function pick(c: ChargeReceiptClaims): ChargeReceiptClaims {
 }
 
 /**
- * The merchant-signed receipt of one charge (`typ` `lane+charge-receipt+jwt`). AP2 defines no billing event, so a
- * charge is not a mandate: it has no `vct` and no links, and Lane attaches it to the payment mandate that
- * `payment_mandate_id` names. It is not the processor-signed `PaymentReceiptMandate`, and not the receipt of the
- * order that `updateCheckoutReceipt` attests. The merchant's configured way to sign signs it; the merchant receives
- * it from `emitCharge` and from `mandateGraph`, and checks it with `verifyChargeReceiptJws`. The constructor throws
+ * The merchant-signed receipt of one charge. AP2 defines no billing event, so a charge is not a mandate. It has no
+ * `vct` and no links, and it attaches to the payment mandate that `payment_mandate_id` names. It is not the
+ * processor-signed `PaymentReceiptMandate`, nor the order receipt that `updateReceipt` attests. The merchant receives
+ * it from `emitCharge` and `mandateGraph`, and checks it with `verifyChargeReceiptJws`. The constructor throws
  * `TypeError` for claims of the wrong shape.
  */
 export class ChargeReceipt {
@@ -808,21 +763,20 @@ export class ChargeReceipt {
   readonly jti: string;
   readonly iat: number;
   readonly checkout_id: string;
-  /** The `jti` of the payment mandate the charge attaches to; the processor bills under its live replacement. */
+  /** The `jti` of the payment mandate that the charge attaches to. The processor bills under its live replacement. */
   readonly payment_mandate_id: string;
-  /** An `id` of a line item on the frozen cart; omitted for budget-only checkouts without line items. */
+  /** The id of a line item of the signed cart. Absent for a budget-only checkout. */
   declare readonly line_item_id?: string;
   readonly amount_cents: number;
-  /** The merchant key the processor deduplicates the charge by. */
+  /** The merchant's key, by which the processor deduplicates the charge. */
   readonly idempotency_key: string;
   declare readonly reason?: string;
   /** The idempotency key of the charge that comes before this one, when the merchant set it. */
   declare readonly follows?: string;
-  /** Structured billed usage (`quantity`, `unit`, optional window), when present. */
   declare readonly usage?: ChargeUsage;
-  /** Negative discount adjustment applied to this charge (`<= -1`), when a `DiscountProduct` reduced it. */
+  /** The negative discount that a `DiscountLineItem` took off the charge. */
   declare readonly discount_cents?: number;
-  /** The evidence of the charge, `sha256:<64 lowercase hex>`, when the merchant sent one. */
+  /** The proof hash of the evidence of the charge, `sha256:<64 lowercase hex>`, when the merchant sent one. */
   declare readonly proof_hash?: string;
   /** The proof hashes that `updateChargeReceipt` replaced, oldest first. */
   declare readonly prior_proof_hashes?: readonly string[];
@@ -848,12 +802,12 @@ export class ChargeReceipt {
     if (jws !== undefined) this.jws = jws;
   }
 
-  /** The receipt id: `jti`. */
+  /** The receipt id, `jti`. */
   get id(): string {
     return this.jti;
   }
 
-  /** The JWS `typ`: `lane+charge-receipt+jwt`. */
+  /** The JWS `typ`. */
   get jwtType(): string {
     return CHARGE_RECEIPT_TYP;
   }
@@ -863,7 +817,7 @@ export class ChargeReceipt {
     return pick(this);
   }
 
-  /** @internal Converts the receipt to the proto `ChargeReceipt`; an unsigned receipt carries an empty `jws`. */
+  /** @internal Converts the receipt to the proto `ChargeReceipt`. An unsigned receipt has an empty `jws`. */
   toProto(): MessageInitShape<typeof ChargeReceiptSchema> {
     return {
       id: this.id,
@@ -882,7 +836,7 @@ export class ChargeReceipt {
     };
   }
 
-  /** @internal Reads the receipt of a proto `ChargeReceipt` from its JWS, without a signature check; the JWS is the record. */
+  /** @internal Reads a proto `ChargeReceipt` from its JWS, which is the record, without a signature check. */
   static fromProto(r: ProtoChargeReceipt): ChargeReceipt {
     return ChargeReceipt.fromJws(r.jws);
   }
@@ -894,9 +848,8 @@ export class ChargeReceipt {
 }
 
 /**
- * Verifies the signature and the `typ` of a charge receipt JWS, checks the shape of its claims, and answers the
- * `ChargeReceipt`. `options.now` answers Unix seconds and replaces the clock. Throws when the signature or the `typ`
- * does not verify, and `TypeError` for claims of the wrong shape.
+ * Verifies the signature and the `typ` of a charge receipt JWS, and answers the `ChargeReceipt`. `options.now` answers
+ * Unix seconds and replaces the clock. Throws `TypeError` for claims of the wrong shape.
  */
 export async function verifyChargeReceiptJws(
   jws: string,
@@ -913,24 +866,23 @@ export async function verifyChargeReceiptJws(
 }
 
 /**
- * The mandates connected to a root mandate or a checkout, with every link of each one, in the arrival order of the
- * store, and the charge receipts of the checkout. No charge is a mandate, a node or a link: each receipt names the
- * payment mandate it attaches to in `payment_mandate_id`.
+ * The mandates that connect to a root mandate or a checkout, in the order that the store received them, with every link
+ * of each one. A charge is not a mandate, so each charge receipt names its payment mandate in `payment_mandate_id`.
  */
 export type MandateGraph = {
   rootId: string;
   mandates: readonly PersistedMandateRecord[];
   links: readonly (MandateLink & {sourceId: string})[];
   /**
-   * The signed charge receipts of the checkout in Lane's order: the order in which the store received them, with
-   * each charge directly after the chain of the charge it `follows`. Empty for a checkout with no charge.
+   * The signed charge receipts of the checkout, in the order that the store received them, but each charge directly
+   * after the chain of the charge that it `follows`.
    */
   chargeReceipts: readonly ChargeReceipt[];
 };
 
 /**
- * Answers flat merchant metadata as `ReceiptMetadata`. Throws `WireError` for more than `MAX_RECEIPT_METADATA_KEYS`
- * (50) keys and for a value that is not a string, a number or a boolean.
+ * Answers flat merchant metadata as `ReceiptMetadata`. Throws `WireError` for more than 50 keys and for a value that is
+ * not a string, a number or a boolean.
  */
 export function flatMetadata(m: JsonObject, field: string): ReceiptMetadata {
   const entries = Object.entries(m);
@@ -941,8 +893,7 @@ export function flatMetadata(m: JsonObject, field: string): ReceiptMetadata {
   return m as Record<string, ReceiptMetadataValue>;
 }
 
-/** Converts a stored mandate record to the proto `MandateRecord` init shape. */
-export const recordFields = (r: PersistedMandateRecord): MessageInitShape<typeof MandateRecordSchema> => ({
+const recordFields = (r: PersistedMandateRecord): MessageInitShape<typeof MandateRecordSchema> => ({
   id: r.id,
   kind: r.kind,
   ...(r.checkoutId !== undefined ? {checkoutId: r.checkoutId} : {}),

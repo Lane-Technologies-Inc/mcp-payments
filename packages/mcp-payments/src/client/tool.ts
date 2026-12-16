@@ -1,9 +1,5 @@
 /**
- * @file `tool`, the flexible MCP tool wrapper that `lane.tool` answers. The handler names its quote with
- * `ctx.quote(id)`, freezes it and opens or resumes payment authorization on it (`freeze`, `checkout`), runs metered loops with
- * deterministic idempotency keys (`chargeStep`), emits charges or recurring subscriptions (`emitCharge` /
- * `emitCharges`), adjusts variable pricing (`updatePricing`), and settles (`close`, `cancel`, `reverse`,
- * `updateReceipt`, `cancelSubscription`). Plain string and JSON returns are automatically wrapped into `McpToolResult`.
+ * @file `lane.tool`, the MCP tool wrapper whose handler freezes, bills, reprices and settles its own quote.
  */
 
 import type {Checkout} from '../checkout/checkout.js';
@@ -41,7 +37,7 @@ import type {
 } from './settlement.js';
 import type {CancelSubscriptionResult} from './subscriptions.js';
 
-/** The definition of a flexible tool (`lane.tool`): the listed tool whose contract hash it binds. */
+/** The definition of a `lane.tool`. Its fields must match the listed tool, whose contract hash the cart binds. */
 export type ToolDefinition = {
   name: string;
   description?: string;
@@ -51,9 +47,8 @@ export type ToolDefinition = {
 };
 
 /**
- * The options of `ctx.emitCharge` inside a `lane.tool` handler: optional `amountCents` (omitted for fixed, rated
- * variable with `usage`, and recurring subscription lines), targets an already-authorized checkout via explicit
- * `checkoutId`, explicit `quoteId`, or the handler's quote (`ctx.activeQuote`). Requires `idempotencyKey`.
+ * The options of `ctx.emitCharge`. It requires an `idempotencyKey`, and bills `checkoutId`, `quoteId` or else the
+ * handler's quote. Omit `amountCents` for fixed, rated and recurring lines.
  */
 export type ToolChargeOptions = {
   amountCents?: number;
@@ -67,45 +62,44 @@ export type ToolChargeOptions = {
   follows?: string;
 };
 
-/** Options for `ctx.updatePricing`: optional `checkoutId` defaults to the checkout of the handler's quote, with shorthand `lineItemId` / `expectedCents` / `estimatedUnits`. */
+/** The options of `ctx.updatePricing`. `checkoutId` defaults to the checkout of the handler's quote. */
 export type ToolPricingOptions = QuotePricingOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.close`: optional `checkoutId` defaults to the checkout of the handler's quote, and `orderId` defaults to `ord_<checkoutId>`. */
+/** The options of `ctx.close`. Defaults: the checkout of the handler's quote, and the order id `ord_<checkoutId>`. */
 export type ToolCloseOptions = QuoteCloseOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.cancel`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+/** The options of `ctx.cancel`. `checkoutId` defaults to the checkout of the handler's quote. */
 export type ToolCancelOptions = QuoteCancelOptions & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.reverse`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+/** The options of `ctx.reverse`. `checkoutId` defaults to the checkout of the handler's quote. */
 export type ToolReverseOptions = QuoteReverseOptions & {
   checkoutId?: string;
 };
 
-/** Input for `ctx.updateReceipt`: optional `checkoutId` defaults to the checkout of the handler's quote. */
+/** The input of `ctx.updateReceipt`. `checkoutId` defaults to the checkout of the handler's quote. */
 export type ToolReceiptInput = QuoteReceiptInput & {
   checkoutId?: string;
 };
 
-/** Options for `ctx.cancelSubscription`: optional `checkoutId` defaults to the checkout of the handler's quote, and optional `lineItemId` defaults to the single recurring line. */
+/** The options of `ctx.cancelSubscription`. Default: the only recurring line on the checkout of the handler's quote. */
 export type ToolCancelSubscriptionOptions = QuoteCancelSubscriptionOptions & {
   checkoutId?: string;
 };
 
 /**
- * The quote, authorization, metered charging, pricing, and settlement helpers passed to a `lane.tool` handler. The
- * SDK reads no quote id from the arguments or the MCP session: the handler names its quote with `ctx.quote(id)`.
- * Unlike `lane.paidTool`, nothing freezes or checks out a quote until the handler calls `ctx.quote(id).freeze(...)`
- * and `.checkout(...)`. A freeze whose `tool` is this tool binds its contract hash, and `checkout({autoClose: true})`
- * bills the unbilled fixed lines and closes the checkout when the handler succeeds.
+ * What a `lane.tool` handler receives beside the arguments. The SDK reads no quote id from the arguments or the MCP
+ * session, and freezes nothing by itself: the handler names its quote with `ctx.quote(id)`, then calls `freeze` and
+ * `checkout` on it. After `checkout({autoClose: true})`, the wrapper bills the unbilled fixed lines and closes the
+ * checkout when the handler succeeds, and cancels it when the handler fails.
  */
 export type ToolCall = {
-  /** The handler's quote: the quote that the handler named last with `ctx.quote(target)`, else `null`. */
+  /** The handler's quote: the last one that it named with `ctx.quote(target)`, else `null`. */
   readonly activeQuote: Quote | null;
   /** The quote id of `activeQuote`, else `null`. */
   readonly quoteId: string | null;
@@ -114,54 +108,50 @@ export type ToolCall = {
   /** The latest `Checkout` snapshot of `activeQuote`, else `null`. */
   readonly checkout: Checkout | null;
   /**
-   * Names the handler's quote and answers its `Quote` handle; a second call with the same quote id answers the same
-   * handle. Without `target`, answers the handler's quote, and throws `TypeError` when the handler named none. The
-   * handle's `freeze` binds this tool's contract hash when its `tool` is this tool, and its `checkout` takes
-   * `autoClose`.
+   * Names the handler's quote and answers its `Quote` handle. With the id of the active quote, or without `target`, it
+   * answers the active handle. Without `target`, it throws `TypeError` when the handler has named no quote. A `freeze`
+   * whose `tool` is this tool binds its contract hash.
    */
   quote(target?: QuoteTarget): Quote;
-  /** Answers the combined status (`open`, `awaiting_approval`, `authorized`, `closed`, or `cancelled`), `QuoteSnapshot`, and `Checkout` (when frozen) of the handler's or the named quote. */
+  /** Answers the state of the named quote, or else of the handler's quote, with its `Checkout` once frozen. */
   quoteStatus(quoteId?: string): Promise<QuoteStatus>;
   /**
-   * Emits one billing event (charge or recurring subscription start) against an already-authorized checkout and
-   * answers the recorded result. Never opens or freezes a quote on its own: an unapproved quote refuses
-   * with `checkout_not_approved` via `PaymentNotAdmitted`.
+   * Bills one line of an authorized checkout and answers the recorded charge or subscription. It never freezes or opens
+   * a quote: one that is not frozen or not approved throws `PaymentNotAdmitted`, with `quote_not_frozen` or
+   * `checkout_not_approved`.
    */
   emitCharge(options?: ToolChargeOptions): Promise<BillingRecordedResult>;
   /**
-   * Runs one metered step paired with a deterministic idempotency key (`${checkoutId}:${stepId}` or
-   * `${quoteId}:${stepId}`). Bills before running `work` by default, or after `work` when `when: 'after'` or `charge`
-   * is a function of the work result. Throws `PaymentNotAdmitted` if the charge is not admitted.
+   * Runs `work` and bills it under the idempotency key `<checkoutId>:<stepId>`, or `<quoteId>:<stepId>` while the quote
+   * has no known checkout. It bills before `work`, or after it with `when: 'after'` or a `charge` that is a function of
+   * the result. Throws `PaymentNotAdmitted` when the charge is not admitted.
    */
   chargeStep<T>(
     stepId: string,
     charge: ChargeStepSpec<T>,
     work: () => Promise<T> | T,
   ): Promise<ChargeStepResult<T>>;
-  /** Bills every remaining unbilled fixed line item on the checkout of the handler's quote. */
+  /** Bills each fixed line of the handler's quote that this tool call has not billed. */
   billFixedLines(): Promise<BillingRecordedResult[]>;
-  /** Emits a batch of billing events against already-authorized checkouts. Never opens a checkout. */
+  /** Bills several lines of authorized checkouts with one call. It never opens a checkout. */
   emitCharges(charges: readonly EmitChargesItem[]): Promise<EmitChargeResult[]>;
-  /** Adjusts variable pricing or budget estimates on an authorized checkout; throws `PaymentNotAdmitted` if refused or reauthorization is required. */
+  /** Changes variable prices or the budget of a checkout. Throws `PaymentNotAdmitted` unless it answers `updated`. */
   updatePricing(options?: ToolPricingOptions): Promise<PricingUpdatedResult>;
-  /** Closes an authorized checkout with order confirmation and optional delivery proof. */
+  /** Closes an authorized checkout with an order confirmation. `proofHash` also attests delivery. */
   close(options?: ToolCloseOptions): Promise<CloseCheckoutResult>;
   /** Cancels an open checkout and releases its hold. */
   cancel(options?: ToolCancelOptions): Promise<CancelCheckoutResult>;
-  /** Reverses or refunds a closed checkout (full or partial). */
+  /** Reverses or refunds a closed checkout, in full or in part. */
   reverse(options?: ToolReverseOptions): Promise<ReverseCheckoutResult>;
   /** Attests delivery with `proofHash` on a closed checkout. */
   updateReceipt(input: ToolReceiptInput): Promise<UpdateReceiptResult>;
   /** Stops the subscription of one recurring line item on a checkout. */
   cancelSubscription(options?: ToolCancelSubscriptionOptions): Promise<CancelSubscriptionResult>;
-  /** Reads an existing checkout owned by the caller (defaulting to the checkout of the handler's quote), or `null` when absent. */
+  /** Reads a checkout of the caller, by default that of the handler's quote. Answers `null` when there is none. */
   getCheckout(checkoutId?: string): Promise<Checkout | null>;
 };
 
-/**
- * The handler of a `lane.tool`: runs with full quote control and may return an `McpToolResult`, a plain
- * string, or a plain JSON object/array (sync or async).
- */
+/** The handler of a `lane.tool`. It may return an `McpToolResult`, a string or plain JSON. */
 export type ToolHandler<Args> = (args: Args, ctx: ToolCall) => Promise<ToolReturn> | ToolReturn;
 
 function normalizeStepOptions(
@@ -172,12 +162,8 @@ function normalizeStepOptions(
 }
 
 /**
- * Answers the MCP handler for a flexible tool (`lane.tool`). The handler runs at once, names its quote with
- * `ctx.quote(id)`, and can inspect status (`quoteStatus`), freeze it and start or resume buyer authorization on it
- * (`ctx.quote(id).freeze`, `.checkout`), run metered steps (`chargeStep`), bill charges/subscriptions (`emitCharge` / `emitCharges` /
- * `billFixedLines`), adjust variable pricing (`updatePricing`), or settle/cancel/reverse a checkout. Plain string and
- * JSON returns are normalized into `McpToolResult`, and any `PaymentNotAdmitted` is caught and returned as its MCP
- * result.
+ * Answers the MCP handler of a `lane.tool`. It runs `handler` at once, wraps a plain string or JSON return into an
+ * `McpToolResult`, and answers the `result` of a thrown `PaymentNotAdmitted`.
  */
 export function tool<Args, Ctx>(
   clientOf: (extra: Ctx) => CallerClient,

@@ -1,7 +1,5 @@
 /**
- * @file `WebhookHandler` and `createWebhookHandler`: event-driven Standard Webhooks dispatcher supporting
- * declarative config callbacks, chainable `.on(event, callback)` / `.off(event, callback)` subscriptions, wildcard
- * `'*'` listeners, and per-call `handle(input, callbacks)` overrides.
+ * @file The webhook handler, which verifies each delivery and calls the callbacks of its event.
  */
 
 import {WEBHOOK_EVENT_TYPES} from '../definitions.js';
@@ -18,10 +16,10 @@ import {
   type WebhooksConfig,
 } from './verify-webhook.js';
 
-/** Internal executor invoked when a Lane-connected callback returns a dispute or settlement action answer. */
-export type WebhookActionExecutor = (event: WebhookEvent, answer: unknown) => Promise<WebhookAnswer>;
+/** Sends the dispute or settlement answer of a callback to Lane. */
+type WebhookActionExecutor = (event: WebhookEvent, answer: unknown) => Promise<WebhookAnswer>;
 
-/** Erased internal callback stored in the listener map. */
+/** A callback of any event. */
 type AnyCallback = (event: WebhookEvent, delivery: WebhookDelivery) => unknown | Promise<unknown>;
 
 const VALID_EVENT_KEYS: ReadonlySet<string> = new Set([...WEBHOOK_EVENT_TYPES, '*']);
@@ -58,9 +56,8 @@ const failed = (err: unknown): WebhookAnswer => ({
 });
 
 /**
- * Event-driven Standard Webhooks handler backed by private signing secrets and typed per-event callback registries.
- * Register callbacks at construction (`webhooks.on`), imperatively via `.on(event, callback)` / `.on(map)` /
- * `.on('*', callback)`, or per delivery via `handle(input, callbacks)`.
+ * Verifies Standard Webhooks deliveries and calls the callbacks of each event. Give callbacks in the config, with `on`,
+ * or for one delivery with `handle`.
  */
 export class WebhookHandler<TActions extends boolean = false> {
   readonly #secret?: string | readonly string[];
@@ -73,9 +70,9 @@ export class WebhookHandler<TActions extends boolean = false> {
     if (config?.on) this.on(config.on);
   }
 
-  /** Subscribes a typed callback to one specific webhook event (or `'*'` for every verified event). Chainable. */
+  /** Adds a callback for `event`, or for every verified event with `'*'`. */
   on<E extends WebhookEventKey>(event: E, callback: WebhookCallback<E, TActions>): this;
-  /** Subscribes a map of typed callbacks keyed by webhook event name (and/or `'*'`). Chainable. */
+  /** Adds each callback of `handlers`, by event name or `'*'`. */
   on(handlers: WebhookHandlers<TActions>): this;
   on(eventOrHandlers: WebhookEventKey | WebhookHandlers<TActions>, callback?: unknown): this {
     if (typeof eventOrHandlers === 'string') {
@@ -90,7 +87,7 @@ export class WebhookHandler<TActions extends boolean = false> {
     return this;
   }
 
-  /** Removes a previously registered callback for `event` (or `'*'`). Chainable. */
+  /** Removes a callback that `on` added for `event`. */
   off<E extends WebhookEventKey>(event: E, callback: WebhookCallback<E, TActions>): this {
     assertEventKey(event);
     const set = this.#listeners.get(event);
@@ -102,10 +99,9 @@ export class WebhookHandler<TActions extends boolean = false> {
   }
 
   /**
-   * Verifies one Standard Webhooks delivery against `webhooks.secret`, invokes every callback registered for its event
-   * (plus any per-call `callbacks` and `'*'` wildcard callbacks) with `(event, delivery)`, executes any dispute or
-   * settlement action returned on a Lane-connected handler, and answers the HTTP status for the merchant to return.
-   * Throws `TypeError` when no valid `webhooks.secret` is configured or `callbacks` contains an unknown event key.
+   * Verifies one delivery, calls every callback of its event and then every `'*'` callback, `callbacks` included, sends
+   * a dispute or settlement answer to Lane, and answers the HTTP status for the merchant to return. Throws `TypeError`
+   * when `webhooks.secret` is missing or malformed, and for an unknown event name in `callbacks`.
    */
   async handle(input: WebhookRequest, callbacks?: WebhookHandlers<TActions>): Promise<WebhookAnswer> {
     const perCall = callbacks !== undefined ? new Map(parseHandlerMap(callbacks)) : undefined;
@@ -163,10 +159,7 @@ export class WebhookHandler<TActions extends boolean = false> {
   }
 }
 
-/**
- * Builds a standalone event-driven `WebhookHandler` for verifying and routing Lane Standard Webhooks deliveries
- * without instantiating a full `LanePayments` client. Attach callbacks with `.on(event, callback)` or in `config.on`.
- */
+/** Answers a `WebhookHandler` that works without a `LanePayments` client. */
 export function createWebhookHandler(config?: WebhooksConfig<false>): WebhookHandler<false> {
   return new WebhookHandler<false>(config);
 }

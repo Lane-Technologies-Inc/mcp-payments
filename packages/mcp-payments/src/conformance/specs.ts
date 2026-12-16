@@ -1,6 +1,5 @@
 /**
- * @file Conformance domain/service metadata, the check catalogs of the processor suite, the wallet suite and the SDK
- * smoke suite, target filters, and auth scheme inference for the services at the base URL of a processor.
+ * @file The services, the check catalogs and the options of the conformance suites.
  */
 
 import type {Transport} from '@connectrpc/connect';
@@ -14,19 +13,19 @@ import type {ConformanceWebhookReceiver, ReceivedWebhook} from './webhook-receiv
 /** The two proto domains at the base URL of a processor: `merchant` and `payment_processor`. */
 export type ConformanceDomain = ServiceDomain;
 
-/** The ordered list of protocol domains derived from `SERVICE_DEFINITIONS`. */
+/** The protocol domains, in `SERVICE_DEFINITIONS` order. */
 export const CONFORMANCE_DOMAINS: readonly ConformanceDomain[] = Object.freeze([
   ...new Set(SERVICE_DEFINITIONS.map((d) => d.domain)),
 ]);
 
-/** Metadata describing one service at the base URL of a processor that conformance checks target. */
+/** One service at the base URL of a processor that the conformance checks target. */
 export type ConformanceServiceInfo = {
   readonly name: string;
   readonly typeName: string;
   readonly domain: ConformanceDomain;
 };
 
-/** All 10 services derived from `SERVICE_DEFINITIONS`. */
+/** Every service at the base URL of a processor, in `SERVICE_DEFINITIONS` order. */
 export const CONFORMANCE_SERVICES: readonly ConformanceServiceInfo[] = Object.freeze(
   SERVICE_DEFINITIONS.map((s) =>
     Object.freeze({
@@ -44,8 +43,8 @@ export type ConformanceStatus = 'passed' | 'failed' | 'unsupported';
 export type ConformanceCheck = {name: string; status: ConformanceStatus; detail?: string};
 
 /**
- * Static description of one check: its name, domain, required services, contract summary, and `raw: true` for a
- * processor-tier check that calls the RPCs itself because no merchant primitive reaches that tier.
+ * The description of one check. `raw` marks a processor-tier check that calls the RPCs itself, because no merchant
+ * primitive reaches that tier.
  */
 export type ConformanceCheckSpec = {
   readonly name: string;
@@ -55,7 +54,7 @@ export type ConformanceCheckSpec = {
   readonly raw?: true;
 };
 
-/** Aggregated summary returned by `runServiceConformance`, `runWalletConformance` and `runSmokeChecks`. */
+/** The results of one suite run. It is `ok` when nothing failed and at least one check passed. */
 export type ConformanceReport = {
   readonly ok: boolean;
   readonly passed: number;
@@ -69,13 +68,12 @@ export type ConformanceReport = {
 export type ConformanceInstrument = {processorToken: string} | {heldAuthorization: string} | {vaultedCard: string};
 
 /**
- * The options of `runConformance`. The channel options (`clientId`, `clientSecret`, `headers`, `fetchImpl`) reach the
- * processor; `refusedClientId` / `refusedClientSecret` / `refusedHeaders` must fail authentication. `resource` is the
- * merchant MCP resource, and `signingKeys` makes the merchant sign its own mandates (else the processor signs). The
- * suite plays the wallet entry `wallet`, which the processor accepts, with its private key `walletKey`, and pays with
- * `instrument` (default a hosted-fields token); without both, every check that needs a wallet answers `unsupported`. `walletWebhook` is
- * the receiver that the processor posts `checkout.reauthorization_requested` to, and `openDispute` plays the card
- * network. `services` or `domain` selects a subset of the checks.
+ * The options of `runConformance`. The channel options reach the processor, and the `refused*` credentials must fail
+ * authentication. `resource` is the merchant MCP resource. With `signingKeys` the merchant signs its own mandates, else
+ * the processor signs. The suite plays the wallet entry `wallet`, which the processor accepts, with its private key
+ * `walletKey`. Without one of them, every check that needs a wallet answers `unsupported`. It pays with `instrument`,
+ * by default a hosted-fields token. The processor posts `checkout.reauthorization_requested` to `walletWebhook`.
+ * `openDispute` plays the card network. `services` or `domain` selects a subset of the checks.
  */
 export type ConformanceOptions = ChannelOptions & {
   refusedClientId?: string;
@@ -92,10 +90,7 @@ export type ConformanceOptions = ChannelOptions & {
   openDispute?: (checkoutId: string) => string | Promise<string>;
 };
 
-/**
- * Options for `runServiceConformance`: either a full `provider` or a lightweight endpoint target (`baseUrl` plus
- * `services` and/or `domain`), along with any `ConformanceOptions`.
- */
+/** The options of `runServiceConformance`. Give a full `provider`, or a `baseUrl` that the run builds one from. */
 export type ServiceConformanceOptions = ConformanceOptions & {
   provider?: Provider;
   baseUrl?: string | URL;
@@ -105,14 +100,14 @@ export type ServiceConformanceOptions = ConformanceOptions & {
   jwksUrl?: string;
 };
 
-/** What a wallet under test uses to reach the processor of the suite: a Connect transport for each `checkout_url`. */
+/** Gives a wallet under test a Connect transport to the processor of the suite for each `checkout_url`. */
 export type WalletEnvironment = {transportFor(checkoutUrl: string): Transport};
 
 /**
- * A wallet under test. `issuer` and `keys` name how the processor of the suite verifies its payment mandates. The
- * suite plays the buyer with `approve` and `decline` on a `checkout_url`. With `webhook`, the wallet takes
- * `checkout.reauthorization_requested`: in process the suite signs it with `webhook.secret` (generated when absent) and
- * hands it to `webhook.receive`; in a live run the processor posts it to the webhook that it registered for the wallet.
+ * A wallet under test. The suite checks its mandates against `issuer` and `keys`. The suite plays the buyer with
+ * `approve` and `decline` on a `checkout_url`. With `webhook`, the wallet takes `checkout.reauthorization_requested`.
+ * In process, the suite signs that event with `webhook.secret` (by default a new one) and hands it to
+ * `webhook.receive`. In a live run, the processor posts it to the webhook registered for the wallet.
  */
 export type WalletUnderTest = {
   issuer: string;
@@ -126,10 +121,9 @@ export type WalletUnderTest = {
 };
 
 /**
- * The live processor of a wallet run: a processor entry, its channel options, a merchant resource that its credential
- * owns, the wallet entry of the wallet under test when its handoff names an approval tool and, optionally, the merchant
- * signing keys. The suite builds a merchant on it with `createLanePayments` and judges the wallet from what the
- * merchant primitives answer.
+ * The live processor of a wallet run. The channel credential must own `resource`. `wallet` is the entry of the wallet
+ * under test, for a wallet whose handoff names an approval tool. The suite builds a merchant on the processor with
+ * `createLanePayments`, and judges the wallet from what the merchant primitives answer.
  */
 export type LiveWalletProcessor = ChannelOptions & {
   provider: Provider;
@@ -139,9 +133,9 @@ export type LiveWalletProcessor = ChannelOptions & {
 };
 
 /**
- * Options for `runWalletConformance`. Without `live`, the suite runs its own processor in process and hands the wallet
- * a Connect transport for each `checkout_url`. With `live`, the checkouts live on that processor, and the checks that
- * only the processor can observe (`wallet.reads_picture`, `wallet.refuses_tampered_cart`) answer `unsupported`.
+ * The options of `runWalletConformance`. Without `live`, the suite runs its own processor in process. With `live`, the
+ * checkouts live on that processor. Then `wallet.reads_picture` and `wallet.refuses_tampered_cart`, which only the
+ * processor can observe, answer `unsupported`.
  */
 export type WalletConformanceOptions = {
   wallet: WalletUnderTest;
@@ -154,7 +148,7 @@ const serviceIdOf = (key: (typeof SERVICE_DEFINITIONS)[number]['key']): string =
   return found.typeName;
 };
 
-/** Canonical protobuf service type names for all 10 services derived from `SERVICE_DEFINITIONS`. */
+/** The full proto name of each service in `SERVICE_DEFINITIONS`. */
 export const SERVICE_IDS = Object.freeze({
   quote: serviceIdOf('quote'),
   lineItem: serviceIdOf('lineItem'),
@@ -179,8 +173,7 @@ const rpcs = (key: 'processorCheckout' | 'processorBilling' | 'processorDispute'
     raw: true,
   });
 
-/** Unauthenticated check spec shared across every declared service. */
-export const UNAUTHENTICATED_CHECK_SPEC: ConformanceCheckSpec = spec({
+const UNAUTHENTICATED_CHECK_SPEC: ConformanceCheckSpec = spec({
   name: 'unauthenticated',
   domain: 'common',
   services: [],
@@ -297,8 +290,7 @@ export const STATIC_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze
   }),
 ]);
 
-/** The checks of the wallet suite in execution order. */
-export const WALLET_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze([
+const WALLET_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze([
   spec({name: 'wallet.reads_picture', domain: 'wallet', services: [], description: 'The wallet reads GetCheckout at the checkout_url before it approves.'}),
   spec({
     name: 'wallet.mandate_verifies',
@@ -316,7 +308,7 @@ export const WALLET_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze
   }),
 ]);
 
-/** Static specs for the 6 packaged SDK consumer smoke checks. */
+/** Specs of the packaged SDK smoke checks. */
 export const SMOKE_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze([
   spec({name: 'smoke.removed_subpaths', domain: 'smoke', services: [], description: 'Legacy subpaths removed from package.json exports fail to resolve.'}),
   spec({
@@ -352,8 +344,8 @@ export const SMOKE_CHECK_SPECS: readonly ConformanceCheckSpec[] = Object.freeze(
   }),
 ]);
 
-/** Resolves short service names (`DisputeService`, the merchant service for a name both tiers use) or full proto names to canonical names. */
-export function resolveServiceNames(names: readonly string[]): string[] {
+/** Resolves service names to full proto names. A short name that both tiers use names the merchant service. */
+function resolveServiceNames(names: readonly string[]): string[] {
   const byShort = new Map([...CONFORMANCE_SERVICES].reverse().map((s) => [s.name, s.typeName]));
   const byFull = new Set(CONFORMANCE_SERVICES.map((s) => s.typeName));
   const out: string[] = [];
@@ -369,7 +361,7 @@ export function resolveServiceNames(names: readonly string[]): string[] {
   return out;
 }
 
-/** Resolves a domain or service list into the canonical set of targeted service type names. */
+/** Answers the service type names that a domain or service filter targets, or null for no filter. */
 export function resolveTargetServices(filter?: {
   services?: readonly string[];
   domain?: ConformanceDomain | 'all';
@@ -393,8 +385,8 @@ export function resolveTargetServices(filter?: {
 }
 
 /**
- * Lists the processor checks in execution order, optionally filtered to a domain (`merchant`, `payment_processor`,
- * `all`) or a list of service names, and preceded by the packaged SDK smoke suite with `smoke: true`.
+ * Lists the processor checks in execution order. `domain` or `services` selects a subset. `smoke: true` puts the SDK
+ * smoke checks first, or lists only those when neither `domain` nor `services` is given.
  */
 export function listConformanceChecks(filter?: {
   services?: readonly string[];
@@ -416,7 +408,7 @@ export function listWalletConformanceChecks(): readonly ConformanceCheckSpec[] {
   return WALLET_CHECK_SPECS;
 }
 
-/** Infers the protobuf `AuthScheme` string for lightweight service conformance options without a full `Provider`. */
+/** Infers the `AuthScheme` of a `runServiceConformance` target given without a `provider`. */
 export function inferAuthScheme(options: ServiceConformanceOptions): {authScheme: string} {
   if (
     options.clientId !== undefined ||

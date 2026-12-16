@@ -1,6 +1,6 @@
 /**
- * @file The base class of every AP2 mandate, its extension and metadata definitions, its link and record types, and
- * `signJws`.
+ * @file The base class of every AP2 mandate, with the extensions, links and records that mandates share, and the
+ * signing of a mandate.
  */
 
 import {createHash, randomUUID} from 'node:crypto';
@@ -10,30 +10,27 @@ import {normalizeKeyPairs, type LaneCryptoKey, type LaneKeyPair} from '../lib/cr
 import {normalizeJsonExtensions, stableJson, type JsonExtensions, type JsonValue} from '../lib/json.js';
 
 /**
- * Typed extension definition allowing merchants, processors, or wallets to declare
- * structured JSON data extensions attached to any `AP2Mandate` (or product/cart)
- * and parse/validate them cleanly on client or server.
+ * A typed extension of an `AP2Mandate`, a line item or a cart, which a merchant, a processor or a wallet declares.
  */
 export type MandateExtensionDefinition<T extends JsonValue = JsonValue> = {
-  /** Unique extension namespace key (e.g. `"com.acme.travel/v1"`, `"lane.shipping/v1"`). */
+  /** The unique key of the extension, such as `"com.acme.travel/v1"`. */
   readonly namespace: string;
-  /** Optional short description of the extension. */
   readonly description?: string;
-  /** Parses and validates raw JSON extension data into typed value `T`. */
+  /** Checks the raw JSON and answers the typed value. */
   parse(raw: JsonValue): T;
-  /** Optional serializer converting typed value `T` back to canonical JSON (defaults to identity). */
+  /** Converts the typed value to JSON. Without it, the typed value is the JSON. */
   serialize?(value: T): JsonValue;
 };
 
-/** One metadata value: a string, a finite number or a boolean. */
+/** One metadata value. A number must be finite. */
 export type ReceiptMetadataValue = string | number | boolean;
 
-/** Flat merchant metadata: at most 50 keys, and no nested value. `normalizeReceiptMetadata` checks it. */
+/** Flat merchant metadata with at most 50 keys. `normalizeReceiptMetadata` checks it. */
 export type ReceiptMetadata = Readonly<Record<string, ReceiptMetadataValue>>;
 
 /**
- * Validates and clones flat receipt metadata (`Record<string, string | number | boolean>`).
- * Rejects nested objects, arrays, non-finite numbers, empty keys, or more than 50 entries.
+ * Checks and copies receipt metadata. Throws `TypeError` for a nested value, a number that is not finite, a blank key
+ * or more than 50 keys. Answers `undefined` for no metadata.
  */
 export function normalizeReceiptMetadata(
   metadata: ReceiptMetadata | undefined,
@@ -85,7 +82,7 @@ export function defineMandateExtension<T extends JsonValue = JsonValue>(
   };
 }
 
-/** Typed cryptographic relationship linking one AP2 mandate to another in the mandate graph. */
+/** How one mandate relates to another in the mandate graph. */
 export type MandateLinkRel =
   | 'authorizes'
   | 'receipt_for'
@@ -97,8 +94,8 @@ export type MandateLinkRel =
   | (string & {});
 
 /**
- * One link from a mandate to another mandate or to a checkout: the relation, the target id, and the hash of the
- * target when the link commits to it.
+ * One link from a mandate to another mandate or to a checkout. `targetHash` is there when the link commits to the
+ * target.
  */
 export type MandateLink = {
   rel: MandateLinkRel;
@@ -107,9 +104,8 @@ export type MandateLink = {
 };
 
 /**
- * Lean persisted AP2 mandate record, as Lane stores it on the `mandate:<id>` stream.
- * When `jws` is set, full claims (`extensions`, `typ`, `vct`, and mandate fields) live inside `jws`
- * and are read back with `<MandateClass>.fromJws(record.jws)` or `AP2Mandate.verify(record.jws, key)`.
+ * One mandate as Lane stores it on the `mandate:<id>` stream. With a `jws`, the claims are only in the `jws`. Read them
+ * with `fromJws` of the mandate class or with `AP2Mandate.verify(record.jws, key)`.
  */
 export type PersistedMandateRecord<TClaims extends Record<string, unknown> = Record<string, unknown>> = {
   id: string;
@@ -118,14 +114,11 @@ export type PersistedMandateRecord<TClaims extends Record<string, unknown> = Rec
   jws?: string;
   claims?: Readonly<TClaims>;
   links: readonly MandateLink[];
-  /** The time of the record in Unix seconds. The contract form is an `Instant`. */
+  /** The time of the record in Unix seconds. On the wire it is an `Instant`. */
   createdAt: number;
 };
 
-/**
- * The answer of `AP2Mandate.verify`: the JWS, the `typ`, `kid` and `alg` of its header, its claims, its extensions
- * and its links.
- */
+/** The answer of `AP2Mandate.verify`. `jwtType`, `kid` and `alg` come from the JWS header. */
 export type VerifiedMandateRecord<TClaims extends Record<string, unknown> = Record<string, unknown>> = {
   jws: string;
   jwtType?: string;
@@ -136,35 +129,27 @@ export type VerifiedMandateRecord<TClaims extends Record<string, unknown> = Reco
   links: readonly MandateLink[];
 };
 
-/**
- * The fields that every mandate constructor takes: the standard JWT claims, with `iat` and `exp` in Unix seconds, the
- * extensions, the links, an id and a checkout id that replace the derived ones, and a JWS that the mandate already
- * has.
- */
+/** The fields that every mandate constructor takes. */
 export type AP2MandateBaseInit = {
-  /** Optional explicit mandate ID override (otherwise derived per mandate subclass). */
+  /** An id that replaces the one that the mandate derives. */
   id?: string;
-  /** Optional explicit checkout ID override (otherwise derived from `checkout_id`). */
+  /** A checkout id that replaces the one that the mandate derives. */
   checkoutId?: string;
-  /** Optional already-signed compact JWS string. */
+  /** The compact JWS of a mandate that is already signed. */
   jws?: string;
-  /** Standard JWT issuer claim (`iss`). */
   iss?: string;
-  /** Standard JWT subject claim (`sub`). */
   sub?: string;
-  /** Standard JWT audience claim (`aud`). */
   aud?: string | readonly string[];
-  /** Standard JWT ID claim (`jti`). */
   jti?: string;
-  /** Standard JWT issued-at claim (`iat`, Unix seconds). */
+  /** Unix seconds. */
   iat?: number;
-  /** Standard JWT expiration claim (`exp`, Unix seconds). */
+  /** Unix seconds. */
   exp?: number;
-  /** Structured JSON data extensions (validated & committed into `mandateHash`). */
+  /** JSON data by namespace, which `mandateHash` commits to. */
   extensions?: JsonExtensions;
-  /** Typed cryptographic links to related mandates (`mandate_links` on the wire). */
+  /** Links to related mandates. */
   mandate_links?: readonly MandateLink[];
-  /** Convenience constructor alias for `mandate_links`. */
+  /** More links, which the mandate adds to `mandate_links`. */
   links?: readonly MandateLink[];
 };
 
@@ -183,29 +168,24 @@ function dedupeLinks(links: readonly MandateLink[]): MandateLink[] {
 }
 
 /**
- * The base of every signed AP2 mandate. A subclass holds the wire fields of one mandate on the instance and names
- * its `kind`, its JWS `typ` and its `vct`. The SDK builds and signs `CartMandate`, `OrderConfirmationMandate` and
- * `DeliveryAttestationMandate`; it reads `PaymentReceiptMandate` from the processor. A
- * merchant can subclass it for a mandate of its own and sign it with `lane.signMandate`.
- *
- * The class gives each mandate the same operations: typed JSON extensions, links to other mandates and
- * `AP2Mandate.verify`. It holds no signer.
+ * The base of every signed AP2 mandate. A merchant can subclass it for a mandate of its own and sign it with
+ * `lane.signMandate`.
  *
  * A subclass must:
- * - put each wire field on the instance as an own property, because `toJwtClaims` signs the own fields;
+ * - put each wire field on the instance as an own property, because `toJwtClaims` signs the own fields.
  * - answer a constant `kind`, `jwtType` and `vct`.
  *
  * `withExtension` and `setExtension` remove the stored `jws`. `linkTo` does not, so call it before `lane.signMandate`.
  */
 export abstract class AP2Mandate<TKind extends string = string> {
-  /** Extension definitions supported by this mandate class (subclasses may override). */
+  /** The extension definitions that `validateExtensions` uses by default. A subclass may override them. */
   static readonly extensionDefinitions: readonly MandateExtensionDefinition<JsonValue>[] = [];
 
-  /** Logical mandate kind (prototype getter — not emitted as a JWT claim). */
+  /** The kind of the mandate. It is not a JWT claim. */
   abstract get kind(): TKind;
-  /** Compact JWS `typ` header (prototype getter — not emitted as a JWT claim). */
+  /** The `typ` of the JWS header. It is not a JWT claim. */
   abstract get jwtType(): string;
-  /** Verifiable credential / mandate type claim (`vct`). */
+  /** The `vct` claim, the type of the mandate. */
   abstract get vct(): string;
 
   declare readonly iss?: string;
@@ -222,10 +202,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
   #links: MandateLink[];
   #jws?: string;
 
-  /**
-   * Sets the JWT claims, the id, the checkout id, the extensions, the links and a JWS from `init`. Throws on an
-   * invalid extension.
-   */
+  /** Throws for an invalid extension. */
   constructor(init: AP2MandateBaseInit = {}) {
     if (init.iss !== undefined) (this as {iss?: string}).iss = init.iss;
     if (init.sub !== undefined) (this as {sub?: string}).sub = init.sub;
@@ -249,7 +226,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this.#explicitCheckoutId;
   }
 
-  /** Stable mandate identifier used for the mandate record and graph linking. */
+  /** The id that the record and the links of the mandate use. Without one, the mandate makes a random id. */
   get id(): string {
     if (this.#explicitId) return this.#explicitId;
     if (this.jti) return this.jti;
@@ -257,12 +234,12 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this.#fallbackId;
   }
 
-  /** Associated checkout identifier for checkout-level DB queries & graph resolution. */
+  /** The id of the checkout that the mandate belongs to. */
   get checkoutId(): string | undefined {
     return this.#explicitCheckoutId;
   }
 
-  /** Compact JWS string once signed or decoded from a JWS. */
+  /** The compact JWS, once the mandate is signed or decoded from one. */
   get jws(): string | undefined {
     return this.#jws;
   }
@@ -271,22 +248,22 @@ export abstract class AP2Mandate<TKind extends string = string> {
     this.#jws = value;
   }
 
-  /** Validated JSON data extensions attached to this mandate (`undefined` when empty). */
+  /** A copy of the extensions, or `undefined` when there are none. */
   get extensions(): JsonExtensions | undefined {
     return Object.keys(this.#extensions).length > 0 ? {...this.#extensions} : undefined;
   }
 
-  /** Wire-format cryptographic links (`undefined` when empty). */
+  /** The links in wire form, or `undefined` when there are none. */
   get mandate_links(): readonly MandateLink[] | undefined {
     return this.#links.length > 0 ? this.#links.map((l) => ({...l})) : undefined;
   }
 
-  /** Typed cryptographic links connecting this mandate to other mandates (always an array). */
+  /** The links to other mandates and checkouts, or an empty array. */
   get links(): readonly MandateLink[] {
     return this.#links.map((l) => ({...l}));
   }
 
-  /** Reads and parses a typed extension using its `MandateExtensionDefinition`. */
+  /** Answers the parsed extension of `definition`, or `undefined` when the mandate has none. */
   getExtension<T extends JsonValue>(definition: MandateExtensionDefinition<T>): T | undefined {
     const raw = this._rawExtensions()[definition.namespace];
     if (raw === undefined) return undefined;
@@ -297,7 +274,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this.#extensions;
   }
 
-  /** Attaches a typed extension validated by its `MandateExtensionDefinition` (invalidates prior `jws`). */
+  /** Sets the extension of `definition` after its `parse` accepts it, and removes the stored `jws`. */
   withExtension<T extends JsonValue>(definition: MandateExtensionDefinition<T>, value: T): this {
     const serialized = definition.serialize ? definition.serialize(value) : value;
     const parsed = definition.parse(serialized);
@@ -312,7 +289,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this;
   }
 
-  /** Attaches a free-form JSON data extension under `namespace` (invalidates prior `jws`). */
+  /** Sets JSON data under `namespace`, and removes the stored `jws`. */
   setExtension(namespace: string, value: JsonValue): this {
     const validated = normalizeJsonExtensions(
       {[namespace]: value},
@@ -325,7 +302,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this;
   }
 
-  /** Validates all registered (or explicitly passed) extension definitions present on this mandate. */
+  /** Answers each extension that `definitions` or `extensionDefinitions` name, parsed. Throws when a `parse` throws. */
   validateExtensions(
     definitions?: readonly MandateExtensionDefinition[],
   ): Readonly<Record<string, JsonValue>> {
@@ -341,7 +318,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return parsed;
   }
 
-  /** Adds a typed cryptographic link from this mandate to `target`. */
+  /** Adds a link to `target`. A mandate target adds its `mandateHash` to the link. */
   linkTo(
     target: AP2Mandate | {id: string; hash?: string},
     rel: MandateLinkRel,
@@ -362,7 +339,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return this;
   }
 
-  /** Builds the canonical JWT claim set from all own wire payload fields + `vct` + `extensions` + `mandate_links`. */
+  /** Answers the claims to sign, which are `vct`, the own fields of the instance, `extensions` and `mandate_links`. */
   toJwtClaims(): Record<string, unknown> {
     const claims: Record<string, unknown> = {};
     if (this.vct) claims.vct = this.vct;
@@ -378,12 +355,12 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return claims;
   }
 
-  /** JSON serialization outputs the exact canonical AP2 wire claim object. */
+  /** Answers `toJwtClaims()`, so `JSON.stringify` writes the claims. */
   toJSON(): Record<string, unknown> {
     return this.toJwtClaims();
   }
 
-  /** Deterministic `sha256:<hex>` commitment digest over this mandate's kind, vct, and wire claims. */
+  /** Answers the `sha256:<hex>` hash of the kind, the `vct` and the claims. */
   mandateHash(): string {
     const canonical = stableJson({
       claims: this.toJwtClaims(),
@@ -393,10 +370,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
     return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
   }
 
-  /**
-   * Serializes this mandate into a lean `PersistedMandateRecord`.
-   * When `this.jws` is set, omits redundant `claims` (already encoded inside `jws`).
-   */
+  /** Answers the record that Lane stores. It leaves out the claims when there is a `jws`, which holds them. */
   toRecord(createdAt = Math.floor(Date.now() / 1000)): PersistedMandateRecord {
     const checkoutId = this.checkoutId;
     if (this.#jws) {
@@ -461,13 +435,12 @@ export abstract class AP2Mandate<TKind extends string = string> {
   }
 }
 
-/** What a signer signs: a JWS `typ` and the claims. Every `AP2Mandate` and a `ChargeReceipt` offer both. */
+/** What a signer signs, a JWS `typ` and the claims. Every `AP2Mandate` and `ChargeReceipt` is one. */
 export type Signable = {readonly jwtType: string; toJwtClaims(): object};
 
 /**
  * Signs `signable` with the first of `signingKeys` and answers the compact JWS. The protected header is
- * `{alg, kid, typ}` in that order, with `typ` the `jwtType` of `signable`, and the payload is the JSON of
- * `toJwtClaims()`. The local key signer calls it.
+ * `{alg, kid, typ}`, in that order.
  */
 export async function signJws(signingKeys: LaneKeyPair | readonly LaneKeyPair[], signable: Signable): Promise<string> {
   const active = normalizeKeyPairs(signingKeys, 'signing')[0]!;

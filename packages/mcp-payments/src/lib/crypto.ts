@@ -1,6 +1,6 @@
 /**
- * @file Mandate cryptography primitives: `Ap2CryptoError`, key types, JWS decoders, key pair generation, public JWKS
- * export and verifier key resolution. Part of the `lib` leaf.
+ * @file The keys that sign mandates, with their types, their generation, the export of their public JWKS, and the error
+ * of a failed key check.
  */
 
 import {randomBytes} from 'node:crypto';
@@ -9,7 +9,6 @@ import {
   createRemoteJWKSet,
   customFetch,
   decodeJwt,
-  decodeProtectedHeader,
   exportJWK,
   generateKeyPair,
   importJWK,
@@ -22,9 +21,7 @@ import {
 import {DEFAULT_SIG_ALG, LANE_USER_AGENT} from '../definitions.js';
 import {assertLaneUrl} from './common.js';
 
-/**
- * An error of a key, JWKS, SD-JWT or processor key check. It holds only a message and an optional `cause`.
- */
+/** An error of a key, JWKS, SD-JWT or processor key check. */
 export class Ap2CryptoError extends Error {
   constructor(message: string, options?: {cause?: unknown}) {
     super(message, options);
@@ -32,15 +29,15 @@ export class Ap2CryptoError extends Error {
   }
 }
 
-/** A jose key in local form: a WebCrypto `CryptoKey` or a Node `KeyObject`. */
+/** A key that jose accepts. */
 export type LaneCryptoKey = CryptoKey | KeyObject;
 
-/** A single EC/RSA keypair with its published `kid`. */
+/** One EC or RSA key pair with its published `kid`. */
 export type LaneKeyPair = {
   kid: string;
   publicKey: LaneCryptoKey;
   privateKey: LaneCryptoKey;
-  /** JWS alg (e.g. `ES256`). */
+  /** The JWS `alg`, such as `ES256`. */
   alg?: string;
 };
 
@@ -53,24 +50,14 @@ export type LaneIssuerKeySource =
   | {jwks: JSONWebKeySet}
   | {publicKey: LaneCryptoKey | JWK};
 
-/** Decodes the payload of a compact JWS string without signature re-verification (use only on already-verified/trusted stored JWS). */
+/** Decodes the payload of a compact JWS without a signature check. Use it only on a JWS that was already verified. */
 export function decodeJwtPayload<T extends Record<string, unknown> = Record<string, unknown>>(jws: string): T {
   return decodeJwt(jws) as unknown as T;
 }
 
-/** Decodes the protected header (`typ`, `kid`, `alg`) of a compact JWS string. */
-export function decodeJwtHeader(jws: string): {typ?: string; kid?: string; alg?: string} {
-  const header = decodeProtectedHeader(jws);
-  return {
-    ...(typeof header.typ === 'string' ? {typ: header.typ} : {}),
-    ...(typeof header.kid === 'string' ? {kid: header.kid} : {}),
-    ...(typeof header.alg === 'string' ? {alg: header.alg} : {}),
-  };
-}
-
 /**
- * Answers `keys` as a list. Throws a `RangeError` for an empty list and a `TypeError` for a key pair with no
- * non-empty `kid`; `label` names the keys in the message.
+ * Answers `keys` as a list. Throws a `RangeError` for an empty list, and a `TypeError` for a key pair with a blank
+ * `kid`. `label` names the keys in the message.
  */
 export function normalizeKeyPairs(keys: LaneKeyPair | readonly LaneKeyPair[], label = 'keys'): readonly LaneKeyPair[] {
   const list = Array.isArray(keys) ? keys : [keys];
@@ -84,8 +71,8 @@ export function normalizeKeyPairs(keys: LaneKeyPair | readonly LaneKeyPair[], la
 }
 
 /**
- * Generates an extractable EC P-256 signing keypair (`ES256` by default) for self-managed keys
- * mandate signing and the merchant-published signing JWKS.
+ * Generates an extractable EC P-256 signing key pair, `ES256` by default, for self-managed mandate signing and the
+ * merchant's published signing JWKS.
  */
 export async function generateLaneKeyPair(options?: {kid?: string; alg?: string}): Promise<LaneKeyPair> {
   const alg = options?.alg ?? DEFAULT_SIG_ALG;
@@ -103,8 +90,8 @@ function stripPrivateJwkFields(raw: JWK): JWK {
 }
 
 /**
- * Exports a public-only RFC 7517 signing JWKS document (`use: "sig"`, `key_ops: ["verify"]`,
- * zero private key fields). Refuses two keys that share a `kid`.
+ * Exports a public RFC 7517 signing JWKS with `use: "sig"`, `key_ops: ["verify"]` and no private key fields. Throws
+ * `Ap2CryptoError` for two keys that share a `kid`.
  */
 export async function exportPublicJwks(keys: LaneKeyPair | readonly LaneKeyPair[]): Promise<JSONWebKeySet> {
   const list = normalizeKeyPairs(keys, 'signing');

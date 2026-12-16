@@ -1,6 +1,6 @@
 /**
- * @file Reads the prepared mandates of a Connect `SigningRequired` answer, checks each one against the call that the
- * merchant made, and signs them with a local `Signer` (`keySigner` or `hookSigner`).
+ * @file Reads the mandates that Lane prepared in a `SigningRequired` answer, checks each one against the call that the
+ * merchant made, and signs them with a local `Signer`.
  */
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
@@ -14,16 +14,16 @@ const TEXT_DECODER = new TextDecoder('utf-8', {fatal: true});
 const badAnswer = (message: string) => new LanePaymentsError(502, message, undefined, {code: 'internal'});
 
 /**
- * Answers, for each mandate kind that one rpc signs, the check of a prepared mandate against the call: the name of
- * the first field that does not match, or `undefined`.
+ * The check of each mandate kind that one rpc signs. A check answers the first field of a prepared mandate that does
+ * not match the call, or `undefined`.
  */
 export type PreparedChecks = Partial<Record<SignableMandateKind, (mandate: UnsignedMandate) => string | undefined>>;
 
 /**
- * Decodes the unsigned mandates of a `SigningRequired` answer. Throws `LanePaymentsError` with status 502 and code
- * `internal` for an empty list, a blank `jwt_type`, or claims that are not UTF-8 JSON of an object.
+ * Throws `LanePaymentsError` with status 502 and code `internal` for an empty list, a blank `jwt_type`, or claims that
+ * are not UTF-8 JSON of an object.
  */
-export function parseUnsignedMandates(mandates: readonly WireUnsignedMandate[], field = 'signing_required'): UnsignedMandate[] {
+function parseUnsignedMandates(mandates: readonly WireUnsignedMandate[], field = 'signing_required'): UnsignedMandate[] {
   if (mandates.length === 0) throw badAnswer(`${field}.mandates must contain at least one mandate`);
   return mandates.map((m, i) => {
     const at = `${field}.mandates[${i}]`;
@@ -49,9 +49,9 @@ export function signedMandatesToProto(mandates: readonly SignedMandate[]): Messa
 }
 
 /**
- * Answers the mandates of the `SigningRequired` answer of `rpc` after it checks every one against the call: each kind
- * in `checks` comes exactly once and no other kind comes, each check passes, and each `checkout_id` claim equals the
- * `checkout_id` of the answer when the answer sets one. A failed check throws `LanePaymentsError` with status 502
+ * Answers the mandates of the `SigningRequired` answer of `rpc` after it checks each one against the call. Each kind in
+ * `checks` must come exactly once, and no other kind may come. Each check must pass, and each `checkout_id` claim must
+ * equal the `checkout_id` of the answer when the answer has one. A failure throws `LanePaymentsError` with status 502
  * and code `internal` that names the field and no claim value.
  */
 export function checkPreparedMandates(

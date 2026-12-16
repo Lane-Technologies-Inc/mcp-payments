@@ -5,13 +5,10 @@
 
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {
-  QuoteSchema,
-  ChargeReceiptSchema,
   Checkout as ProtoCheckout,
   CheckoutSchema,
 } from '@getonlane/mcp-payments-proto/merchant/v1';
 import type {AuthorizationSummary as ProtoAuthorizationSummary, AuthorizationSummarySchema} from '@getonlane/mcp-payments-proto/processor/v1';
-import {QuoteSnapshot} from '../line-items/quote.js';
 import type {CURRENCY} from '../definitions.js';
 import {instantFromUnixSeconds, type Instant} from '../lib/instant.js';
 import {
@@ -25,25 +22,24 @@ import {
   type SubscriptionStatus,
 } from '../lib/proto.js';
 import {decodeCartMandateJws, type CartMandate} from '../mandates/cart-mandate.js';
-import {ChargeReceipt, DeliveryAttestationMandate} from '../mandates/receipts.js';
+import {DeliveryAttestationMandate} from '../mandates/receipts.js';
 
 /**
- * The admission state of the authorization window of a checkout at the time of the answer, in integer cents.
- * Admission is synchronous: the charge was recorded or refused in the call. Settlement is asynchronous, so
- * `capturedCents` is what the processor settled at the time of the answer and can grow later. While the window is
- * live, `remainingCents` is `budgetCents - recordedCents` and never below 0. A repeat of an idempotency key answers
- * the state at the time of the repeat.
+ * The authorization window of a checkout at the time of the answer, in integer cents. Admission is synchronous, so
+ * the call recorded or refused the charge. Settlement is asynchronous, so `capturedCents` can grow later. While the
+ * window is live, `remainingCents` is `budgetCents - recordedCents` and never below 0. A repeated idempotency key
+ * answers the state at the time of the repeat.
  */
 export type AuthorizationSummary = {
   /** The budget ceiling of the live payment mandate. */
   budgetCents: number;
-  /** The total of the billing events recorded so far, including the one of this answer. */
+  /** The total of the billing events recorded so far, this one included. */
   recordedCents: number;
   /** What the budget still admits. */
   remainingCents: number;
-  /** What the processor captured on the payment method at the time of the answer. */
+  /** What the processor captured on the payment method so far. */
   capturedCents: number;
-  /** The current expected total of the checkout, or `null` when absent. */
+  /** The current expected total of the checkout, or `null` when the processor reports none. */
   expectedTotalCents: number | null;
   /** The expiry of the live payment mandate. A charge at or after it answers `reauthorization_required`. */
   expiresAt: Instant;
@@ -77,7 +73,7 @@ export function authorizationToProto(a: AuthorizationSummary): MessageInitShape<
   };
 }
 
-/** A recurring cart line item that the processor bills each period; it outlives the close of its checkout. */
+/** A recurring cart line item that the processor bills each period. It outlives the close of its checkout. */
 export type SessionSubscription = {
   line_item_id: string;
   status: SubscriptionStatus;
@@ -85,7 +81,7 @@ export type SessionSubscription = {
   paid_through?: Instant;
 };
 
-/** The processor's checkout session: the one object the merchant reads over the wire. */
+/** The processor's checkout session, the one object the merchant reads over the wire. */
 export type CheckoutSession = {
   checkout_id: string;
   status: CheckoutSessionStatus;
@@ -97,7 +93,7 @@ export type CheckoutSession = {
   payment_mandate_jws?: string;
   payment_receipt_jws?: string;
   subscriptions?: readonly SessionSubscription[];
-  /** The wallet URL of the checkout: the Connect base URL of `mcp_payments.wallet.v1.CheckoutService`. */
+  /** The wallet URL of the checkout, the Connect base URL of `mcp_payments.wallet.v1.CheckoutService`. */
   checkout_url?: string;
   /** The rejection receipt that the processor signed when the wallet declined. */
   rejection_receipt_jws?: string;
@@ -105,10 +101,7 @@ export type CheckoutSession = {
   authorization?: AuthorizationSummary;
 };
 
-/**
- * What the authorization of a checkout recorded: the `jti` of the open payment mandate, the processor's payment id,
- * the processor's client id, and the time as an `Instant`.
- */
+/** What the authorization of a checkout recorded. `paymentMandateId` is the `jti` of the open payment mandate. */
 export type Authorization = {
   paymentMandateId: string;
   paymentId?: string;
@@ -116,12 +109,12 @@ export type Authorization = {
   at: Instant;
 };
 
-/** The delivery of a closed checkout: the compact JWS of its delivery attestation. */
+/** The delivery of a closed checkout, as the compact JWS of its delivery attestation. */
 export type CheckoutDelivery = {attestationJws: string};
 
 /**
- * The plain wire/data fields of one checkout, with no derived value. `version` is 1 at creation and grows by one
- * with each state change, and `updatedAt` is the `Instant` of the last one. `cartMandateJws` is the signed cart.
+ * The data fields of one checkout, with no derived value. `version` is 1 at creation and grows by one with each
+ * state change. `updatedAt` is the time of the last change.
  */
 export type CheckoutData = {
   checkoutId: string;
@@ -132,7 +125,7 @@ export type CheckoutData = {
   approval?: {url?: string};
   customerId?: string;
   buyerId?: string;
-  /** The merchant-set quote id that `freeze` froze for this checkout; set at creation and never changed. */
+  /** The merchant-set id of the quote that `freeze` froze for this checkout. It never changes. */
   quoteId: string;
   authorization?: Authorization;
   order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
@@ -141,29 +134,18 @@ export type CheckoutData = {
 };
 
 /** Decodes the cart mandate of a checkout without a signature check. */
-export function checkoutCart(c: CheckoutData): CartMandate {
+function checkoutCart(c: CheckoutData): CartMandate {
   return decodeCartMandateJws(c.cartMandateJws);
 }
 
-/** Answers the `exp` of the checkout's cart mandate as an `Instant`. */
-export function checkoutExpiresAt(c: CheckoutData): Instant {
-  return instantFromUnixSeconds(checkoutCart(c).exp);
-}
-
-/**
- * Answers the proof hash of the checkout's delivery attestation, decoded without a signature check, or `null` when the
- * checkout has no delivery.
- */
-export function deliveryProofHash(c: CheckoutData): string | null {
+function deliveryProofHash(c: CheckoutData): string | null {
   return c.delivery ? DeliveryAttestationMandate.fromJws(c.delivery.attestationJws).proof_hash : null;
 }
 
 /**
- * One checkout as a merchant receives it: the data fields of the checkout, and three read-only fields that the
- * SDK derives from them. `cart` is the signed cart mandate, decoded once without a signature check; `expiresAt` is the
- * `exp` of that cart as an `Instant`; `proofHash` is the proof hash of the delivery attestation, or `null` before a
- * delivery. A derived field is not data: `JSON.stringify` and a spread copy only the data fields. Reading `cart` or
- * `expiresAt` throws `RangeError` for a cart line price that its class refuses.
+ * One checkout as a merchant receives it. Beside its data fields, it has three read-only fields that the SDK derives
+ * from them, `cart`, `expiresAt` and `proofHash`. `JSON.stringify` and a spread copy only the data fields. Reading
+ * `cart` or `expiresAt` throws `RangeError` for a cart line price that its class refuses.
  */
 export class Checkout {
   declare readonly checkoutId: string;
@@ -174,7 +156,7 @@ export class Checkout {
   declare readonly approval?: {url?: string};
   declare readonly customerId?: string;
   declare readonly buyerId?: string;
-  /** The merchant-set quote id that `freeze` froze for this checkout; set at creation and never changed. */
+  /** The merchant-set id of the quote that `freeze` froze for this checkout. It never changes. */
   declare readonly quoteId: string;
   declare readonly authorization?: Authorization;
   declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
@@ -280,16 +262,3 @@ export class Checkout {
     });
   }
 }
-
-/** Converts a `QuoteSnapshot` and its `quoteId` to the proto `Cart` init shape. */
-export const quoteToProto = (session: QuoteSnapshot, quoteId: string): MessageInitShape<typeof QuoteSchema> => session.toProto(quoteId);
-
-/** Converts a `Checkout` or `CheckoutData` to the proto `Checkout` init shape. */
-export const checkoutToProto = (checkout: Checkout | CheckoutData): MessageInitShape<typeof CheckoutSchema> =>
-  (checkout instanceof Checkout ? checkout : new Checkout(checkout)).toProto();
-
-/** Converts a proto `Checkout` to a `Checkout` instance. */
-export const checkoutFromProto = (p: ProtoCheckout, field?: string): Checkout => Checkout.fromProto(p, field);
-
-/** Converts a `ChargeReceipt` to the proto `ChargeReceipt` init shape. */
-export const chargeReceiptToProto = (receipt: ChargeReceipt): MessageInitShape<typeof ChargeReceiptSchema> => receipt.toProto();

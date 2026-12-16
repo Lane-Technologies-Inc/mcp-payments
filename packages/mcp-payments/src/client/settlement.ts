@@ -1,6 +1,5 @@
 /**
- * @file Settlement operations (`closeCheckout`, `cancelCheckout`, `reverseCheckout`, `updateReceipt`) and
- * their option and result types.
+ * @file Closes, cancels and reverses a checkout, and attests its delivery.
  */
 
 import {Checkout} from '../checkout/checkout.js';
@@ -47,21 +46,19 @@ import {
  */
 export type CloseCheckoutOptions = {
   checkoutId: string;
-  /** The merchant's order id. A repeat with the same `orderId` answers the stored result; another `orderId` is refused. */
+  /** The merchant's order id. A repeat with the same id answers the stored result. Another id is refused. */
   orderId: string;
   /**
-   * The proof of delivery, `sha256:<64 lowercase hex>`, as `computeProofHash` computes it from evidence that the
-   * merchant keeps: the bytes of the delivered file, the tool output, a carrier tracking number, a booking or
-   * confirmation reference, or an execution log. Absent, the close does not deliver.
+   * The proof of delivery, `sha256:<64 lowercase hex>`, that `computeProofHash` computes from evidence the merchant
+   * keeps, such as the delivered file, the tool output, a tracking number, a booking reference or an execution log.
+   * Without it, the close attests the proof hashes of the charges, and does not deliver when no charge has one.
    */
   proofHash?: string;
   metadata?: ReceiptMetadata;
   customerId?: string;
   /**
-   * The `idempotencyKey` of the last charge of this checkout. On a merchant store, Lane refuses the close with
-   * `store_conflict` until the receipt of that charge is recorded on this checkout: send that charge with its own key
-   * first, then repeat the close. Lane's managed store cannot verify it, and refuses a close that names it with
-   * `charge_invalid`; await the charge and close without `follows`.
+   * The `idempotencyKey` of the last charge of this checkout. Lane refuses the close with `store_conflict` until that
+   * charge is recorded on this checkout: send the charge with its own key first, then repeat the close.
    */
   follows?: string;
   content?: McpToolResult['content'];
@@ -75,10 +72,7 @@ export type CancelCheckoutOptions = {
   content?: McpToolResult['content'];
 };
 
-/**
- * The input of `updateReceipt`: the checkout and the proof hash of the delivery, as
- * `computeProofHash` computes it, with optional metadata and customer id.
- */
+/** The input of `updateReceipt`. `computeProofHash` computes `proofHash` from the delivery. */
 export type UpdateReceiptInput = {
   checkoutId: string;
   customerId?: string;
@@ -86,43 +80,34 @@ export type UpdateReceiptInput = {
   metadata?: ReceiptMetadata;
 };
 
-/**
- * The answer of `closeCheckout`: the closed checkout, its itemized settlement rollup and optional processor-signed
- * final settlement receipt, and the MCP result for the agent, or a refusal with its MCP error result.
- */
+/** The answer of `closeCheckout`: the closed checkout and the MCP result, or a refusal with its MCP error result. */
 export type CloseCheckoutResult =
   | {
       ok: true;
       checkout: Checkout;
-      /** Final settled net total across all cart lines, in integer cents, when reported by the close. */
+      /** Final net total across all cart lines, in integer cents, when the close reports it. */
       finalTotalCents?: number;
-      /** Per-line settled rollup tying variable charges, fixed lines, and discounts to `CartMandate.products`. */
+      /** Settled totals of each `CartMandate.line_items` line, with its charges and discounts. */
       lineTotals?: readonly OrderLineTotal[];
       /** Canonical `sha256:<64 hex>` digest over `finalTotalCents` and `lineTotals`. */
       chargesHash?: string;
-      /** Processor-signed final settlement `PaymentReceiptMandate` (`funds_settled`), when returned by the processor. */
+      /** The processor-signed `funds_settled` receipt, when the processor returns one. */
       settlementReceipt?: PaymentReceiptMandate;
       result: McpToolResult;
     }
   | OkRefused;
 
-/**
- * The answer of `cancelCheckout`: the cancelled checkout and the MCP result for the agent, or a refusal with
- * its MCP error result.
- */
+/** The answer of `cancelCheckout`: the cancelled checkout and MCP result, or a refusal with its MCP error result. */
 export type CancelCheckoutResult = {ok: true; checkout: Checkout; result: McpToolResult} | OkRefused;
 
-/**
- * The answer of `updateReceipt`: the signed delivery attestation, the MCP result, and the customer id
- * when the answer names one.
- */
+/** The answer of `updateReceipt`. `payload` is the signed delivery attestation. */
 export type UpdateReceiptResult = {
   customerId?: string;
   payload: DeliveryAttestationMandate;
   result: McpToolResult;
 };
 
-/** The options of `reverseCheckout`: the closed checkout to refund or reverse, an optional partial amount, idempotency key, and reason. */
+/** The options of `reverseCheckout`. `amountCents` makes the reversal partial. */
 export type ReverseCheckoutOptions = {
   checkoutId: string;
   idempotencyKey?: string;
@@ -131,7 +116,7 @@ export type ReverseCheckoutOptions = {
   content?: McpToolResult['content'];
 };
 
-/** The answer of `reverseCheckout`: the recorded reversal details and MCP result, or a refusal with its MCP error result. */
+/** The answer of `reverseCheckout`: the recorded reversal and MCP result, or a refusal with its MCP error result. */
 export type ReverseCheckoutResult =
   | ({
       ok: true;
@@ -140,7 +125,7 @@ export type ReverseCheckoutResult =
     } & WebhookReversalReceipt)
   | OkRefused;
 
-/** Wire shape of a processor `CheckoutReversed` answer shared by `reverseCheckout` and webhook settlement reversals. */
+/** A `CheckoutReversed` answer in wire form. Webhook settlement reversals decode it too. */
 type ReversedWire = {
   readonly reversalId: string;
   readonly checkoutId: string;
@@ -169,9 +154,8 @@ export function reversalReceiptFromProto(r: ReversedWire): WebhookReversalReceip
 }
 
 /**
- * Closes a checkout with one `CloseCheckout` call. The merchant awaits each of its `emitCharge` calls before it
- * closes: Lane refuses a charge that arrives after the close with `checkout_closed`. A close with `proofHash`
- * delivers. A malformed `proofHash` throws a `TypeError` with `code` `invalid_request`.
+ * Closes a checkout. Await each `emitCharge` call first, because Lane refuses a later charge with `checkout_closed`. A
+ * close with `proofHash` delivers. A malformed `proofHash` throws a `TypeError` with `code` `invalid_request`.
  */
 export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): Promise<CloseCheckoutResult> {
   const orderId = options.orderId?.trim();

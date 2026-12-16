@@ -1,7 +1,6 @@
 /**
- * @file Protobuf wire helpers stored in `lib/`: scalar rules (`WireError`, `centsToProto`, `centsFromProto`,
- * `instantToProto`, `instantFromProto`, `jsonObject`, `present`) and explicit proto-enum codecs for domain
- * `fromProto`/`toProto` methods and external JSON/JWS/MIME/webhook formats.
+ * @file Protobuf conversions that the whole SDK shares, with the rules for cents, times and JSON, and the codecs
+ * between a proto enum and its external strings.
  */
 
 import {create, fromBinary, toBinary, type JsonObject} from '@bufbuild/protobuf';
@@ -88,8 +87,8 @@ export function instantFromProto(timestamp: Timestamp | undefined, field: string
 }
 
 /**
- * Converts a JSON object to the `JsonObject` of a `Struct`: drops `undefined` members and refuses non-JSON numbers or
- * lone surrogates with `WireError`.
+ * Converts a JSON object to the `JsonObject` of a `Struct`. It drops `undefined` members, and throws `WireError` for a
+ * number that is not finite or a lone surrogate.
  */
 export function jsonObject(value: Readonly<Record<string, unknown>>, field: string): JsonObject {
   try {
@@ -105,8 +104,8 @@ export function present<T>(value: T | undefined, field: string): T {
   return value;
 }
 
-/** Bidirectional converter between a generated proto enum and its external string spelling. */
-export type ProtoEnumCodec<P extends number, S extends string> = {
+/** Converts a proto enum to its external string and back. */
+type ProtoEnumCodec<P extends number, S extends string> = {
   readonly values: readonly S[];
   readonly fromProto: (value: number, field: string) => S;
   readonly toProto: (value: S, field?: string) => P;
@@ -133,7 +132,7 @@ function protoEnum<P extends number, const S extends string>(
   });
 }
 
-/** Codec for proto `RefusalCode` and external MCP/HTTP refusal code strings. */
+/** Codec for proto `RefusalCode` and MCP or HTTP refusal code strings. */
 export const refusalCodeCodec = protoEnum('RefusalCode', [
   [ProtoRefusalCode.CALLER_UNAUTHENTICATED, 'caller_unauthenticated'],
   [ProtoRefusalCode.OWNER_MISMATCH, 'owner_mismatch'],
@@ -167,7 +166,7 @@ export const refusalCodeCodec = protoEnum('RefusalCode', [
   [ProtoRefusalCode.BUDGET_BELOW_TOTAL, 'budget_below_total'],
 ] as const);
 
-/** Codec for proto `BuyerField` and AP2 JWS buyer field strings. */
+/** Codec for proto `BuyerField` and the buyer field strings of an AP2 JWS. */
 export const buyerFieldCodec = protoEnum('BuyerField', [
   [ProtoBuyerField.EMAIL, 'email'],
   [ProtoBuyerField.PHONE, 'phone'],
@@ -177,7 +176,7 @@ export const buyerFieldCodec = protoEnum('BuyerField', [
   [ProtoBuyerField.DATE_OF_BIRTH, 'date_of_birth'],
 ] as const);
 
-/** Codec for proto `MandateKind` and merchant-signed artifact kind strings. */
+/** Codec for proto `MandateKind` and the kinds of merchant-signed artifacts. */
 export const mandateKindCodec = protoEnum('MandateKind', [
   [ProtoMandateKind.CART, 'cart'],
   [ProtoMandateKind.CHARGE_RECEIPT, 'charge_receipt'],
@@ -185,7 +184,7 @@ export const mandateKindCodec = protoEnum('MandateKind', [
   [ProtoMandateKind.DELIVERY_ATTESTATION, 'delivery_attestation'],
 ] as const);
 
-/** Codec for proto `RecurrenceFrequency` and AP2 `payment.agent_recurrence` frequency strings. */
+/** Codec for proto `RecurrenceFrequency` and AP2 `payment.agent_recurrence` frequencies. */
 export const recurrenceFrequencyCodec = protoEnum('RecurrenceFrequency', [
   [ProtoRecurrenceFrequency.DAILY, 'DAILY'],
   [ProtoRecurrenceFrequency.WEEKLY, 'WEEKLY'],
@@ -268,7 +267,7 @@ export const attributionStatusCodec = protoEnum('AttributionStatus', [
   [ProtoAttributionStatus.MISMATCH, 'mismatch'],
 ] as const);
 
-/** Codec for proto `DisputeFileContentType` and HTTP MIME content types. */
+/** Codec for proto `DisputeFileContentType` and MIME types. */
 export const disputeFileContentTypeCodec = protoEnum('DisputeFileContentType', [
   [ProtoDisputeFileContentType.APPLICATION_PDF, 'application/pdf'],
   [ProtoDisputeFileContentType.IMAGE_PNG, 'image/png'],
@@ -291,30 +290,28 @@ export const cancellationSourceCodec = protoEnum('CancellationSource', [
   [ProtoCancellationSource.PROCESSOR, 'processor'],
 ] as const);
 
-/** Extracts the external string union type from a `ProtoEnumCodec`. */
+/** The external string union of a `ProtoEnumCodec`. */
 type CodecValue<C> = C extends ProtoEnumCodec<number, infer S> ? S : never;
 
-/** One refusal code that a `Refusal` carries: every proto `RefusalCode` but `UNSPECIFIED`. */
+/** One refusal code that a `Refusal` carries, every proto `RefusalCode` but `UNSPECIFIED`. */
 export type RefusalCodeValue = CodecValue<typeof refusalCodeCodec>;
-/** One refusal code: the `errorCode` of every refused answer of a client operation. */
+/** The `errorCode` of every refused answer of a client operation. */
 export type RefusalCode = Exclude<RefusalCodeValue, RequestErrorCode>;
-/** Standardized AP2 Gate refusal codes, returned as `error` in the JSON text of a refused tool result. */
+/** The AP2 refusal codes, sent as `error` in the JSON text of a refused tool result. */
 export const REFUSAL_CODES: readonly RefusalCode[] = Object.freeze(
   refusalCodeCodec.values.filter((c): c is RefusalCode => !(REQUEST_ERROR_CODES as readonly string[]).includes(c)),
 );
-/** One buyer field that a CartMandate may request and an OpenPaymentMandate may disclose. */
+/** One buyer field that a cart mandate may request and an open payment mandate may disclose. */
 export type BuyerField = CodecValue<typeof buyerFieldCodec>;
-/** One merchant-signed artifact kind that Connect `SigningRequired` prepares for client-side signing. */
+/** One kind of merchant-signed artifact that `SigningRequired` prepares for client-side signing. */
 export type SignableMandateKind = CodecValue<typeof mandateKindCodec>;
-/** One frequency of a recurring cart line: an AP2 `payment.agent_recurrence` frequency but `ON_DEMAND`. */
+/** One frequency of a recurring cart line, any AP2 `payment.agent_recurrence` frequency but `ON_DEMAND`. */
 export type PeriodFrequency = CodecValue<typeof recurrenceFrequencyCodec>;
-/** One AP2 `payment.agent_recurrence` frequency: `ON_DEMAND` or the frequency of a recurring cart line. */
+/** One AP2 `payment.agent_recurrence` frequency. */
 export type RecurrenceFrequency = 'ON_DEMAND' | PeriodFrequency;
-/** How a line item sync treats registered line items that it leaves out: `upsert` keeps them, and `replace` archives them. */
+/** How a line item sync treats a registered line item that it leaves out. `upsert` keeps it, `replace` archives it. */
 export type LineItemSyncMode = CodecValue<typeof lineItemSyncModeCodec>;
-/** How a close ended: `closed` without a proof hash, and `delivered` with one. */
-export type CloseStatus = CodecValue<typeof closeStatusCodec>;
-/** Outcome status of a checkout reversal or refund. */
+/** The outcome of a checkout reversal or refund. */
 export type ReversalStatus = 'refunded' | 'voided' | 'reversed' | 'pending_reversal';
 /** One sort order of `LaneIdentities.list`. */
 export type BuyerIdentitiesSort = CodecValue<typeof buyerIdentitiesSortCodec>;
@@ -325,7 +322,7 @@ export type DisputeSource = CodecValue<typeof disputeSourceCodec>;
 /** Who cancelled a mandate or a subscription. */
 export type CancellationSource = CodecValue<typeof cancellationSourceCodec>;
 
-/** Status of a `BuyerHistoryEntry`: the step of the checkout that the SDK recorded last. */
+/** The status of a `BuyerHistoryEntry`, the last recorded step of the checkout. */
 export const BuyerCheckoutStatus = Object.freeze({
   Authorized: 'authorized',
   Closed: 'closed',
@@ -335,7 +332,7 @@ export const BuyerCheckoutStatus = Object.freeze({
 /** One `BuyerCheckoutStatus` value. */
 export type BuyerCheckoutStatus = CodecValue<typeof buyerCheckoutStatusCodec>;
 
-/** State of the merchant's local `Checkout`. */
+/** The state of a merchant's `Checkout`. */
 export const CheckoutState = Object.freeze({
   AwaitingApproval: 'awaiting_approval',
   Authorized: 'authorized',
@@ -345,7 +342,7 @@ export const CheckoutState = Object.freeze({
 /** One `CheckoutState` value. */
 export type CheckoutState = CodecValue<typeof checkoutStateCodec>;
 
-/** Status of the processor's `CheckoutSession`. */
+/** The status of the processor's `CheckoutSession`. */
 export const CheckoutSessionStatus = Object.freeze({
   AwaitingApproval: 'awaiting_approval',
   Authorized: 'authorized',
@@ -357,7 +354,7 @@ export const CheckoutSessionStatus = Object.freeze({
 /** One `CheckoutSessionStatus` value. */
 export type CheckoutSessionStatus = CodecValue<typeof checkoutSessionStatusCodec>;
 
-/** Status of a `SessionSubscription`. */
+/** The status of a `SessionSubscription`. */
 export const SubscriptionStatus = Object.freeze({
   Active: 'active',
   Paused: 'paused',
@@ -366,7 +363,7 @@ export const SubscriptionStatus = Object.freeze({
 /** One `SubscriptionStatus` value. */
 export type SubscriptionStatus = CodecValue<typeof subscriptionStatusCodec>;
 
-/** Status of a dispute evidence submission. */
+/** The status of a dispute evidence submission. */
 export const DisputeEvidenceStatus = Object.freeze({
   Submitted: 'submitted',
   Accepted: 'accepted',
@@ -383,7 +380,7 @@ export const AttributionStatus = Object.freeze({
 /** One `AttributionStatus` value. */
 export type AttributionStatus = CodecValue<typeof attributionStatusCodec>;
 
-/** One unsigned artifact prepared by the server for client-side signing. */
+/** One unsigned artifact that Lane prepares for client-side signing. */
 export type UnsignedMandate = {
   readonly kind: SignableMandateKind;
   readonly jwtType: string;
@@ -391,20 +388,20 @@ export type UnsignedMandate = {
   readonly canonicalClaimsJson: Uint8Array;
 };
 
-/** One compact JWS signed by the client and submitted back to the server. */
+/** One compact JWS that the client signs and sends back to Lane. */
 export type SignedMandate = {
   readonly kind: SignableMandateKind;
   readonly jws: string;
 };
 
-/** Wire-shaped unsigned mandate before decoding `canonicalClaimsJson`. */
+/** An unsigned mandate in wire form, before `canonicalClaimsJson` is decoded. */
 export type WireUnsignedMandate = {
   readonly kind: ProtoMandateKind | SignableMandateKind;
   readonly jwtType: string;
   readonly canonicalClaimsJson: Uint8Array;
 };
 
-/** Round-trips a `CreateCheckoutRequest` through binary protobuf encoding to verify schema wiring. */
+/** Encodes a `CreateCheckoutRequest` to binary protobuf and decodes it again, for the smoke checks. */
 export function roundTripCreateCheckoutRequest(
   checkoutId: string,
   cartMandateJws: string,
