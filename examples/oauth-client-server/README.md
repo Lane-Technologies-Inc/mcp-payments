@@ -77,6 +77,11 @@ Terminal 2 (connect with the OAuth 2.1 CLI client via DCR + PKCE):
 MCP_URL=http://127.0.0.1:3001/mcp pnpm dev:client
 ```
 
+The local run reaches `payment_required`, but its checkout link answers 404, because the hosted card checkout page
+refuses checkouts from a server that the Lane Console does not know, and the Console does not accept `127.0.0.1`. To
+pay, run the server at a public `https` URL with `RESOURCE` and `OAUTH_ISSUER` set, and add that URL in the Console:
+open the merchant, enter the URL in **Server address**, and press **Add address**.
+
 Run tests and typecheck (zero network calls):
 
 ```bash

@@ -10,7 +10,10 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   `signingKeys` or `signer`, `resolveCaller`, `resolveCallId`,
   `variableBudget`, `fetchImpl` and `webhooks`. `clientId` and `clientSecret` default to
   `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`. `resource` is optional for a
-  sandbox credential.
+  sandbox credential, but Lane takes a payment only for a server whose
+  `resource` host the merchant added in the Lane Console (**Server address**,
+  then **Add address**). The Console accepts only a public `https` URL with no
+  port, so a server on `localhost` gets a checkout link that answers 404.
 - The root holds `merchant`, `lineItems`, `identities`, `disputes` and
   `webhooks`, the wrappers `paidTool` and `tool`, `release`, `capability` and
   `signMandate`. `lane.as(caller)` and `lane.fromContext(ctx)` return a

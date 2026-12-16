@@ -49,6 +49,18 @@ describe('the merchant templates', () => {
     }
   });
 
+  it('each add the server URL in the Console after each deploy and turn on sandbox payments under Payments', () => {
+    for (const name of TEMPLATES) {
+      const readme = read(`${name}/README.md`);
+      expect(readme.split('**Add the server URL in the Console.**').length - 1, `${name}/README.md`).toBe(2);
+      expect(readme, `${name}/README.md`).toContain('### Pay from a local run');
+      expect(readme, `${name}/README.md`).toContain('in the Console under **Payments**');
+      expect(readme, `${name}/README.md`).not.toContain('**Payouts**');
+    }
+    expect(read('README.md')).not.toContain('**Payouts**');
+    expect(read('README.md')).toContain('Add the server URL');
+  });
+
   it.skipIf(!existsSync(WORKFLOW))('each have a mirror job in the Manufact workflow', () => {
     const workflow = readFileSync(WORKFLOW, 'utf8');
     const listed = [...workflow.matchAll(/- template: ([a-z-]+)\n\s+repo_var: (MANUFACT_REPO_[A-Z_]+)/g)].map((m) => [m[1], m[2]]);
