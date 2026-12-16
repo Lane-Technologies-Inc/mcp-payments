@@ -52,6 +52,10 @@ enum RefusalCode {
   // the key on a charge, a subscription or a pricing update opens no new
   // top-up.
   REFUSAL_CODE_TOP_UP_DECLINED = 31;
+  // The budget of the payment mandate is below the total that the checkout
+  // now asks for: the cart maximum plus the sales tax that the processor
+  // quoted. Read the checkout again and sign a mandate for its total.
+  REFUSAL_CODE_BUDGET_BELOW_TOTAL = 32;
 }
 
 // The refusal of a request. A business refusal is an answer, not an error:

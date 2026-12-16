@@ -165,6 +165,7 @@ export const refusalCodeCodec = protoEnum('RefusalCode', [
   [ProtoRefusalCode.REJECTION_RECEIPT_MISSING, 'rejection_receipt_missing'],
   [ProtoRefusalCode.DISPUTE_OPEN, 'dispute_open'],
   [ProtoRefusalCode.TOP_UP_DECLINED, 'top_up_declined'],
+  [ProtoRefusalCode.BUDGET_BELOW_TOTAL, 'budget_below_total'],
 ] as const);
 
 /** Codec for proto `BuyerField` and AP2 JWS buyer field strings. */

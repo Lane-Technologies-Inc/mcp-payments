@@ -84,7 +84,9 @@ message Checkout {
   // The `sha256:` hash that the payment mandate names in `payment.reference`.
   string cart_hash = 6;
   repeated mcp_payments.common.v1.LineItem line_items = 7;
-  // The budget ceiling of the cart, in integer cents.
+  // The total that a payment mandate must cover, in integer cents: the budget
+  // ceiling of the cart, plus the sales tax that the processor quoted when
+  // the tax goes on top of the prices.
   int64 maximum_total_cents = 8;
   int64 expected_total_cents = 9;
   // The ISO 4217 currency code. Every cart prices in USD only.

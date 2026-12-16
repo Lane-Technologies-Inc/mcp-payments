@@ -118,6 +118,7 @@ const REFUSAL_STATUS: Record<Exclude<RefusalCode | RequestErrorCode, 'unauthoriz
   rejection_receipt_missing: 422,
   dispute_open: 409,
   top_up_declined: 409,
+  budget_below_total: 409,
 };
 
 /**

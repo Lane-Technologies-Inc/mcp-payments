@@ -162,7 +162,9 @@ export type Checkout = Message<"mcp_payments.wallet.v1.Checkout"> & {
   lineItems: LineItem[];
 
   /**
-   * The budget ceiling of the cart, in integer cents.
+   * The total that a payment mandate must cover, in integer cents: the budget
+   * ceiling of the cart, plus the sales tax that the processor quoted when
+   * the tax goes on top of the prices.
    *
    * @generated from field: int64 maximum_total_cents = 8;
    */
