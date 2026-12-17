@@ -5,6 +5,15 @@ buyer to approve in a wallet before the tool runs. Lane holds the approved
 amount, your server bills what it used, and Lane settles the money. Lane runs
 each payment on AP2, so your server needs no protocol code.
 
+[Guide](https://docs.getonlane.com/sell/guides/paid-tool) |
+[API reference](https://docs.getonlane.com/api-reference/mcp-payments/overview) |
+[npm](https://www.npmjs.com/package/@getonlane/mcp-payments) |
+[Lane for MCPs](https://www.getonlane.com/mcps)
+
+Use it to monetize an MCP server: charge per call, meter usage against a budget,
+quote a larger job, or sell a subscription. It works with the official
+TypeScript MCP SDK, and you can test in sandbox before you take live payments.
+
 ```bash
 npm install @getonlane/mcp-payments
 ```
