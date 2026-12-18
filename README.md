@@ -197,6 +197,22 @@ An operation that the buyer has not approved, or that Lane refuses, throws
 throws `LanePaymentsError`, whose `code` is a refusal code, a request error
 code or an RPC status in snake case.
 
+## Personal agent discovery
+
+This step is optional. Personal agents look for `/.well-known/poppy.json` on a
+domain before they act there (Personal Agent Protocol 1.0).
+`poppyManifest({resource, name, description})` returns that document for your
+MCP server. Serve it as JSON at `POPPY_PATH` on the host of `resource`. An
+agent refuses the file when the host that serves it is not
+`organization.domain`.
+
+```ts
+import {POPPY_PATH, poppyManifest} from '@getonlane/mcp-payments';
+
+const resource = new URL('https://shop.example/mcp');
+app.get(POPPY_PATH, (_req, res) => res.json(poppyManifest({resource, name: 'Shop', description: 'Buy analyst reports.'})));
+```
+
 ## Subpaths
 
 | Import | Holds |

@@ -44,6 +44,9 @@ export type PaymentEnvironment = 'sandbox' | 'live';
 /** The path, on the origin of its resource, where a merchant serves the key set of its `signingKeys` by default. */
 export const MERCHANT_SIGNING_JWKS_PATH = '/.well-known/lane-sig-jwks.json';
 
+/** The path, on the host of the resource, where a merchant serves `poppyManifest`. */
+export const POPPY_PATH = '/.well-known/poppy.json';
+
 /** Default JWS algorithm of generated keys, signed mandates and key-binding JWTs. */
 export const DEFAULT_SIG_ALG = 'ES256';
 /** JWS algorithms that an SD-JWT mandate's key-binding JWT and `SignerConfig.alg` may use. */

@@ -159,6 +159,10 @@ hosted wallet needs the buyer on its page for each new checkout.
   `webhook-signature`, a `whsec_` secret, 300 seconds of tolerance).
 - Telemetry and OTLP log webhooks belong to the Lane Console, not the SDK.
 
+- Optional, recommended: to let personal agents find your MCP server, serve
+  `poppyManifest({resource, name, description})` as JSON at `POPPY_PATH`
+  (`/.well-known/poppy.json`) on the host of `resource`.
+
 ## What this library does not do
 
 - It never reads, stores or sends a card number or a CVC, and it refuses raw
