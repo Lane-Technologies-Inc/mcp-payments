@@ -128,7 +128,7 @@ export type CheckoutData = {
   /** The merchant-set id of the quote that `freeze` froze for this checkout. It never changes. */
   quoteId: string;
   authorization?: Authorization;
-  order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
+  order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string; taxCents?: number; chargedTotalCents?: number};
   delivery?: CheckoutDelivery;
   clientResource?: string;
 };
@@ -159,7 +159,7 @@ export class Checkout {
   /** The merchant-set id of the quote that `freeze` froze for this checkout. It never changes. */
   declare readonly quoteId: string;
   declare readonly authorization?: Authorization;
-  declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string};
+  declare readonly order?: {orderId: string; confirmationJws: string; settlementReceiptJws?: string; taxCents?: number; chargedTotalCents?: number};
   declare readonly delivery?: CheckoutDelivery;
   declare readonly clientResource?: string;
   #cart?: CartMandate;
@@ -214,6 +214,10 @@ export class Checkout {
               orderId: this.order.orderId,
               confirmationJws: this.order.confirmationJws,
               ...(this.order.settlementReceiptJws ? {settlementReceiptJws: this.order.settlementReceiptJws} : {}),
+              ...(this.order.taxCents !== undefined ? {taxCents: centsToProto(this.order.taxCents, 'order.tax_cents')} : {}),
+              ...(this.order.chargedTotalCents !== undefined
+                ? {chargedTotalCents: centsToProto(this.order.chargedTotalCents, 'order.charged_total_cents')}
+                : {}),
             },
           }
         : {}),
@@ -254,6 +258,10 @@ export class Checkout {
               orderId: p.order.orderId,
               confirmationJws: p.order.confirmationJws,
               ...(p.order.settlementReceiptJws ? {settlementReceiptJws: p.order.settlementReceiptJws} : {}),
+              ...(p.order.taxCents !== undefined ? {taxCents: centsFromProto(p.order.taxCents, 'order.tax_cents')} : {}),
+              ...(p.order.chargedTotalCents !== undefined
+                ? {chargedTotalCents: centsFromProto(p.order.chargedTotalCents, 'order.charged_total_cents')}
+                : {}),
             },
           }
         : {}),

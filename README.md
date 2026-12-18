@@ -5,6 +5,15 @@ buyer to approve in a wallet before the tool runs. Lane holds the approved
 amount, your server bills what it used, and Lane settles the money. Lane runs
 each payment on AP2, so your server needs no protocol code.
 
+[Guide](https://docs.getonlane.com/sell/guides/paid-tool) |
+[API reference](https://docs.getonlane.com/api-reference/mcp-payments/overview) |
+[npm](https://www.npmjs.com/package/@getonlane/mcp-payments) |
+[Lane for MCPs](https://www.getonlane.com/mcps)
+
+Use it to monetize an MCP server: charge per call, meter usage against a budget,
+quote a larger job, or sell a subscription. It works with the official
+TypeScript MCP SDK, and you can test in sandbox before you take live payments.
+
 ```bash
 npm install @getonlane/mcp-payments
 ```
@@ -187,6 +196,22 @@ An operation that the buyer has not approved, or that Lane refuses, throws
 `PaymentNotAdmitted` with the MCP result to return. Any other failed call
 throws `LanePaymentsError`, whose `code` is a refusal code, a request error
 code or an RPC status in snake case.
+
+## Personal agent discovery
+
+This step is optional. Personal agents look for `/.well-known/poppy.json` on a
+domain before they act there (Personal Agent Protocol 1.0).
+`poppyManifest({resource, name, description})` returns that document for your
+MCP server. Serve it as JSON at `POPPY_PATH` on the host of `resource`. An
+agent refuses the file when the host that serves it is not
+`organization.domain`.
+
+```ts
+import {POPPY_PATH, poppyManifest} from '@getonlane/mcp-payments';
+
+const resource = new URL('https://shop.example/mcp');
+app.get(POPPY_PATH, (_req, res) => res.json(poppyManifest({resource, name: 'Shop', description: 'Buy analyst reports.'})));
+```
 
 ## Subpaths
 

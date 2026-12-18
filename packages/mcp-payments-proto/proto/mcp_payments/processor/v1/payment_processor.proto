@@ -214,6 +214,8 @@ message CloseCheckoutRequest {
 message CheckoutClosed {
   // Final settled amount captured by the processor, in integer cents.
   optional int64 settled_amount_cents = 1;
+  // Sales tax inside `settled_amount_cents`, when the processor calculated it.
+  optional int64 tax_cents = 3;
   // Processor-signed final settlement `PaymentReceiptMandate` JWS
   // (`payment_status: funds_settled`, `amount: { value, currency }`), when the
   // processor signs settlement receipts.
