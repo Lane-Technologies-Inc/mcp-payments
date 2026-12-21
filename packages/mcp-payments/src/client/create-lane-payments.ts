@@ -6,15 +6,16 @@ import {HttpLineItems, type LaneLineItems} from '../line-items/line-items.js';
 import {disputeContestToProto, disputeReceiptFromProto, type SubmitDisputeEvidenceInput, type SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCaller} from '../checkout/identities.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
+import {GuestCaller, SANDBOX_TRY, requestMeta} from './guest.js';
 import type {McpToolResult} from '../lib/common.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
 import {hookSigner, keySigner, managedSigner, type SignerConfig} from '../signer/signers.js';
-import {resolveEnvCredentials, type RequestHeaders} from '../transport/auth.js';
+import {resolveEnvCredentials, sandboxCredentials, type RequestHeaders} from '../transport/auth.js';
 import {channelFor, processorClients, type ProcessorClients} from '../transport/connect.js';
 import {checkProvider, HOSTED_CARD_CHECKOUT, LANE_PROCESSOR, LANE_WALLET, type PaymentMethod, type Provider} from '../transport/providers.js';
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
-import {answered, bindActor, type LaneClient} from './base.js';
+import {answered, bindActor, refusalResult, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
 import {capabilityOf, listedToolContractHash, type Ap2Capability} from './discovery.js';
 import {hasExplicitResource, merchantConfigFrom, type MerchantConfig} from './merchant.js';
@@ -72,8 +73,8 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   signingJwksUri?: URL;
   /**
    * The canonical public MCP resource URL, sent as `x-lane-resource` on every processor RPC. The SDK never derives it
-   * from a request header. Optional for sandbox keys: with neither this nor `resources`, the SDK uses the sandbox
-   * resource of the provider.
+   * from a request header. Use the exact local URL for credentials created by setup. For legacy sandbox keys
+   * without `resource` or `resources`, the SDK uses the provider's sandbox resource.
    */
   resource?: URL;
   /** Every canonical public MCP resource URL that this server hosts. `resource` comes first when both are set. */
@@ -107,6 +108,12 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   webhooks?: WebhooksConfig;
 };
 
+/** The sandbox overload adds a guest helper while keeping the original one-argument ResolveCaller contract. */
+type SandboxConfig<Ctx> = Omit<LanePaymentsConfig<Ctx>, 'resolveCaller'> & {
+  resolveCaller: (ctx: Ctx, lane: Pick<LanePayments<Ctx>, 'guestCaller'>) =>
+    CallerIdentity | GuestCaller | null | undefined | Promise<CallerIdentity | GuestCaller | null | undefined>;
+};
+
 /** The members of a `LanePayments` that act for the merchant and take no caller. */
 type LaneMembers = {
   readonly merchant: MerchantConfig;
@@ -121,7 +128,8 @@ type LaneMembers = {
 
 /** How a `LanePayments` resolves the caller and the call id, and the budget of its shared cart. */
 type LaneOptions<Ctx> = {
-  resolveCaller?: ResolveCaller<Ctx>;
+  resolveCaller?: SandboxConfig<Ctx>['resolveCaller'];
+  guest?: () => GuestCaller;
   resolveCallId?: (ctx: Ctx) => string | undefined;
   variableBudget?: VariableBudget;
 };
@@ -149,7 +157,9 @@ const WithMembers = class {} as new () => LaneMembers;
  */
 export class LanePayments<Ctx = unknown> extends WithMembers {
   #client!: LaneClient;
-  #resolveCaller?: ResolveCaller<Ctx>;
+  #resolveCaller?: (ctx: Ctx) => ReturnType<SandboxConfig<Ctx>['resolveCaller']>;
+  #makeGuest?: () => GuestCaller;
+  #guest?: GuestCaller;
   #callIdOf!: (ctx: Ctx) => string | undefined;
   #cart!: SharedCart;
 
@@ -161,11 +171,28 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
     open = <C>(members: LaneMembers, client: LaneClient, options: LaneOptions<C>) => {
       const lane = Object.assign(new LanePayments<C>(), members);
       lane.#client = client;
-      lane.#resolveCaller = options.resolveCaller;
+      const {resolveCaller} = options;
+      if (resolveCaller && resolveCaller.length >= 2) {
+        const helpers = Object.freeze({guestCaller: () => lane.guestCaller()});
+        lane.#resolveCaller = (ctx) => resolveCaller(ctx, helpers);
+      } else {
+        // Existing resolvers receive exactly the original request context.
+        lane.#resolveCaller = resolveCaller as ResolveCaller<C> | undefined;
+      }
+      lane.#makeGuest = options.guest;
       lane.#callIdOf = options.resolveCallId ?? mcpCallId;
       lane.#cart = new SharedCart(options.variableBudget);
       return lane;
     };
+  }
+
+  /**
+   * Opt in to a guest scope for a fixed-price sandbox payment. Returns null outside the Lane sandbox.
+   * The agent echoes result._meta['lane/guestRef'] in request _meta on retry. Lane approval is still required.
+   */
+  guestCaller(): GuestCaller | null {
+    if (!this.#makeGuest) return null;
+    return this.#guest ??= this.#makeGuest();
   }
 
   /** Answers the client of `caller`. With no valid caller, its operations are refused with `caller_unauthenticated`. */
@@ -179,7 +206,10 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
    */
   fromContext(ctx: Ctx): CallerClient {
     const resolveCaller = this.#resolveCaller;
-    return bindActor(new CallerClient(), this.#client, () => (resolveCaller ? resolveCaller(ctx) : null));
+    return bindActor(new CallerClient(), this.#client, async () => {
+      const caller = await resolveCaller?.(ctx);
+      return caller instanceof GuestCaller ? null : caller;
+    });
   }
 
   /** Answers the client that acts as the merchant, with no owner check, for trusted merchant background work. */
@@ -227,9 +257,28 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
     if (definition.price instanceof VariablePrice) {
       const tool = sharedToolOf(definition as VariablePaidToolDefinition, contractHash);
       this.#cart.add(tool);
-      return variablePaidTool(clientOf, this.#callIdOf, this.#cart, tool, handler as VariablePaidToolHandler<Args>);
+      return this.#guardTry(variablePaidTool(clientOf, this.#callIdOf, this.#cart, tool, handler as VariablePaidToolHandler<Args>), false);
     }
-    return paidTool(clientOf, definition as PaidToolDefinition<Args>, handler as PaidToolHandler<Args>, contractHash);
+    const resolveCaller = this.#resolveCaller;
+    return this.#guardTry(paidTool(
+      async (extra: Ctx) => {
+        const caller = await resolveCaller?.(extra);
+        return caller instanceof GuestCaller && caller !== this.#guest ? null : caller;
+      },
+      (caller) => this.as(caller),
+      definition as PaidToolDefinition<Args>,
+      handler as PaidToolHandler<Args>,
+      contractHash,
+    ), !!this.#makeGuest);
+  }
+
+  #guardTry<Args>(run: (args: Args, extra: Ctx) => Promise<McpToolResult>, enabled: boolean) {
+    return async (args: Args, extra: Ctx) => {
+      if (!enabled && requestMeta(extra)[SANDBOX_TRY] !== undefined) {
+        return refusalResult('environment_mismatch', 'try requires a fixed-price paid tool with sandbox credentials');
+      }
+      return run(args, extra);
+    };
   }
 
   /**
@@ -248,7 +297,7 @@ export class LanePayments<Ctx = unknown> extends WithMembers {
    */
   tool<Args>(definition: ToolDefinition, handler: ToolHandler<Args>): (args: Args, extra: Ctx) => Promise<McpToolResult> {
     const contractHash = contractHashOf(this.#client, definition);
-    return tool((extra: Ctx) => this.fromContext(extra), definition, handler, contractHash);
+    return this.#guardTry(tool((extra: Ctx) => this.fromContext(extra), definition, handler, contractHash), false);
   }
 
   /**
@@ -309,7 +358,9 @@ function supportedPaymentMethodsOf(methods: readonly PaymentMethod[] | undefined
  * Throws a `RangeError` for a `signer` whose `alg` is not `ES256`, `EdDSA` or `RS256`. It ignores every field outside
  * `LanePaymentsConfig`.
  */
-export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx> = {}): LanePayments<Ctx> {
+export function createLanePayments<Ctx = unknown>(config: SandboxConfig<Ctx>): LanePayments<Ctx>;
+export function createLanePayments<Ctx = unknown>(config?: LanePaymentsConfig<Ctx>): LanePayments<Ctx>;
+export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx> | SandboxConfig<Ctx> = {}): LanePayments<Ctx> {
   if (!config || typeof config !== 'object') {
     throw new TypeError('createLanePayments requires a configuration object');
   }
@@ -360,6 +411,10 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       ? keySigner(signingKeys, merchantConfig.signingJwksUri ?? new URL(MERCHANT_SIGNING_JWKS_PATH, merchantConfig.resource))
       : managedSigner({rpc, provider, merchantId: merchantConfig.merchantId, signingJwksUri: merchantConfig.signingJwksUri});
   const mode = activeSigner.mode;
+  const {clientId: id, clientSecret: secret} = credentials;
+  const sandbox = provider === LANE_PROCESSOR && typeof headers !== 'function'
+    && !Object.keys(headers ?? {}).some(name => name.trim().toLowerCase() === 'authorization')
+    && sandboxCredentials(id, secret);
   return lanePayments(
     {
       merchant: merchantConfig,
@@ -378,6 +433,7 @@ export function createLanePayments<Ctx = unknown>(config: LanePaymentsConfig<Ctx
       ...(mode === 'self_managed' ? {clientSigning: true} : {}),
     },
     {
+      ...(sandbox && id && secret ? {guest: () => new GuestCaller(secret, id, merchantConfig.resource.href)} : {}),
       ...(resolveCaller ? {resolveCaller} : {}),
       ...(resolveCallId ? {resolveCallId} : {}),
       ...(variableBudget ? {variableBudget} : {}),

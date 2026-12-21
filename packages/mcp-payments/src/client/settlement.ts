@@ -87,6 +87,10 @@ export type CloseCheckoutResult =
       checkout: Checkout;
       /** Final net total across all cart lines, in integer cents, when the close reports it. */
       finalTotalCents?: number;
+      /** Sales tax that Lane calculated, in integer cents. Absent when Lane calculated none. */
+      taxCents?: number;
+      /** What the close charged, tax included, in integer cents; 0 when the capture was refused. A pending capture can still fail: the settlement webhook has the final answer. */
+      chargedTotalCents?: number;
       /** Settled totals of each `CartMandate.line_items` line, with its charges and discounts. */
       lineTotals?: readonly OrderLineTotal[];
       /** Canonical `sha256:<64 hex>` digest over `finalTotalCents` and `lineTotals`. */
@@ -208,10 +212,13 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
   const chargesHash = c.chargesHash;
   const settlementReceiptJws = c.paymentReceiptJws ?? checkout.order?.settlementReceiptJws;
   const settlementReceipt = settlementReceiptJws ? PaymentReceiptMandate.fromJws(settlementReceiptJws) : undefined;
+  const {taxCents, chargedTotalCents} = checkout.order ?? {};
   return {
     ok: true,
     checkout,
     ...(finalTotalCents !== undefined ? {finalTotalCents} : {}),
+    ...(taxCents !== undefined ? {taxCents} : {}),
+    ...(chargedTotalCents !== undefined ? {chargedTotalCents} : {}),
     ...(lineTotals !== undefined ? {lineTotals} : {}),
     ...(chargesHash !== undefined ? {chargesHash} : {}),
     ...(settlementReceipt !== undefined ? {settlementReceipt} : {}),
@@ -228,6 +235,8 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
         ...(c.proofHash ? {proof_hash: c.proofHash} : {}),
         ...(c.metadata ? {metadata: flatMetadata(c.metadata, 'metadata')} : {}),
         ...(finalTotalCents !== undefined ? {final_total_cents: finalTotalCents} : {}),
+        ...(taxCents !== undefined ? {tax_cents: taxCents} : {}),
+        ...(chargedTotalCents !== undefined ? {charged_total_cents: chargedTotalCents} : {}),
         ...(lineTotals !== undefined ? {line_totals: lineTotals} : {}),
         ...(chargesHash !== undefined ? {charges_hash: chargesHash} : {}),
       },

@@ -117,8 +117,8 @@ const FORBIDDEN_FIELDS: readonly string[] = [
 const SURFACE: Record<string, {values: readonly string[]; types: readonly string[]}> = {
   '.': {
     values: [
-      'DiscountLineItem', 'LanePaymentsError', 'PaymentNotAdmitted', 'WEBHOOK_EVENT_TYPES', 'computeProofHash', 'createLanePayments', 'createWebhookHandler',
-      'defineLineItem', 'extractBuyerId', 'price', 'verifyWebhook',
+      'DiscountLineItem', 'LanePaymentsError', 'POPPY_PATH', 'PaymentNotAdmitted', 'WEBHOOK_EVENT_TYPES', 'computeProofHash', 'createLanePayments', 'createWebhookHandler',
+      'defineLineItem', 'extractBuyerId', 'poppyManifest', 'price', 'verifyWebhook',
     ],
     types: [
       'Ap2Capability', 'AuthorizationSummary', 'BillingRecordedResult', 'BuyerHistoryResult',
@@ -133,7 +133,7 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
       'MandateApprovedEvent', 'MandateCancelledEvent', 'MandateDeclinedEvent', 'MandateExpiredEvent',
       'MandateReauthorizedEvent', 'MandateRevokedEvent', 'McpToolResult', 'MerchantClient', 'MeteredPrice',
       'MeteredPriceOptions', 'OpenAmount', 'OpenPrice', 'PaidCheckout', 'PaidToolCall', 'PaidToolDefinition',
-      'PaidToolHandler', 'PricingUpdatedResult', 'ProofEvidence', 'Quote', 'QuoteRef', 'QuoteSnapshot',
+      'PaidToolHandler', 'PoppyManifest', 'PricingUpdatedResult', 'ProofEvidence', 'Quote', 'QuoteRef', 'QuoteSnapshot',
       'QuoteStatus', 'QuoteStatusState', 'QuoteTarget', 'ReauthorizationRequiredResult', 'RecurringPriceOptions',
       'ResolveCaller', 'ReverseCheckoutOptions', 'ReversalStatus',
       'RecurringPrice', 'ReverseCheckoutResult', 'SettlementFailedEvent', 'SettlementSucceededEvent',
@@ -426,6 +426,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       'capability',
       'disputes',
       'fromContext',
+      'guestCaller',
       'identities',
       'lineItems',
       'merchant',

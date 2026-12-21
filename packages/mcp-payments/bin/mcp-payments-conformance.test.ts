@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {exportJWK} from 'jose';
@@ -12,6 +13,13 @@ const PROVIDER_JSON_PATH = existsSync(LOCAL_PROVIDER_JSON_PATH)
   : join(__dirname, '../../../examples/custom-processor/provider.json');
 
 describe('mcp-payments-conformance CLI', () => {
+  it('keeps the original package-name invocation for conformance flags', () => {
+    const list = (file: string) => execFileSync(process.execPath, [join(__dirname, file), '--list', '--smoke', '--json'], {encoding: 'utf8'});
+    const original = list('mcp-payments-conformance.mjs');
+    expect(JSON.parse(original).checks.length).toBeGreaterThan(0);
+    expect(list('mcp-payments.mjs')).toBe(original);
+  });
+
   it('prints usage and exits 0 for --help, lists checks for --list, and exits 1 when target is omitted', async () => {
     let out = '';
     let err = '';

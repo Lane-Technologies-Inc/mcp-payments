@@ -177,7 +177,15 @@ export function verifyStagedTreeHygiene(stagedDir) {
       if (hostMatch) {
         findings.push(`${rel}:${i + 1} contains internal hostname (${hostMatch[0]})`);
       }
-      const idMatch = INTERNAL_IDENTIFIER_RE.exec(line);
+      // Public merchant auth integrations refer to the npm scope and the recipe name.
+      // Check the rest of each line, including any provider host or internal identifier.
+      const sdkPath = rel.replace(/^packages\/mcp-payments\//, '');
+      const checked = sdkPath === 'src/doctor-scan.ts' || sdkPath === 'src/doctor.test.ts'
+        ? line.replace(/'@supabase\/(?:ssr)?'|'supabase'/g, "''")
+        : sdkPath === 'fixtures/recipes.fixture.ts'
+          ? line.replace("'../recipes/auth/supabase.js'", "''")
+          : line;
+      const idMatch = INTERNAL_IDENTIFIER_RE.exec(checked);
       if (idMatch) {
         findings.push(`${rel}:${i + 1} contains internal identifier (${idMatch[0]})`);
       }
@@ -462,6 +470,7 @@ export function stageWorkspaceFromMonorepo({
   const rootDevDependencies = {
     ...(primaryPkg.name ? {[primaryPkg.name]: 'workspace:*'} : {}),
     ...(primaryPkg.dependencies ?? {}),
+    ...(primaryPkg.optionalDependencies ?? {}),
     ...(primaryPkg.devDependencies ?? {}),
   };
   const rootPackageJson = {

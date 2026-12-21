@@ -1,8 +1,8 @@
 {
   "name": "@getonlane/mcp-payments",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
-  "description": "AP2 payments for any MCP server: paid tools, quotes, declarative line items, and Lane-managed or self-managed mandate signing.",
+  "description": "Charge AI agents for the tools on your MCP server. Set a price per call, per use or per quote, the buyer approves, and you get paid.",
   "license": "MIT",
   "author": "Lane Technologies Inc",
   "repository": {
@@ -12,13 +12,18 @@
   "bugs": {
     "url": "https://github.com/Lane-Technologies-Inc/mcp-payments/issues"
   },
-  "homepage": "https://github.com/Lane-Technologies-Inc/mcp-payments#readme",
+  "homepage": "https://docs.getonlane.com/sell/guides/paid-tool",
   "keywords": [
     "mcp",
+    "mcp-server",
     "model-context-protocol",
     "ap2",
     "payments",
     "agentic-commerce",
+    "ai-agents",
+    "agent-payments",
+    "paid-tools",
+    "monetization",
     "mandates"
   ],
   "sideEffects": false,
@@ -28,6 +33,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
+    "mcp-payments": "./bin/mcp-payments.mjs",
     "mcp-payments-conformance": "./bin/mcp-payments-conformance.mjs"
   },
   "exports": {
@@ -75,13 +81,15 @@
     "@getonlane/mcp-payments-proto": "workspace:*",
     "jose": "6.1.3"
   },
-  "devDependencies": {
+  "optionalDependencies": {
     "@modelcontextprotocol/client": "2.3.1",
+    "typescript": "5.9.3"
+  },
+  "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
     "@modelcontextprotocol/server": "2.3.1",
     "@types/node": "^22.0.0",
     "mcp-use": "2.8.0",
-    "typescript": "^5.9.3",
     "vitest": "^4.0.18",
     "zod": "^4.4.3"
   },
@@ -90,8 +98,11 @@
   },
   "files": [
     "bin/*.mjs",
+    "bin/setup-origins.json",
     "bin/*.d.mts",
     "dist",
+    "recipes",
+    "starter",
     "README.md",
     "AGENTS.md",
     "CHANGELOG.md",

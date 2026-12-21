@@ -45,6 +45,14 @@ message CheckoutOrder {
   // Processor-signed final settlement `PaymentReceiptMandate` JWS returned by
   // the processor `CloseCheckout`, when present.
   optional string settlement_receipt_jws = 3;
+  // Sales tax that Lane calculated on the billed lines, in integer cents.
+  // Absent when Lane calculated no tax.
+  optional int64 tax_cents = 4;
+  // What the close charged, sales tax included, in integer cents. Present with
+  // `tax_cents`. Both are 0 when the capture was refused. A capture that was
+  // pending at the close can still fail: the settlement webhook has the final
+  // answer. `final_total_cents` never counts tax added on top of the prices.
+  optional int64 charged_total_cents = 5;
 }
 
 message CheckoutDelivery {

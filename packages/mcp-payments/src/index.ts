@@ -129,6 +129,8 @@ export {
 export type {BuyerInfo} from './lib/buyer-fields.js';
 export type {McpToolResult, ToolReturn} from './lib/common.js';
 export type {Instant} from './lib/instant.js';
+export {POPPY_PATH} from './definitions.js';
+export {poppyManifest, type PoppyManifest} from './lib/poppy.js';
 export type {JsonExtensions, JsonValue} from './lib/json.js';
 export type {ChargeUsage, ChargeUsageInput} from './mandates/receipts.js';
 export {WEBHOOK_EVENT_TYPES, type WebhookEventType} from './definitions.js';
