@@ -93,6 +93,11 @@ export function resolveEnvCredentials(
   return checkCredentialPair(clientId, clientSecret);
 }
 
+/** Require explicit Lane sandbox credentials before the CLI or a tool can run a trial. */
+export function sandboxCredentials(clientId?: string, clientSecret?: string): boolean {
+  return /^mcpc_[\w.-]+$/.test(clientId ?? '') && /^mcps_test_[\w.-]+$/.test(clientSecret ?? '');
+}
+
 /** Answers the HTTP Basic `Authorization` header of `clientId:clientSecret`. It works in Node, Edge and browsers. */
 export function encodeBasicAuth(clientId: string, clientSecret: string): string {
   const checked = checkCredentialPair(

@@ -18,10 +18,12 @@ import {normalizeToolResult, type McpToolResult, type ToolReturn} from '../lib/c
 import type {JsonValue} from '../lib/json.js';
 import type {BuyerField} from '../lib/proto.js';
 import type {PaymentMethod} from '../transport/providers.js';
+import {decodeCartMandateJws} from '../mandates/cart-mandate.js';
 import type {OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
 import type {PaymentReceiptMandate} from '../mandates/receipts.js';
-import {argsHash, callerOf, deriveActor} from './base.js';
+import {argsHash, callerOf, deriveActor, refusalResult} from './base.js';
 import type {CallerClient} from './clients.js';
+import {GUEST_REF, GuestCaller, SANDBOX_TRY, requestMeta, type GuestScope} from './guest.js';
 import {bindingOf, freezeQuote, openCheckout} from './freeze-checkout.js';
 import {PaidCheckout, PaymentNotAdmitted, closeWithRetry, type QuoteCancelOptions} from './quote.js';
 import type {CancelCheckoutResult} from './settlement.js';
@@ -110,6 +112,9 @@ function resolveFixedLineItems<Args>(
     : [{id: `tool:${definition.name}`, title: definition.name, price: fixedPrice}];
 }
 
+// One MCP process can build a new server for every request. Keep this guard across those instances.
+const guestRetries = new Set<string>();
+
 /**
  * Answers the MCP handler of a fixed-price paid tool. It freezes the price, with a new checkout when the old one is
  * closed or stale, and opens the checkout. Without approval it answers the handoff or the refusal, and runs no handler.
@@ -117,40 +122,85 @@ function resolveFixedLineItems<Args>(
  * `isError` result, and for a thrown error other than `PaymentNotAdmitted`.
  */
 export function paidTool<Args, Ctx>(
-  clientOf: (extra: Ctx) => CallerClient,
+  resolve: (extra: Ctx) => CallerIdentity | GuestCaller | null | undefined | Promise<CallerIdentity | GuestCaller | null | undefined>,
+  clientOf: (caller: CallerIdentity | null | undefined) => CallerClient,
   definition: PaidToolDefinition<Args>,
   handler: PaidToolHandler<Args>,
   contractHash: string,
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
-    const client = clientOf(extra);
-    const lineItems = resolveFixedLineItems(definition, args);
+    const meta = requestMeta(extra);
+    const trial = meta[SANDBOX_TRY] === true;
+    const retry = trial ? meta['lane/checkoutId'] : undefined;
     const quoteId = `${definition.name}:${argsHash(args)}`;
+    const caller = await resolve(extra);
+    const guest = caller instanceof GuestCaller ? caller.scope(meta[GUEST_REF], quoteId, contractHash) : undefined;
+    if (guest === null || (guest && retry !== undefined && retry !== guest.checkoutId)) {
+      return refusalResult('caller_unauthenticated', 'Invalid or expired guest checkout reference');
+    }
+    const client = clientOf(caller instanceof GuestCaller ? guest?.caller : caller);
+    const id = guest?.checkoutId;
+    if (!id) return execute(args, client, quoteId, guest, trial, retry);
+    if (guestRetries.has(id)) return refusalResult('approval_replayed', 'This guest checkout is already in progress.');
+    guestRetries.add(id);
+    try {
+      return await execute(args, client, quoteId, guest, trial, retry);
+    } finally {
+      guestRetries.delete(id);
+    }
+  };
+
+  async function execute(args: Args, client: CallerClient, quoteId: string, guest: GuestScope | undefined, trial: boolean, retry: unknown) {
     const on = await callerOf(client);
     const bound = {tool: definition.name, args};
-
-    const frozen = await freezeQuote(
-      on,
-      quoteId,
-      {
-        ...bound,
-        lineItems,
-        ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
-        ...(definition.supportedPaymentMethods ? {supportedPaymentMethods: definition.supportedPaymentMethods} : {}),
-        newCheckout: true,
-      },
-      contractHash,
-    );
-    if ('stage' in frozen) return frozen.response;
+    let target: string;
+    let guestRef: string | undefined;
+    if (guest?.checkoutId !== undefined) {
+      target = guest.checkoutId;
+      guestRef = guest.ref;
+    } else {
+      const frozen = await freezeQuote(
+        on,
+        quoteId,
+        {
+          ...bound,
+          lineItems: resolveFixedLineItems(definition, args),
+          ...(definition.requiredBuyerFields?.length ? {requiredBuyerFields: definition.requiredBuyerFields} : {}),
+          ...(definition.supportedPaymentMethods ? {supportedPaymentMethods: definition.supportedPaymentMethods} : {}),
+          newCheckout: retry === undefined,
+        },
+        contractHash,
+      );
+      if ('stage' in frozen) return frozen.response;
+      if (trial && decodeCartMandateJws(frozen.cartMandateJws).environment !== 'sandbox') {
+        return refusalResult('environment_mismatch', 'try requires a sandbox cart');
+      }
+      target = frozen.checkoutId;
+      if (retry !== undefined && retry !== target) return refusalResult('quote_changed', 'Expected the original sandbox checkout');
+      guestRef = guest?.sign(frozen);
+    }
     const opened = await openCheckout(
       on,
-      frozen.checkoutId,
+      target,
       bindingOf(bound, contractHash),
       {},
       args,
       (fields) => deriveActor(client, new PaidCheckout(fields)),
     );
-    if (!opened.paid) return opened.response;
+    if (!opened.paid) {
+      if (opened.stage !== 'handoff' || (!guestRef && !trial)) return opened.response;
+      return {
+        ...opened.response,
+        _meta: {
+          ...(guestRef ? {[GUEST_REF]: guestRef} : {}),
+          ...(trial ? {[SANDBOX_TRY]: {checkout_id: target, approval_url: opened.handoff.wallets.find(w => w.approval_url)?.approval_url}} : {}),
+        },
+      };
+    }
+
+    if (trial && (opened.checkoutId !== retry || opened.snapshot.cart.environment !== 'sandbox')) {
+      return refusalResult('environment_mismatch', 'try requires approval of the original sandbox checkout');
+    }
 
     let settledManually = false;
 
@@ -207,12 +257,21 @@ export function paidTool<Args, Ctx>(
       throw err;
     }
 
+    const orderId = `ord_${checkoutId}`;
     const closed = await closeWithRetry(opened, {
-      orderId: `ord_${checkoutId}`,
+      orderId,
       proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
       content: output.content,
       ...(output.structuredContent ? {structuredContent: output.structuredContent} : {}),
     });
-    return closed.ok ? output : closed.response;
-  };
+    if (!closed.ok) return closed.response;
+    if (!trial) return output;
+    return {
+      ...output,
+      _meta: {
+        ...output._meta,
+        [SANDBOX_TRY]: {checkout_id: closed.checkout.checkoutId, order_id: closed.checkout.order?.orderId ?? orderId},
+      },
+    };
+  }
 }

@@ -17,7 +17,7 @@ export const LANE_PRICE_ANNOTATION = 'lane/price';
 /** Tool `_meta` or annotation key that lists the identity claims a tool needs; tool-contract hashing reads it. */
 export const LANE_IDENTITY_CLAIMS_META = 'lane/identity-claims';
 /** `user-agent` header value on every outbound Lane HTTP call. */
-export const LANE_USER_AGENT = 'lane-mcp-payments/0.3.0';
+export const LANE_USER_AGENT = 'lane-mcp-payments/0.4.0';
 /**
  * The contract version this SDK speaks, as `YYYY-MM-DD`. The SDK sends it in `API_VERSION_HEADER` on every processor
  * call, and the processor answers in that version's message shapes.

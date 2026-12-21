@@ -71,6 +71,7 @@ export function readHeader(headers: HeaderRecord, name: string): string | readon
 
 /** An MCP `CallToolResult` that a paid tool returns to the agent. `isError` marks a failure. */
 export type McpToolResult = {
+  _meta?: Record<string, unknown>;
   content: {type: 'text'; text: string}[];
   structuredContent?: Record<string, unknown>;
   isError?: boolean;

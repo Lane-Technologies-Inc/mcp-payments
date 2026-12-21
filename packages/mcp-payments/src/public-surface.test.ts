@@ -426,6 +426,7 @@ describe('the public surface names no processor, wallet, Lane host or issuer key
       'capability',
       'disputes',
       'fromContext',
+      'guestCaller',
       'identities',
       'lineItems',
       'merchant',

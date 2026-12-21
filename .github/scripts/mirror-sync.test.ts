@@ -33,6 +33,23 @@ function initTempGitRepo(prefix: string): string {
 }
 
 describe('Bidirectional monorepo <-> public repo sync & patching', () => {
+  it('allows only the public auth recipe literals and checks adjacent internal references', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lane-auth-recipe-'));
+    try {
+      mkdirSync(join(dir, 'src'));
+      const file = join(dir, 'src/doctor-scan.ts');
+      const recipe = "deps.some(d => d.startsWith('@supabase/')) ? 'supabase' : null";
+      writeFileSync(file, recipe);
+      expect(verifyStagedTreeHygiene(dir).ok).toBe(true);
+      writeFileSync(file, recipe + ' // internal.supabase.example');
+      expect(verifyStagedTreeHygiene(dir).ok).toBe(false);
+      writeFileSync(file, recipe + ' // @lane/internal');
+      expect(verifyStagedTreeHygiene(dir).ok).toBe(false);
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+  });
+
   it('stages packages/mcp-payments cleanly from a monorepo via git archive and enforces internal-leak hygiene', () => {
     const monorepo = initTempGitRepo('lane-mono-stage-');
     const outClean = mkdtempSync(join(tmpdir(), 'lane-staged-clean-'));
@@ -340,6 +357,7 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
               'version:bump': 'node .github/scripts/bump-version.mjs',
             },
             dependencies: {'@getonlane/mcp-payments-proto': 'workspace:*'},
+            optionalDependencies: {typescript: '5.9.3'},
           },
           null,
           2,
@@ -430,6 +448,9 @@ describe('Bidirectional monorepo <-> public repo sync & patching', () => {
         "../../../examples/custom-processor/src/server.js",
       );
       const stagedSdkPkg = JSON.parse(readFileSync(join(outDir, 'packages/mcp-payments/package.json'), 'utf8'));
+      const root = JSON.parse(readFileSync(join(outDir, 'package.json'), 'utf8'));
+      expect(root.devDependencies.typescript).toBe('5.9.3');
+      expect(stagedSdkPkg.optionalDependencies.typescript).toBe('5.9.3');
       expect(stagedSdkPkg.scripts.typecheck).toBe('tsc --noEmit && tsc -p ../../tsconfig.examples.json --noEmit');
       const stagedProtoPkg = JSON.parse(readFileSync(join(outDir, 'packages/mcp-payments-proto/package.json'), 'utf8'));
       expect(stagedProtoPkg.scripts['proto:check']).toBe('node ../../.github/scripts/proto-check.mjs');
