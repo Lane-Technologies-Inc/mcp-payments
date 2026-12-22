@@ -216,7 +216,6 @@ jobs:
 
       - name: Publish tarballs to npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
           SDK_VERSION: ${{ needs.plan.outputs.version }}
@@ -231,18 +230,8 @@ jobs:
             echo "::notice::Repository is private; publishing without --provenance. Make the repository public to enable npm Sigstore provenance attestations."
           fi
 
-          NPMRC=""
-          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "Publishing to npm using NPM_TOKEN."
-            NPMRC=$(mktemp)
-            trap 'rm -f "$NPMRC"' EXIT
-            chmod 600 "$NPMRC"
-            printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$NPMRC"
-          else
-            echo "NPM_TOKEN is not set; attempting npm OIDC Trusted Publishing."
-            if ! node -e "const [ma,mi,pa]=process.argv[1].split('.').map(Number); process.exit(ma>11||(ma===11&&(mi>5||(mi===5&&pa>=1)))?0:1)" "$(npm --version)"; then
-              npm install -g npm@11.12.1
-            fi
+          if ! node -e "const [ma,mi,pa]=process.argv[1].split('.').map(Number); process.exit(ma>11||(ma===11&&(mi>5||(mi===5&&pa>=1)))?0:1)" "$(npm --version)"; then
+            npm install -g npm@11.21.3
           fi
 
           publish_one() {
@@ -252,13 +241,9 @@ jobs:
               echo "::error::Missing release tarball: ${tarball}"
               exit 1
             fi
-            if [ -n "$NPMRC" ]; then
-              NPM_CONFIG_USERCONFIG="$NPMRC" npm publish "$tarball" "${PUBLISH_ARGS[@]}"
-            else
-              if ! npm publish "$tarball" "${PUBLISH_ARGS[@]}"; then
-                echo "::error::npm publish failed for ${pkg}. Configure either npm Trusted Publishing (OIDC) on npmjs.com (owner: Lane-Technologies-Inc, repo: mcp-payments, workflow: release.yml, environment: npm) or add NPM_TOKEN to the 'npm' environment secrets."
-                exit 1
-              fi
+            if ! npm publish "$tarball" "${PUBLISH_ARGS[@]}"; then
+              echo "::error::npm publish failed for ${pkg}. Ensure npm Trusted Publishing (OIDC) is configured on npmjs.com (owner: Lane-Technologies-Inc, repo: mcp-payments, workflow: release.yml, environment: npm)."
+              exit 1
             fi
           }
 
