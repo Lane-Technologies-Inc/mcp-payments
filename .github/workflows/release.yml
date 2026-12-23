@@ -10,6 +10,10 @@ on:
       - .github/workflows/release.yml
   workflow_dispatch:
     inputs:
+      stage_missing:
+        description: Stage unpublished versions for maintainer approval after confirming no matching stages are pending
+        type: boolean
+        default: false
       dry_run:
         description: Build and verify release artifacts without publishing or creating a GitHub Release
         type: boolean
@@ -68,7 +72,7 @@ jobs:
           fi
 
           for v in "$NPM_VERSION" "$PROTO_VERSION"; do
-            if ! printf '%s' "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$'; then
+            if ! grep -qE '^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$' <<< "$v"; then
               echo "::error::Invalid semver version: $v"
               exit 1
             fi
@@ -122,9 +126,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           {
+            if [ "$PUBLISH_PROTO_NPM" = true ] || [ "$PUBLISH_NPM" = true ]; then
+              echo "Check npm for pending stages before selecting stage_missing on a manual run."
+              echo "Approve the proto first, then the SDK. Run Release again on main after both versions are public."
+            fi
             echo "### Release plan for \`${TAG}\`"
             echo ""
-            echo "| Target | Action |"
+            echo "| Target | Missing |"
             echo "| --- | --- |"
             echo "| npm (\`@getonlane/mcp-payments-proto@${PROTO_VERSION}\`) | \`${PUBLISH_PROTO_NPM}\` |"
             echo "| npm (\`@getonlane/mcp-payments@${VERSION}\`) | \`${PUBLISH_NPM}\` |"
@@ -146,10 +154,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Verify TypeScript packages and pack tarballs
-        env:
-          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
-          SDK_VERSION: ${{ needs.plan.outputs.version }}
+      - name: Verify TypeScript packages
         run: |
           pnpm install --no-frozen-lockfile
           pnpm --filter @getonlane/mcp-payments-proto run build:dist
@@ -158,27 +163,52 @@ jobs:
           pnpm --filter @getonlane/mcp-payments run typecheck
           pnpm --filter @getonlane/mcp-payments run build:dist
           pnpm --filter @getonlane/mcp-payments run test
+
+      - name: Select release tarballs
+        env:
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+          SDK_VERSION: ${{ needs.plan.outputs.version }}
+          PUBLISH_PROTO_NPM: ${{ needs.plan.outputs.publish_proto_npm }}
+          PUBLISH_NPM: ${{ needs.plan.outputs.publish_npm }}
+        run: |
           mkdir -p release-npm
-          pnpm --dir packages/mcp-payments-proto pack --pack-destination "$PWD/release-npm"
-          pnpm --dir packages/mcp-payments pack --pack-destination "$PWD/release-npm"
+          select_tarball() {
+            local package="$1" version="$2" missing="$3"
+            if [ "$missing" = true ]; then
+              pnpm --dir "packages/$package" pack --pack-destination "$PWD/release-npm"
+            else
+              npm pack "@getonlane/$package@$version" --ignore-scripts --prefer-online \
+                --registry=https://registry.npmjs.org --pack-destination "$PWD/release-npm"
+            fi
+          }
+          select_tarball mcp-payments-proto "$PROTO_VERSION" "$PUBLISH_PROTO_NPM"
+          select_tarball mcp-payments "$SDK_VERSION" "$PUBLISH_NPM"
+
+      - name: Smoke test the exact release pair
+        env:
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+          SDK_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
           PROTO_TARBALL="$PWD/release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz"
           SDK_TARBALL="$PWD/release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz"
           test -f "$PROTO_TARBALL" && test -f "$SDK_TARBALL"
-          if tar -xOf "$SDK_TARBALL" package/package.json | grep -q 'workspace:'; then
+          sdk_manifest=$(tar -xOf "$SDK_TARBALL" package/package.json)
+          if grep -q 'workspace:' <<< "$sdk_manifest"; then
             echo "::error::Packed @getonlane/mcp-payments tarball still contains a workspace: protocol specifier."
             exit 1
           fi
-          rm -rf /tmp/consumer && mkdir -p /tmp/consumer
-          cd /tmp/consumer
+          node -e 'const pkg = JSON.parse(process.argv[1]); if (pkg.dependencies["@getonlane/mcp-payments-proto"] !== process.env.PROTO_VERSION) throw Error("SDK does not pin the planned proto version")' "$sdk_manifest"
+          consumer=$(mktemp -d)
+          cd "$consumer"
           npm init -y > /dev/null
-          npm install "$PROTO_TARBALL" "$SDK_TARBALL"
+          npm install --ignore-scripts "$PROTO_TARBALL" "$SDK_TARBALL"
           npx --no-install mcp-payments-conformance --smoke
 
       - name: Assemble release assets and checksums
         run: |
           mkdir -p release-assets
           cp release-npm/*.tgz release-assets/
-          (cd release-assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd release-assets && sha256sum -- *.tgz > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -193,9 +223,9 @@ jobs:
           retention-days: 7
 
   publish-npm:
-    name: Publish to npm (@getonlane/mcp-payments-proto & @getonlane/mcp-payments)
+    name: Stage for npm approval (@getonlane/mcp-payments-proto & @getonlane/mcp-payments)
     needs: [plan, build-and-verify]
-    if: (needs.plan.outputs.publish_proto_npm == 'true' || needs.plan.outputs.publish_npm == 'true') && inputs.dry_run != true
+    if: inputs.stage_missing == true && (needs.plan.outputs.publish_proto_npm == 'true' || needs.plan.outputs.publish_npm == 'true') && inputs.dry_run != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: npm
@@ -214,7 +244,7 @@ jobs:
           name: release-npm
           path: release-npm
 
-      - name: Publish tarballs to npm
+      - name: Stage tarballs for approval on npm
         env:
           GH_TOKEN: ${{ github.token }}
           PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
@@ -230,29 +260,29 @@ jobs:
             echo "::notice::Repository is private; publishing without --provenance. Make the repository public to enable npm Sigstore provenance attestations."
           fi
 
-          if ! node -e "const [ma,mi,pa]=process.argv[1].split('.').map(Number); process.exit(ma>11||(ma===11&&(mi>5||(mi===5&&pa>=1)))?0:1)" "$(npm --version)"; then
+          if ! npm stage publish --help >/dev/null 2>&1; then
             npm install -g npm@11.21.3
           fi
 
-          publish_one() {
+          stage_one() {
             local tarball="$1"
             local pkg="$2"
             if [ ! -f "$tarball" ]; then
               echo "::error::Missing release tarball: ${tarball}"
               exit 1
             fi
-            if ! npm publish "$tarball" "${PUBLISH_ARGS[@]}"; then
-              echo "::error::npm publish failed for ${pkg}. Ensure npm Trusted Publishing (OIDC) is configured on npmjs.com (owner: Lane-Technologies-Inc, repo: mcp-payments, workflow: release.yml, environment: npm)."
+            if ! npm stage publish "$tarball" "${PUBLISH_ARGS[@]}"; then
+              echo "::error::npm staging failed for ${pkg}. Check pending stages and the trusted publisher before retrying."
               exit 1
             fi
           }
 
           if [ "$PUBLISH_PROTO_NPM" = "true" ]; then
-            publish_one "$PWD/release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz" "@getonlane/mcp-payments-proto@${PROTO_VERSION}"
+            stage_one "$PWD/release-npm/getonlane-mcp-payments-proto-${PROTO_VERSION}.tgz" "@getonlane/mcp-payments-proto@${PROTO_VERSION}"
           fi
 
           if [ "$PUBLISH_NPM" = "true" ]; then
-            publish_one "$PWD/release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz" "@getonlane/mcp-payments@${SDK_VERSION}"
+            stage_one "$PWD/release-npm/getonlane-mcp-payments-${SDK_VERSION}.tgz" "@getonlane/mcp-payments@${SDK_VERSION}"
           fi
 
   github-release:
@@ -261,6 +291,8 @@ jobs:
     if: >-
       always() &&
       inputs.dry_run != true &&
+      needs.plan.outputs.publish_proto_npm == 'false' &&
+      needs.plan.outputs.publish_npm == 'false' &&
       needs.plan.outputs.create_release == 'true' &&
       needs.build-and-verify.result == 'success' &&
       (needs.publish-npm.result == 'success' || needs.publish-npm.result == 'skipped')
@@ -276,6 +308,23 @@ jobs:
         with:
           name: release-assets
           path: release-assets
+
+      - name: Match release assets to the approved npm packages
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PROTO_VERSION: ${{ needs.plan.outputs.proto_version }}
+        run: |
+          verify_asset() {
+            local package="$1" version="$2" expected actual
+            expected=$(npm view "@getonlane/$package@$version" dist.integrity --registry=https://registry.npmjs.org --prefer-online)
+            actual=$(openssl dgst -sha512 -binary "release-assets/getonlane-$package-$version.tgz" | openssl base64 -A)
+            if [ "$expected" != "sha512-$actual" ]; then
+              echo "::error::Release asset mismatch for @getonlane/$package@$version"
+              exit 1
+            fi
+          }
+          verify_asset mcp-payments-proto "$PROTO_VERSION"
+          verify_asset mcp-payments "$VERSION"
 
       - name: Extract release notes and create GitHub Release
         env:

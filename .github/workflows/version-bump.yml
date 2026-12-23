@@ -105,7 +105,7 @@ jobs:
           git push --force-with-lease origin "$BRANCH"
 
           TITLE="release: v${NEXT_VERSION}"
-          BODY="Automated ${BUMP_LEVEL} version bump prepared by \`.github/scripts/bump-version.mjs\`.\n\nMerging this PR triggers \`.github/workflows/release.yml\` to publish \`@getonlane/mcp-payments-proto@${NEXT_PROTO_VERSION}\` and \`@getonlane/mcp-payments@${NEXT_VERSION}\` (npm)."
+          BODY="Automated ${BUMP_LEVEL} version bump prepared by \`.github/scripts/bump-version.mjs\`.\n\nMerging starts release verification for \`@getonlane/mcp-payments-proto@${NEXT_PROTO_VERSION}\` and \`@getonlane/mcp-payments@${NEXT_VERSION}\`. Check npm for pending stages, then run Release on main with stage_missing enabled for missing versions. Approve the proto before the SDK on npm. Run Release again after both versions are public to create the GitHub release."
           if gh pr view "$BRANCH" >/dev/null 2>&1; then
             gh pr edit "$BRANCH" --title "$TITLE" --body "$(printf '%b' "$BODY")"
           else

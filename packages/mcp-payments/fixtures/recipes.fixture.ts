@@ -47,6 +47,7 @@ export function compileRecipes(server: McpServer, mcp: MCPServer, resource: URL,
       mcpUse(mcp, paid);
       cloudflare({server}, paid);
       initialize(paid)(server);
+      initialize(paid)(serverV2);
     }
     void capture(lane, 'checkout', 'report');
   }
