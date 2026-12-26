@@ -18,6 +18,95 @@ TypeScript MCP SDK, and you can test in sandbox before you take live payments.
 npm install @getonlane/mcp-payments
 ```
 
+The SDK, `setup` and the conformance CLI work with `npm install --omit=optional`.
+The `doctor` and `try` commands use optional dependencies included in a
+standard install. Keep them enabled in development.
+
+## First sandbox receipt in an empty directory
+
+Use Node 22.18 or newer. The example listens on loopback and accepts sandbox credentials only. Its single tool costs $5 in test funds. Start in a new folder with no project files.
+
+```bash
+npm init -y
+npm install @getonlane/mcp-payments @modelcontextprotocol/sdk@1.32.3 zod@4
+cp -n node_modules/@getonlane/mcp-payments/starter/sandbox-starter.mjs server.mjs
+printf '%s\n' '.env' 'node_modules/' '.lane-plan.json' >> .gitignore
+npx @getonlane/mcp-payments setup --organization "Field Guide"
+```
+
+Open only the link you requested in your coding tool. Choose your organization or create one and confirm sandbox access. When setup returns, start the server.
+
+```bash
+npx @getonlane/mcp-payments doctor --paid sample_guide=fixed:500 --save .lane-plan.json
+npx @getonlane/mcp-payments doctor --verify .lane-plan.json
+node --env-file=.env server.mjs
+```
+
+In another terminal in the same directory, run the test and approve the sandbox checkout in the browser. Wait for the checkout and order IDs in the terminal.
+
+```bash
+npx @getonlane/mcp-payments try sample_guide --args '{}'
+```
+
+## Plan and check an existing server
+
+Run `doctor` from the server package. It reads local JavaScript and TypeScript
+without starting the server. The JSON report lists tool locations, likely paid
+candidates, the detected framework and auth library, and matching source examples.
+
+```bash
+npx @getonlane/mcp-payments doctor
+npx @getonlane/mcp-payments doctor --paid generate_report=fixed:500 --save .lane-plan.json
+```
+
+Save the plan **before editing**. In this example the agreed price is $5 per
+report. Repeat `--paid NAME=PATTERN[:CENTS]` for each purchase. Doctor checks a
+specified amount against the fixed price, unit rate, cap or recurring amount.
+Omit cents for dynamic prices. Run `doctor --help` for all patterns. Unselected
+tools stay unchanged. Keep the plan local and use a fresh filename for a new plan.
+
+Reuse this server's sandbox credentials if you have them. Otherwise, run
+`setup` with the project name and the environment file that doctor reported.
+
+```bash
+npx @getonlane/mcp-payments setup --organization "Reports" --env-file .env
+```
+
+Open the printed Lane Console link and choose the organization to connect. Keep the command
+running until it reports that it saved both credentials. A stopped setup cannot resume.
+If you did not confirm the link, run setup again. If you confirmed it but nothing was
+saved, view or rotate the secret in the merchant's **Server settings** in Lane Console
+and put both values in the file yourself. In a Git repository
+the file must be untracked and ignored. Setup preserves unrelated settings and
+refuses to replace existing Lane credentials. Load the file in the server process.
+
+Adapt the returned examples to the existing registration, input schema and
+verified auth. Register the paid wrapper as the handler. For mcp-use 2.x,
+include the middleware from the framework example to forward retry metadata.
+
+```bash
+npx @getonlane/mcp-payments doctor --verify .lane-plan.json
+```
+
+Verification checks credential prefixes, line definitions, payment wrappers and
+the original registrations and handlers of unselected tools. A failed check
+returns a fix and exit status 1. The CLI reads the first available file among
+`.env`, `.env.local`, `.dev.vars`, `.env.development.local` and `.env.development`.
+Use `--env-file PATH` to select another file. Shell variables take precedence.
+
+Static inspection works with literal tool names, direct wrappers and simple
+adapters. Test free tools and fulfillment in sandbox, especially for dynamic
+prices, generated registrations or custom middleware. For a fixed-price purchase
+on a local server with sandbox credentials, run the following and approve the
+printed link in your browser. The client retries the call and prints the receipt.
+
+```bash
+npx @getonlane/mcp-payments try generate_report --args '{"ticker":"ACME"}' --url http://127.0.0.1:4200/mcp
+```
+
+For authenticated tools, pass the **name** of a variable holding the MCP bearer
+token with `--token-env MCP_TOKEN`. Never paste secrets into command arguments.
+
 ## Configure
 
 ```ts
@@ -35,13 +124,22 @@ const lane = createLanePayments({
 - `resolveCaller` returns `{sub, clientResource?}` from the verified claims of
   the request token, never the token itself. Each `sub` owns its own quotes and
   checkouts. Without a caller, every operation refuses with
-  `caller_unauthenticated`.
-- `resource` is the public URL of your MCP server. It is optional for a
-  sandbox credential, but the hosted card checkout page refuses checkouts from
-  a server that the Lane Console does not know. To take a payment, set
-  `resource` to the public `https` URL of the server, and add that URL in the
-  Console: open the merchant, enter the URL in **Server address**, and press
-  **Add address**. The Console does not accept `localhost` or a URL with a port.
+  `caller_unauthenticated`. For fixed sandbox purchases without login, use
+  `resolveCaller: (_, lane) => lane.guestCaller()`. Pass the original request
+  context to the wrapper. Clients must return `_meta["lane/guestRef"]` on retry
+  and keep it private. Use a verified identity for live calls. The guest
+  helper returns `null` outside the Lane sandbox, with dynamic request
+  headers or with an authorization override. Overlapping guest retries
+  are rejected within a single SDK process. Deduplicate side effects by
+  `paid.checkoutId` in durable storage across workers and restarts.
+- For local sandbox keys from `setup` or a new **Add merchant** sandbox in the
+  Console, set `resource` to the URL of your local server. Lane compares
+  the scheme, hostname and port to the first call to catch
+  accidental key reuse. The caller supplies the URL, so this check cannot verify
+  ownership. If you see `host_mismatch` after a restart, restore the original
+  port or use `setup` with a new git-ignored `--env-file` for a separate key.
+  For a deployed server, [verify the public HTTPS address](https://docs.getonlane.com/sell/guides/onboarding#add-your-server-address)
+  in the Console.
 
 ## Choose a billing shape
 

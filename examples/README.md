@@ -14,22 +14,10 @@ Runnable examples for `@getonlane/mcp-payments` and `@getonlane/mcp-payments-pro
 
 ## Quick commands
 
-Run from the repository root after `pnpm install && pnpm build`:
+For a first sandbox purchase, follow [First sandbox receipt in an empty directory](../README.md#first-sandbox-receipt-in-an-empty-directory).
+The starter uses guest checkout on loopback and checks the sandbox credential before making a payment.
+Use a separate credential for each server origin.
 
-```bash
-# Run the local paid-tool demo server
-pnpm dev
-
-# Run the sandbox MCP server against Lane with your sandbox server credentials
-LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... node examples/sandbox-server/server.mjs
-
-# Validate all examples and package tests
-pnpm test
-```
-
-The sandbox server answers `payment_required` on `127.0.0.1`, but its checkout link answers 404: the hosted card
-checkout page refuses checkouts from a server that the Lane Console does not know, and the Console accepts only a
-public `https` URL with no port. To pay, forward a public `https` URL to the server with a tunnel, set
-`LANE_MERCHANT_RESOURCE` to it with the `/mcp` path, and add it in the Console as the templates describe.
+Run `pnpm test` from the repository root after `pnpm install && pnpm build` to check the examples.
 
 For full copy-and-deploy project starters, see [`templates/`](../templates/).

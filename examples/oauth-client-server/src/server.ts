@@ -26,7 +26,7 @@ const app = await createOAuthPaidServer({
       }),
 });
 
-await app.listen(cfg.port);
+await app.listen(cfg.port, cfg.devAuthServer ? {host: '127.0.0.1'} : undefined);
 process.stdout.write(
   `OAuth MCP server listening on ${cfg.resource.href} (issuer=${app.verifier.issuer}, devAuthServer=${Boolean(app.devAuthServer)})\n`,
 );
