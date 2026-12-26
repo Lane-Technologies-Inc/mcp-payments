@@ -13,41 +13,25 @@ Every value comes from built-in data, so the server runs anywhere with no other 
 
 ## Run it in sandbox
 
-Sandbox needs only your Lane sandbox credential. No token and no auth server. The checkout link opens only for a
-server URL that you add in the Console, so to pay from `localhost`, read [Pay from a local run](#pay-from-a-local-run)
-before step 5.
-
-1. **Create a server credential** at `https://console.getonlane.com/keys`. Save `LANE_CLIENT_ID`
-   (`mcpc_...`) and `LANE_CLIENT_SECRET` (`mcps_test_...`).
-2. **Turn on sandbox payments** in the Console under **Payments**.
-3. Install and start the server:
+1. Use a fresh shell without exported Lane credentials. Run `npm install` with Node 22.18 or newer.
+2. If you already have a local sandbox pair for this server in the ignored `.env.sandbox`, skip setup.
+   Otherwise run `npx @getonlane/mcp-payments setup --organization "nda-draft" --env-file .env.sandbox`.
+   Follow the link, choose or create your organization and confirm. Leave the command running
+   until it saves the sandbox credentials. Never paste secrets into chat or commit them.
+3. Use only setup-generated sandbox keys. Start the server on loopback.
 
    ```bash
-   npm install
-   LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... npm run dev
+   env -u LANE_CLIENT_ID -u LANE_CLIENT_SECRET HOST=127.0.0.1 PORT=3000 RESOURCE=http://127.0.0.1:3000/mcp node --env-file=.env.sandbox --import tsx src/server.ts
    ```
 
 4. Start MCP Inspector with `npx @modelcontextprotocol/inspector`. Choose the Streamable HTTP transport and
-   set the URL to `http://localhost:3000/mcp`. Add no header.
+   set the URL to `http://127.0.0.1:3000/mcp`. Add no header.
 5. Call `draft_nda` with `{"party_a": "Northwind Robotics, Inc.", "party_b": "Bluefin Analytics LLC", "term_months": 24, "governing_law": "delaware"}`. The result is `payment_required` with a checkout link. Pay on that page with a test card, then call `draft_nda` again with the same arguments.
 
-### Pay from a local run
-
-The hosted card checkout page refuses checkouts from a server that the Lane Console does not know, and the Console
-accepts only a public `https` URL with no port, so it cannot know `localhost`. On `http://localhost:3000/mcp` the paid
-tool still answers `payment_required`, but its checkout link shows "Payment link unavailable", and a Lane Wallet
-approval answers `merchant_not_ready`. To pay from your machine, give the server a public URL:
-
-1. Start a tunnel that forwards a public `https` URL with no port to `localhost:3000`.
-2. Restart the server with `RESOURCE` set to that URL with the `/mcp` path:
-
-   ```bash
-   RESOURCE=https://<tunnel host>/mcp LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... npm run dev
-   ```
-
-3. Add the server URL in the Console as in [Deploy on Manufact](#deploy-on-manufact), with `https://<tunnel host>/mcp`.
-   The Console keeps one server address for each credential, so use a separate sandbox credential for the tunnel.
-4. Set the MCP Inspector URL to `https://<tunnel host>/mcp`, then call the paid tool again.
+The first Lane request with a setup credential binds it to the scheme, hostname and port
+of the MCP URL. If you see `host_mismatch`, restore the original URL or set up a separate
+sandbox credential in another ignored file. If checkout stays unavailable, check sandbox
+activation in the Console under **Payments**. Use only [sandbox test data](https://docs.getonlane.com/sell/get-paid/testing).
 
 ### Who the buyer is in sandbox
 
@@ -75,6 +59,8 @@ authentication, and it starts only with a sandbox key (`mcps_test_...`).
 
 ## Deploy on Manufact
 
+Use a separate server credential for the deployed HTTPS address. Keep the local pair on your machine.
+
 Manufact, the `mcp-use` cloud, hosts MCP servers. It installs from
 `package-lock.json`, builds with `npm run build` (`tsc` into `dist/`) and starts with `npm start`
 (`node dist/server.js`). Run `npm install` once to create `package-lock.json`, and commit it.
@@ -83,10 +69,12 @@ Manufact, the `mcp-use` cloud, hosts MCP servers. It installs from
 
 1. Log in: `npx @mcp-use/cli login`.
 2. Put the credential in a local env file. The CLI does not upload `.env` files, and `.gitignore` keeps
-   them out of Git:
+   them out of Git. Create `.env.manufact` in your editor, so the secret stays out of your shell history:
 
-   ```bash
-   printf 'LANE_CLIENT_ID=mcpc_...\nLANE_CLIENT_SECRET=mcps_test_...\nHOST=0.0.0.0\n' > .env.manufact
+   ```bash .env.manufact
+   LANE_CLIENT_ID=mcpc_...
+   LANE_CLIENT_SECRET=mcps_test_...
+   HOST=0.0.0.0
    ```
 
 3. Deploy the source of this directory:
@@ -105,11 +93,18 @@ Manufact, the `mcp-use` cloud, hosts MCP servers. It installs from
    ```
 
 5. **Add the server URL in the Console.** Open the merchant of your credential from the side menu of the Lane
-   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**. The hosted
-   card checkout page refuses checkouts from a server that the Console does not know.
+   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**.
+   Add the displayed `lane_verification` field to the JSON at the exact HTTPS URL shown.
+   Keep any existing fields, serve the file without redirects and press **Verify address**.
+   The address is not registered until this succeeds.
 
-To change the secret later, pipe it in so that it stays out of your shell history:
-`printf '%s' "$LANE_CLIENT_SECRET" | npx @mcp-use/cli env set LANE_CLIENT_SECRET --sensitive --server nda-draft`.
+To set or change the secret, paste it at the silent prompt so that it stays out of your shell history:
+
+```bash
+read -rs LANE_CLIENT_SECRET
+printf '%s' "$LANE_CLIENT_SECRET" | npx @mcp-use/cli env set LANE_CLIENT_SECRET --sensitive --server nda-draft
+unset LANE_CLIENT_SECRET
+```
 
 ### From GitHub
 
@@ -117,11 +112,14 @@ To change the secret later, pipe it in so that it stays out of your shell histor
 2. Connect the GitHub App with `npx @mcp-use/cli github connect`, then run
    `npx @mcp-use/cli deploy --name nda-draft --build-command "npm run build" --start-command "npm start"`
    from a clone of that repository. Manufact then builds on each push to the production branch.
-3. Set `LANE_CLIENT_ID`, `LANE_CLIENT_SECRET`, `HOST=0.0.0.0` and `RESOURCE` with
-   `npx @mcp-use/cli env set ... --server nda-draft` as above.
+3. Set `LANE_CLIENT_ID`, `HOST=0.0.0.0` and `RESOURCE` with
+   `npx @mcp-use/cli env set ... --server nda-draft`. Pipe `LANE_CLIENT_SECRET` in with the `--sensitive`
+   command above, never as an argument.
 4. **Add the server URL in the Console.** Open the merchant of your credential from the side menu of the Lane
-   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**. The hosted
-   card checkout page refuses checkouts from a server that the Console does not know.
+   Console, enter `https://<your server host>/mcp` in **Server address**, and press **Add address**.
+   Add the displayed `lane_verification` field to the JSON at the exact HTTPS URL shown.
+   Keep any existing fields, serve the file without redirects and press **Verify address**.
+   The address is not registered until this succeeds.
 
 ## Go live
 

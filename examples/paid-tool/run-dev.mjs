@@ -5,6 +5,10 @@ import {registerHooks} from 'node:module';
 import {join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
+if (!/^mcpc_[\w.-]+$/.test(process.env.LANE_CLIENT_ID ?? '') || !/^mcps_test_[\w.-]+$/.test(process.env.LANE_CLIENT_SECRET ?? '')) {
+  throw new Error('The local paid-tool demo requires sandbox credentials.');
+}
+
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const WORKSPACE_SDK = join(ROOT, 'packages/mcp-payments');
 const IS_WORKSPACE = existsSync(join(WORKSPACE_SDK, 'package.json'));

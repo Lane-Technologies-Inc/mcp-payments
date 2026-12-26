@@ -74,6 +74,7 @@ describe('the nda-draft template', () => {
     expect(server).toContain('readTemplateConfig()');
     expect(server).toContain('callerResolver(requestAuthenticator(config))');
     expect(server).toContain('server.use(demoSessions())');
+    expect(server).toContain('registerDraftNda(server, tools.draft_nda)');
     expect(server).toContain('{host: HOST}');
     expect(server).not.toContain('console.');
     expect(server).not.toMatch(/localhost/);

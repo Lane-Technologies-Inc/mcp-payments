@@ -9,11 +9,10 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   `clientSecret`, `headers`, `provider`, `supportedPaymentMethods`,
   `signingKeys` or `signer`, `resolveCaller`, `resolveCallId`,
   `variableBudget`, `fetchImpl` and `webhooks`. `clientId` and `clientSecret` default to
-  `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`. `resource` is optional for a
-  sandbox credential, but Lane takes a payment only for a server whose
-  `resource` host the merchant added in the Lane Console (**Server address**,
-  then **Add address**). The Console accepts only a public `https` URL with no
-  port, so a server on `localhost` gets a checkout link that answers 404.
+  `LANE_CLIENT_ID` and `LANE_CLIENT_SECRET`. For local setup, set `resource` to the actual
+  MCP URL, including the port. A sandbox credential from the setup command
+  binds to that origin on first use. A live merchant still needs its registered
+  HTTPS server address.
 - The root holds `merchant`, `lineItems`, `identities`, `disputes` and
   `webhooks`, the wrappers `paidTool` and `tool`, `release`, `capability` and
   `signMandate`. `lane.as(caller)` and `lane.fromContext(ctx)` return a
@@ -30,6 +29,33 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
   any other wallet with `wallet_not_accepted`. A `lane.paidTool` definition or
   `quote.freeze` can narrow the list, never widen it. Import the entries and
   `defineProvider` from `@getonlane/mcp-payments/providers`.
+
+## First sandbox receipt
+
+1. In the server package, run `npx @getonlane/mcp-payments doctor`. Ask the
+   owner only to disambiguate servers or supply missing prices. Save a plan
+   before edits with `doctor --paid report=fixed:500 --save .lane-plan.json`,
+   replacing the sample name and price with the chosen tool and cents.
+2. For a new sandbox, ensure Git ignores the server's local environment file.
+   Run `npx @getonlane/mcp-payments setup --organization "Project name"`.
+   Show the claim link and leave setup running while the owner signs in.
+   A stopped setup cannot resume. If the link was not confirmed, run it again.
+   If it was, the owner views or rotates the secret in the merchant's Server
+   settings in Lane Console and fills in the ignored file.
+   Credentials go directly to the local file. Never print or commit them.
+3. Apply the matching recipes. Preserve free tools and existing authentication.
+   Without sign-in, fixed purchases can explicitly use
+   `resolveCaller: (_, lane) => lane.guestCaller()`. Preserve request metadata
+   (use `inputSchema: {}` for a no-argument `registerTool` call)
+   and return the private `lane/guestRef` on the approval retry.
+4. Run `doctor --verify .lane-plan.json` and start the server with the local
+   environment loaded. Run `npx @getonlane/mcp-payments try report --args '{}'`
+   with the actual tool, safe test inputs, and `--url` pointing at the local
+   MCP endpoint. Run it in the background without a short timeout, because it
+   waits up to 10 minutes for the approval. Show the owner the approval link and
+   leave the command running. A new run starts a new checkout and loses an
+   earlier approval. Report the sandbox checkout and order IDs only once the
+   command returns a receipt.
 
 ## The three billing shapes
 

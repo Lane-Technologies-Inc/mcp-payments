@@ -64,11 +64,16 @@ Keep secrets in `.env` (ignored by `.gitignore` along with `.env.*` and `.oauth-
 
 ## Run locally
 
+In a shell without exported Lane credentials, run `npx @getonlane/mcp-payments setup --organization "OAuth Demo" --env-file .env.sandbox`
+before starting the server. Leave the resulting keys in the ignored `.env.sandbox` and keep
+`http://127.0.0.1:3001/mcp` as the resource. For a deployment, use separate
+credentials, set `RESOURCE` and `OAUTH_ISSUER`, and add the public HTTPS server address in the Console.
+
 Terminal 1 (start server with built-in local dev OAuth 2.1 AS):
 
 ```bash
 pnpm install
-LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... pnpm dev:server
+env -u LANE_CLIENT_ID -u LANE_CLIENT_SECRET PORT=3001 RESOURCE=http://127.0.0.1:3001/mcp node --env-file=.env.sandbox --import tsx src/server.ts
 ```
 
 Terminal 2 (connect with the OAuth 2.1 CLI client via DCR + PKCE):
@@ -76,11 +81,6 @@ Terminal 2 (connect with the OAuth 2.1 CLI client via DCR + PKCE):
 ```bash
 MCP_URL=http://127.0.0.1:3001/mcp pnpm dev:client
 ```
-
-The local run reaches `payment_required`, but its checkout link answers 404, because the hosted card checkout page
-refuses checkouts from a server that the Lane Console does not know, and the Console does not accept `127.0.0.1`. To
-pay, run the server at a public `https` URL with `RESOURCE` and `OAUTH_ISSUER` set, and add that URL in the Console:
-open the merchant, enter the URL in **Server address**, and press **Add address**.
 
 Run tests and typecheck (zero network calls):
 

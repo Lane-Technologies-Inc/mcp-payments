@@ -28,13 +28,15 @@ a session identity.
 ```bash
 cd templates/nda-draft
 npm install
-LANE_CLIENT_ID=mcpc_... LANE_CLIENT_SECRET=mcps_test_... npm run dev
+npx @getonlane/mcp-payments setup --organization "NDA Draft" --env-file .env.sandbox
+env -u LANE_CLIENT_ID -u LANE_CLIENT_SECRET HOST=127.0.0.1 PORT=3000 RESOURCE=http://127.0.0.1:3000/mcp node --env-file=.env.sandbox --import tsx src/server.ts
 ```
 
-Then connect MCP Inspector to `http://localhost:3000/mcp` with no header. The paid tools answer `payment_required`,
-but the hosted card checkout page refuses checkouts from a server that the Lane Console does not know, and the Console
-accepts only a public `https` URL with no port. To pay from a local run, forward a public `https` URL to port 3000
-with a tunnel, set `RESOURCE` to it, and add it in the Console. Each template README has the steps.
+Use Node 22.18 or newer. Follow the setup link and confirm the organization. Skip setup if this
+server already has local sandbox keys in its ignored `.env.sandbox`. Connect MCP Inspector to
+`http://127.0.0.1:3000/mcp` with no header. Follow the template README to approve a test
+checkout and retry the tool. The first Lane call binds the setup credential to the URL's
+scheme, hostname and port. Use separate keys for a deployed server.
 
 ## Deploy on Manufact
 
@@ -62,8 +64,10 @@ Do these once for each template. The Manufact server slug is the template name, 
    and `printf '%s' "$SECRET" | npx @mcp-use/cli env set LANE_CLIENT_SECRET --sensitive --server nda-draft`.
    For `saas-subscription`, optionally add `LANE_WEBHOOK_SECRET` the same way.
 5. Add the server URL in the Console: open the merchant of the credential from the side menu, enter
-   `https://<server host>/mcp` in **Server address**, and press **Add address**. The hosted card checkout page refuses
-   checkouts from a server that the Console does not know.
+   `https://<server host>/mcp` in **Server address**, and press **Add address**.
+   Add the displayed `lane_verification` field to the JSON at the exact HTTPS URL shown.
+   Keep any existing fields, serve the file without redirects and press **Verify address**.
+   The address is not registered until this succeeds.
 6. In the monorepo settings, set the repository variable for the template to its deploy repo (`owner/name`):
    `MANUFACT_REPO_NDA_DRAFT`, `MANUFACT_REPO_DOCUMENT_TRANSLATION`, `MANUFACT_REPO_ACCESSIBILITY_AUDIT`,
    `MANUFACT_REPO_LOGO_DESIGN`, `MANUFACT_REPO_IMAGE_CREDITS`, `MANUFACT_REPO_COURT_RESERVATION`,
