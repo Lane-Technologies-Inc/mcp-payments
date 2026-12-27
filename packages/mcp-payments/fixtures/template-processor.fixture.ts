@@ -71,6 +71,7 @@ type HeldCheckout = {
   readonly subscriptions: HeldSubscription[];
   closed?: {orderId: string; proofHash?: string; actor: string};
   cancelled?: {reason?: string; actor: string};
+  chargedTotalCents?: number;
   buyer?: BuyerInfo;
 };
 
@@ -147,6 +148,9 @@ export async function templateProcessor(resource: URL) {
       state: held.state,
       updatedAt: instantFromUnixSeconds(nowSec()),
       cartMandateJws: held.cartJws,
+      ...(held.closed && held.chargedTotalCents !== undefined
+        ? {order: {orderId: held.closed.orderId, confirmationJws: 'confirmation', chargedTotalCents: held.chargedTotalCents}}
+        : {}),
     });
 
   const owned = (held: HeldCheckout | undefined, actor: Actor | undefined) => {

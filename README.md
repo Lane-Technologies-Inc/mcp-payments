@@ -98,7 +98,8 @@ Static inspection works with literal tool names, direct wrappers and simple
 adapters. Test free tools and fulfillment in sandbox, especially for dynamic
 prices, generated registrations or custom middleware. For a fixed-price purchase
 on a local server with sandbox credentials, run the following and approve the
-printed link in your browser. The client retries the call and prints the receipt.
+printed link in your browser. The client retries the call and prints the item, the
+total and the receipt. If the merchant cannot take cards yet, it stops and says so.
 
 ```bash
 npx @getonlane/mcp-payments try generate_report --args '{"ticker":"ACME"}' --url http://127.0.0.1:4200/mcp

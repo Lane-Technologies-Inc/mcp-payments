@@ -270,7 +270,12 @@ export function paidTool<Args, Ctx>(
       ...output,
       _meta: {
         ...output._meta,
-        [SANDBOX_TRY]: {checkout_id: closed.checkout.checkoutId, order_id: closed.checkout.order?.orderId ?? orderId},
+        [SANDBOX_TRY]: {
+          checkout_id: closed.checkout.checkoutId,
+          order_id: closed.checkout.order?.orderId ?? orderId,
+          items: opened.snapshot.cart.line_items.map(line => line.title),
+          total_cents: closed.checkout.order?.chargedTotalCents ?? opened.snapshot.cart.expected_total_cents,
+        },
       },
     };
   }

@@ -223,6 +223,7 @@ export function scan(root: string) {
   const catalogs = new Set<CatalogStatus>();
   const cartLines = [];
   let guest = false;
+  let verifiedCaller = false;
   for (const file of program.getSourceFiles()) {
     const foundLines: NonNullable<ReturnType<typeof priceInfo>>[] = [];
     const visit = (node: ts.Node): void => {
@@ -235,9 +236,13 @@ export function scan(root: string) {
           if (line) foundLines.push(line);
         }
         if (method(node) === 'guestCaller') guest = true;
+        const callee = method(node) ?? node.expression.getText();
+        if (callee === 'requireBearerAuth' || callee === 'withMcpAuth') verifiedCaller = true;
         const tool = registration(node);
         if (tool) found.push({...tool, file: relative(root, file.fileName), lineNumber: file.getLineAndCharacterOfPosition(node.getStart()).line + 1});
       }
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'authInfo') verifiedCaller = true;
+      if (ts.isBindingElement(node) && (node.propertyName ?? node.name).getText() === 'authInfo') verifiedCaller = true;
       ts.forEachChild(node, visit);
     };
     const found: (NonNullable<ReturnType<typeof registration>> & {file: string; lineNumber: number})[] = [];
@@ -256,7 +261,8 @@ export function scan(root: string) {
     : deps.some(d => d.startsWith('@workos-inc/')) ? 'workos'
     : deps.some(d => d.startsWith('@supabase/')) ? 'supabase'
     : deps.some(d => /^(?:next-auth|@auth\/)/.test(d)) ? 'nextauth'
-    : deps.some(d => /^(?:jose|jsonwebtoken|passport-jwt)(?:\/|$)/.test(d)) ? 'custom-jwt' : 'guest';
+    : deps.some(d => /^(?:jose|jsonwebtoken|passport-jwt)(?:\/|$)/.test(d)) ? 'custom-jwt'
+    : verifiedCaller ? 'mcp-auth-info' : 'guest';
   const dynamicCatalog = catalogs.has('dynamic');
   const catalogValid = catalogs.has('invalid') ? false : !dynamicCatalog && catalogs.has('valid') ? true : undefined;
   return {tools, framework, auth, cartLines, guest, catalogValid, dynamicCatalog};
