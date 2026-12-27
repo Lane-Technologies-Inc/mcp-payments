@@ -2,8 +2,8 @@
  * @file The derivation of the pairwise `buyerId` from a verified open payment mandate and payment receipt.
  */
 
-import {createHash} from 'node:crypto';
 import {BUYER_ID_DOMAIN} from '../definitions.js';
+import {sha256Base64Url, sha256Hex} from '../lib/web-crypto.js';
 import type {ExtractBuyerIdInput} from './identities.js';
 
 const SHA256_HASH_RE = /^sha256:[0-9a-f]{64}$/;
@@ -15,7 +15,7 @@ function normalizeIssuer(issuer: string): string {
   return trimmed.slice(0, end).toLowerCase();
 }
 
-function computeJwkThumbprint(jwk: unknown): string | null {
+async function computeJwkThumbprint(jwk: unknown): Promise<string | null> {
   if (!jwk || typeof jwk !== 'object' || Array.isArray(jwk)) return null;
   const obj = jwk as Record<string, unknown>;
   const kty = typeof obj.kty === 'string' ? obj.kty : undefined;
@@ -30,7 +30,7 @@ function computeJwkThumbprint(jwk: unknown): string | null {
     canonical = {k: obj.k, kty: 'oct'};
   }
   if (!canonical) return null;
-  return createHash('sha256').update(JSON.stringify(canonical), 'utf8').digest('base64url');
+  return sha256Base64Url(JSON.stringify(canonical));
 }
 
 /**
@@ -43,7 +43,7 @@ function computeJwkThumbprint(jwk: unknown): string | null {
  * - Otherwise it derives one from `(merchantOrigin, iss, sub)`, then from the RFC 7638 thumbprint of `cnf.jwk`.
  *   It answers `null` for a guest mandate with no buyer identifier.
  */
-export function extractBuyerId(input: ExtractBuyerIdInput): string | null {
+export async function extractBuyerId(input: ExtractBuyerIdInput): Promise<string | null> {
   const receiptId = input.receipt?.buyer_id?.trim();
   if (receiptId && SHA256_HASH_RE.test(receiptId)) return receiptId;
 
@@ -60,9 +60,7 @@ export function extractBuyerId(input: ExtractBuyerIdInput): string | null {
     if (!isExternalWallet) return mandateBuyerId;
     if (!iss || !origin) return null;
     const normIss = normalizeIssuer(iss);
-    const hex = createHash('sha256')
-      .update(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:wallet-hash:${mandateBuyerId}`, 'utf8')
-      .digest('hex');
+    const hex = await sha256Hex(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:wallet-hash:${mandateBuyerId}`);
     return `sha256:${hex}`;
   }
 
@@ -72,17 +70,13 @@ export function extractBuyerId(input: ExtractBuyerIdInput): string | null {
   const sub = input.mandate?.sub?.trim();
   if (sub) {
     const normSub = !isExternalWallet && sub.includes('@') ? sub.toLowerCase() : sub;
-    const hex = createHash('sha256')
-      .update(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:${normSub}`, 'utf8')
-      .digest('hex');
+    const hex = await sha256Hex(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:${normSub}`);
     return `sha256:${hex}`;
   }
 
-  const jkt = computeJwkThumbprint(input.mandate?.cnf?.jwk);
+  const jkt = await computeJwkThumbprint(input.mandate?.cnf?.jwk);
   if (jkt) {
-    const hex = createHash('sha256')
-      .update(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:cnf:${jkt}`, 'utf8')
-      .digest('hex');
+    const hex = await sha256Hex(`${BUYER_ID_DOMAIN}:${origin}:${normIss}:cnf:${jkt}`);
     return `sha256:${hex}`;
   }
 

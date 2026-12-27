@@ -19,11 +19,10 @@ import {
 import {ACTOR, type CallerIdentity} from '../checkout/identities.js';
 import type {BuyerInfo} from '../lib/buyer-fields.js';
 import type {McpToolResult} from '../lib/common.js';
-import {decodeJwtPayload} from '../lib/crypto.js';
 import type {RefusalCode, SignedMandate} from '../lib/proto.js';
 import type {CartMandateLineTool} from '../mandates/cart-mandate.js';
 import {decodeOpenPaymentMandate, type OpenPaymentMandate} from '../mandates/open-payment-mandate.js';
-import {PaymentReceiptMandate} from '../mandates/receipts.js';
+import type {PaymentReceiptMandate} from '../mandates/receipts.js';
 import {LanePaymentsError} from '../transport/connect.js';
 import {
   argsHash,
@@ -33,8 +32,10 @@ import {
   plainOutboundResult,
   refusalResult,
   settled,
+  verifyProcessorPaymentReceipt,
   withClientSigning,
   type ActingCaller,
+  type LaneClient,
 } from './base.js';
 import {narrowedPaymentMethods, paymentMethodsWire} from './payment-methods.js';
 
@@ -78,7 +79,12 @@ export const quoteRefused = (errorCode: RefusalCode, message: string): QuoteRefu
   response: refusalResult(errorCode, message),
 });
 
-function paidFields(identity: PaidCheckoutFields['caller'], a: ReturnType<typeof authorizedOf>): PaidCheckoutFields {
+async function paidFields(
+  client: LaneClient,
+  expectedCheckoutId: string,
+  identity: PaidCheckoutFields['caller'],
+  a: ReturnType<typeof authorizedOf>,
+): Promise<PaidCheckoutFields> {
   const {session} = a;
   const receiptJws = session.payment_receipt_jws;
   const mandateJws = session.payment_mandate_jws;
@@ -88,14 +94,51 @@ function paidFields(identity: PaidCheckoutFields['caller'], a: ReturnType<typeof
   if (!mandateJws) {
     throw new LanePaymentsError(502, 'authorized checkout session is missing payment_mandate_jws', undefined, {code: 'internal'});
   }
+  if (a.checkout.checkoutId !== expectedCheckoutId || session.checkout_id !== expectedCheckoutId) {
+    throw new LanePaymentsError(502, 'authorized checkout_id does not match requested checkout', undefined, {code: 'internal'});
+  }
+  const cart = a.checkout.cart;
+  if (cart.checkout_id !== expectedCheckoutId) {
+    throw new LanePaymentsError(502, 'authorized cart mandate checkout_id does not match requested checkout', undefined, {code: 'internal'});
+  }
+  let mandate: OpenPaymentMandate;
+  try {
+    mandate = decodeOpenPaymentMandate(mandateJws);
+  } catch (err) {
+    throw new LanePaymentsError(
+      502,
+      `authorized payment_mandate_jws is malformed: ${err instanceof Error ? err.message : 'invalid JWS'}`,
+      undefined,
+      {code: 'internal'},
+    );
+  }
+  if (mandate.checkout_id !== expectedCheckoutId) {
+    throw new LanePaymentsError(502, 'authorized payment mandate checkout_id does not match requested checkout', undefined, {code: 'internal'});
+  }
+  if (mandate.constraints?.['payment.reference']?.conditional_transaction_id !== cart.cart_hash) {
+    throw new LanePaymentsError(502, 'authorized payment mandate cart_hash does not match checkout cart_hash', undefined, {code: 'internal'});
+  }
+  if (typeof mandate.jti !== 'string' || mandate.jti.trim() === '') {
+    throw new LanePaymentsError(502, 'authorized payment mandate is missing jti', undefined, {code: 'internal'});
+  }
+  const paymentReceipt = await verifyProcessorPaymentReceipt(client, receiptJws, {audience: cart.iss});
+  if (paymentReceipt.payment_mandate_id !== mandate.jti) {
+    throw new LanePaymentsError(502, 'authorized payment receipt payment_mandate_id does not match payment mandate', undefined, {code: 'internal'});
+  }
+  if (paymentReceipt.payment_method_details.cart_hash !== cart.cart_hash) {
+    throw new LanePaymentsError(502, 'authorized payment receipt cart_hash does not match checkout cart_hash', undefined, {code: 'internal'});
+  }
+  if (
+    paymentReceipt.payment_method_details.checkout_id !== undefined &&
+    paymentReceipt.payment_method_details.checkout_id !== expectedCheckoutId
+  ) {
+    throw new LanePaymentsError(502, 'authorized payment receipt checkout_id does not match requested checkout', undefined, {code: 'internal'});
+  }
   return {
     caller: identity,
     ...(a.customerId ? {customerId: a.customerId} : {}),
-    mandate: decodeOpenPaymentMandate(mandateJws),
-    paymentReceipt: new PaymentReceiptMandate({
-      ...(decodeJwtPayload(receiptJws) as unknown as ConstructorParameters<typeof PaymentReceiptMandate>[0]),
-      jws: receiptJws,
-    }),
+    mandate,
+    paymentReceipt,
     checkout: a.checkout,
     buyer: a.buyer,
     authorization: a.authorization ?? null,
@@ -112,12 +155,12 @@ const lineToolClaims = (lineTools: readonly LineTool[]): CartMandateLineTool[] =
  * Answers the tool binding of `options`, with the hash of its arguments, or of `{}` when it names none. Answers
  * `undefined` when it names no tool. Throws `TypeError` for `args` without `tool`.
  */
-export function bindingOf(options: {tool?: string; args?: unknown}, contractHash?: string): ToolBinding | undefined {
+export async function bindingOf(options: {tool?: string; args?: unknown}, contractHash?: string): Promise<ToolBinding | undefined> {
   if (options.tool === undefined) {
     if (options.args !== undefined) throw new TypeError('a tool binding with args requires tool');
     return undefined;
   }
-  return {tool: options.tool, argsHash: argsHash(options.args ?? {}), ...(contractHash ? {contractHash} : {})};
+  return {tool: options.tool, argsHash: await argsHash(options.args ?? {}), ...(contractHash ? {contractHash} : {})};
 }
 
 /**
@@ -134,7 +177,7 @@ export async function freezeQuote<Args>(
   contractHash?: string,
   lineTools?: readonly LineTool[],
 ): Promise<FrozenQuote | QuoteRefused> {
-  const binding = bindingOf(options, contractHash);
+  const binding = await bindingOf(options, contractHash);
   const lines = freezeLinesOf(quoteId, options);
   if (!on.ok) return quoteRefused(on.errorCode, on.message);
   const {client, caller} = on;
@@ -202,7 +245,7 @@ export async function openCheckout<P>(
   });
   const o = settled(res.outcome);
   if (o.case === 'refused') return quoteRefused(o.errorCode, o.message);
-  if (o.case === 'authorized') return paid(paidFields(caller, authorizedOf(o.value)));
-  const handoff = handoffOf(o.value, args, client.supportedPaymentMethods);
+  if (o.case === 'authorized') return paid(await paidFields(client, checkoutId, caller, authorizedOf(o.value)));
+  const handoff = handoffOf(o.value, args, client.supportedPaymentMethods, client.provider);
   return {paid: false, stage: 'handoff', handoff, response: plainOutboundResult(handoff)};
 }

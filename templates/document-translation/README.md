@@ -142,14 +142,16 @@ Do these before you use a live credential (`mcps_live_...`):
 2. `translate` is `price.variable` with `maxCentsPerCharge: 50`. The handler counts the words and calls
    `call.charge({cents})`: one cent for each 10 words, rounded, at least 1 cent. A text over 500 words is
    refused before any charge.
-3. The handler calls `call.evidence(computeProofHash(translatedText))`, so the charge carries a hash of
+3. The handler calls `call.evidence(await computeProofHash(translatedText))`, so the charge carries a hash of
    the translation that the agent received.
 4. A call that the rest of the budget cannot cover answers `reauthorization_required` before the handler
    runs. `finish_task` closes the budget, and the next call asks for a new approval.
 
-The `mcp-use` request context has no MCP request id. The default `resolveCallId` then answers no id, so
-each call bills under a new key and a retried call bills again. To dedupe retries, set `resolveCallId` to
-an id that the client repeats on a retry.
+A variable paid tool refuses a call without a call id, so a retry never bills twice. The `mcp-use` request
+context has no JSON-RPC request id, so `callIdMiddleware()` reads `Mcp-Session-Id` and the JSON-RPC `id` of each
+POST request, and `resolveCallId: callIdOf` passes them to Lane. A call without a session, such as a 2026-era
+stateless client or any client once `demoSessions()` is off, is refused until `resolveCallId` returns an id that
+the client repeats on a retry.
 
 ## Replace the built-in data
 

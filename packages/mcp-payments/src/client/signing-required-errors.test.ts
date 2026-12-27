@@ -65,7 +65,7 @@ describe('a malformed SigningRequired answer reaches the merchant as LanePayment
 
   it('keeps a signer that answers an empty JWS a TypeError that names signer.sign', async () => {
     const empty: Signer = {mode: 'self_managed', signingJwksUri: () => undefined, sign: async () => '  '};
-    const prepared = checkPreparedMandates('emit_charge', {checkoutId: 'chk_err_1', mandates: [genuine]}, {charge_receipt: () => undefined});
+    const prepared = await checkPreparedMandates('emit_charge', {checkoutId: 'chk_err_1', mandates: [genuine]}, {charge_receipt: () => undefined});
     const err = await signMandates(prepared, empty).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TypeError);
     expect((err as Error).message).toMatch(/signer\.sign/);

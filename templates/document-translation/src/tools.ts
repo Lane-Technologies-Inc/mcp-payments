@@ -1,6 +1,40 @@
 import {computeProofHash, defineLineItem, price, type CallerIdentity, type LanePayments, type McpToolResult, type VariableBudget} from '@getonlane/mcp-payments';
 import {z} from 'zod';
+import {callerRequestOf} from './caller.js';
 import {LANGUAGES, MAX_CENTS_PER_CALL, MAX_WORDS, detectLanguage, priceCents, translateText, wordCount, type TargetLanguage} from './translate.js';
+
+type CallIdContext = {req: {raw: Request}};
+
+const CALL_IDS = new WeakMap<Request, string>();
+
+const jsonRpcId = (request: Request): Promise<unknown> =>
+  request
+    .clone()
+    .json()
+    .then(
+      (body: unknown) => (body as {id?: unknown} | null)?.id,
+      () => undefined,
+    );
+
+/**
+ * HTTP middleware for `server.use(...)` that records the call id of a POST request: its `Mcp-Session-Id` and its
+ * JSON-RPC request `id`. A request without a session id gets none.
+ */
+export function callIdMiddleware() {
+  return async (c: CallIdContext, next: () => Promise<void>): Promise<void> => {
+    const raw = c.req.raw;
+    const session = raw.method === 'POST' ? raw.headers.get('mcp-session-id') : null;
+    const id = session ? await jsonRpcId(raw) : undefined;
+    if (session && (typeof id === 'number' || (typeof id === 'string' && id !== ''))) CALL_IDS.set(raw, `${session}:${id}`);
+    await next();
+  };
+}
+
+/** Answers the call id that `callIdMiddleware` recorded for a tool call context, or `undefined` when absent. */
+export function callIdOf(ctx: unknown): string | undefined {
+  const request = callerRequestOf(ctx)?.request;
+  return request ? CALL_IDS.get(request) : undefined;
+}
 
 export const TRANSLATION_BUDGET = {name: 'translation', maximumTotalCents: 500} as const satisfies VariableBudget;
 
@@ -59,7 +93,7 @@ export function translationTools<Ctx>(lane: LanePayments<Ctx>, callerOf: CallerO
         const translated = source === args.target_language ? {text: args.text, translated_words: 0} : translateText(args.text, args.target_language);
         const cents = source === args.target_language ? 0 : priceCents(words);
         call.charge({cents});
-        call.evidence(computeProofHash(translated.text));
+        call.evidence(await computeProofHash(translated.text));
         return {
           source_language: source,
           target_language: args.target_language,

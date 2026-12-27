@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
 import {delimiter, join} from 'node:path';
 import {create, fromBinary, fromJson, toBinary, toJson} from '@bufbuild/protobuf';
+import {MethodOptions_IdempotencyLevel} from '@bufbuild/protobuf/wkt';
 import {describe, expect, it} from 'vitest';
 import {ProviderSchema, RefusalCode, RefusalSchema} from './index.js';
 import {VariablePriceSchema} from './gen/mcp_payments/common/v1/common_pb.js';
@@ -18,6 +19,7 @@ import {
 import * as processorV1 from './processor-v1.js';
 import {CreateCheckoutRequestSchema, PROCESSOR_SERVICES, UpdateCheckoutPricingRequestSchema as ProcessorUpdateCheckoutPricingRequestSchema} from './processor-v1.js';
 import {PaymentInstrumentSchema, WALLET_SERVICES} from './wallet-v1.js';
+import {LEDGER_SERVICES} from './ledger-v1.js';
 
 const root = join(__dirname, '..');
 const bin = join(root, 'node_modules', '.bin');
@@ -42,6 +44,12 @@ describe('@getonlane/mcp-payments-proto', () => {
     expect(totalRpcs).toBe(48);
   });
 
+  it('carries the quote ledger in two services: the merchant calls and the wallet calls at the URL of a revision, whose requests name no checkout', () => {
+    expect(LEDGER_SERVICES.quote.methods.map((m) => m.name)).toEqual(['PutLine', 'GetQuote', 'Reserve', 'Charge', 'Finish', 'Release', 'CloseQuote', 'CancelQuote', 'CancelSubscription']);
+    expect(LEDGER_SERVICES.revision.methods.map((m) => m.name)).toEqual(['GetRevision', 'SubmitWalletUpdate', 'DeclineRevision']);
+    for (const m of LEDGER_SERVICES.revision.methods) expect(m.input.fields.map((f) => f.name)).not.toContain('checkout_id');
+  });
+
   it('serves the wallet only through mcp_payments.wallet.v1.CheckoutService, whose requests name no checkout', () => {
     expect(Object.values(WALLET_SERVICES).map((s) => s.typeName)).toEqual(['mcp_payments.wallet.v1.CheckoutService']);
     expect(WALLET_SERVICES.checkout.methods.map((m) => m.name)).toEqual(['GetCheckout', 'SubmitApproval', 'Decline', 'Revoke']);
@@ -57,6 +65,15 @@ describe('@getonlane/mcp-payments-proto', () => {
     expect(RefusalCode.REJECTION_RECEIPT_MISSING).toBe(29);
     expect(RefusalCode.TOP_UP_DECLINED).toBe(31);
     expect(RefusalCode.DISPUTE_OPEN).toBe(30);
+    expect(RefusalCode.IDEMPOTENCY_KEY_REUSED).toBe(33);
+  });
+
+  it('marks OpenCheckout, CloseCheckout, CancelCheckout and UpdateCheckoutReceipt as IDEMPOTENT', () => {
+    const methods = MERCHANT_SERVICES.checkout.method;
+    expect(methods.openCheckout.idempotency).toBe(MethodOptions_IdempotencyLevel.IDEMPOTENT);
+    expect(methods.closeCheckout.idempotency).toBe(MethodOptions_IdempotencyLevel.IDEMPOTENT);
+    expect(methods.cancelCheckout.idempotency).toBe(MethodOptions_IdempotencyLevel.IDEMPOTENT);
+    expect(methods.updateCheckoutReceipt.idempotency).toBe(MethodOptions_IdempotencyLevel.IDEMPOTENT);
   });
 
   it('puts the merchant services in mcp_payments.merchant.v1 and the processor services in mcp_payments.processor.v1', () => {

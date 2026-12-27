@@ -38,6 +38,7 @@ import type {BuyerInfo, PostalAddress} from '../lib/buyer-fields.js';
 import type {JsonExtensions} from '../lib/json.js';
 import {
   WireError,
+  assertSafeHandoffUrl,
   buyerFieldCodec,
   centsFromProto,
   centsToProto,
@@ -302,13 +303,17 @@ function walletFields(w: WalletOption): MessageInitShape<typeof WalletMethodSche
   };
 }
 
+export {assertSafeHandoffUrl};
+
 /** Reads a `WalletOption` from a proto `WalletMethod`. */
 export function walletOf(w: ProtoWalletMethod, field: string): WalletOption {
+  assertSafeHandoffUrl(w.checkoutUrl, `${field}.checkout_url`);
   const base = {wallet_id: w.walletId, name: w.name, checkout_url: w.checkoutUrl};
   switch (w.approval.case) {
     case 'tool':
       return {...base, tool: w.approval.value};
     case 'approvalUrl':
+      assertSafeHandoffUrl(w.approval.value, `${field}.approval_url`);
       return {...base, approval_url: w.approval.value};
     default:
       throw new WireError(`${field} needs exactly one of tool and approval_url`);
@@ -337,6 +342,7 @@ export function requiredFields(h: PaymentRequiredPayload): MessageInitShape<type
 /** Reads a `PaymentRequiredPayload` from a proto `ApprovalRequired`. An empty line or buyer field list stays absent. */
 export function requiredOf(p: ProtoApprovalRequired): PaymentRequiredPayload {
   const maxTotal = centsFromProto(p.maximumTotalCents, 'maximum_total_cents');
+  assertSafeHandoffUrl(p.checkoutUrl, 'checkout_url');
   return defined({
     status: HandoffStatus.PaymentRequired,
     merchant_mcp_url: p.merchantMcpUrl,

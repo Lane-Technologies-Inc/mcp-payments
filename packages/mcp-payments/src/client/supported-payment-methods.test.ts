@@ -1,6 +1,13 @@
 import {create} from '@bufbuild/protobuf';
 import {describe, expect, it} from 'vitest';
-import {ApprovalRequiredSchema, CheckoutService, QuoteService, type FreezeQuoteRequest} from '@getonlane/mcp-payments-proto/merchant/v1';
+import {
+  ApprovalRequiredSchema,
+  BillingService,
+  CheckoutService,
+  QuoteService,
+  ReauthorizationRequiredSchema,
+  type FreezeQuoteRequest,
+} from '@getonlane/mcp-payments-proto/merchant/v1';
 import {requiredFields, type WalletOption} from '../checkout/handoff.js';
 import {HandoffStatus} from '../definitions.js';
 import {createLanePayments, price, type LanePaymentsConfig} from '../index.js';
@@ -14,6 +21,10 @@ import {stableJson} from '../lib/json.js';
 import {mandateKindCodec} from '../lib/proto.js';
 import {generateLaneKeyPair} from '../signing.js';
 import {templateProcessor} from '../../fixtures/template-processor.fixture.js';
+import {channelFor, processorClients} from '../transport/connect.js';
+import {MerchantConfig} from './merchant.js';
+import {emitSubscriptionRpc} from './subscriptions.js';
+import {keySigner} from '../signer/signers.js';
 
 const RESOURCE = new URL('https://shop.methods.example/mcp');
 const CALLER = {sub: 'buyer_methods', clientResource: 'https://agent.example/client'};
@@ -143,7 +154,7 @@ describe('the supported payment methods of createLanePayments', () => {
 
   it('signs, under client signing, only a cart whose accepted wallets are payment methods of the merchant', async () => {
     const signingKeys = await generateLaneKeyPair();
-    const prepare = (acceptedWallets: readonly string[]) => {
+    const prepare = async (acceptedWallets: readonly string[]) => {
       const now = Math.floor(Date.now() / 1000);
       const claims = {
         iss: RESOURCE.href,
@@ -161,7 +172,7 @@ describe('the supported payment methods of createLanePayments', () => {
         accepted_processors: [LANE_PROCESSOR.keys!.issuer],
         accepted_wallets: [...acceptedWallets],
       };
-      const cart = new CartMandate({...claims, cart_hash: new CartMandate(claims).computedCartHash()});
+      const cart = new CartMandate({...claims, cart_hash: await new CartMandate(claims).computedCartHash()});
       return create(SigningRequiredSchema, {
         checkoutId: 'chk_sig',
         mandates: [{kind: mandateKindCodec.toProto('cart'), jwtType: cart.jwtType, canonicalClaimsJson: new TextEncoder().encode(stableJson(cart.toJwtClaims()))}],
@@ -171,7 +182,7 @@ describe('the supported payment methods of createLanePayments', () => {
       const mock = laneMock((r) =>
         r.service(QuoteService, {
           freezeQuote: async (req) =>
-            req.signedMandates.length > 0 ? frozenAnswer(req.quoteId, 'chk_sig') : {outcome: {case: 'signingRequired' as const, value: prepare(acceptedWallets)}},
+            req.signedMandates.length > 0 ? frozenAnswer(req.quoteId, 'chk_sig') : {outcome: {case: 'signingRequired' as const, value: await prepare(acceptedWallets)}},
         }),
       );
       const lane = createLanePayments({clientId: 'mcpc_methods', clientSecret: 'mcps_test_methods', resource: RESOURCE, fetchImpl: mock.fetch, signingKeys, supportedPaymentMethods: [LANE_WALLET]});
@@ -203,3 +214,185 @@ describe('the supported payment methods of createLanePayments', () => {
 });
 
 const LANE_OPTION_OF = (checkoutId: string) => ({...LANE_OPTION, checkout_url: `https://pay.getonlane.com/checkouts/${checkoutId}.cap`});
+
+describe('handoff and reauthorization URL validation', () => {
+  function openWithUrls(
+    opts: {checkoutUrl?: string; wallets?: readonly WalletOption[]; provider?: Provider},
+  ) {
+    const checkoutUrl = opts.checkoutUrl ?? CHECKOUT_URL;
+    const wallets = opts.wallets ?? [{...LANE_OPTION, checkout_url: checkoutUrl}];
+    const mock = laneMock((r) =>
+      r.service(QuoteService, {
+        freezeQuote: async (req) => frozenAnswer(req.quoteId, 'chk_url'),
+      }).service(CheckoutService, {
+        openCheckout: async () => ({
+          outcome: {
+            case: 'approvalRequired' as const,
+            value: create(
+              ApprovalRequiredSchema,
+              requiredFields({
+                status: HandoffStatus.PaymentRequired,
+                merchant_mcp_url: RESOURCE.href,
+                tool: 'buy',
+                checkout_id: 'chk_url',
+                maximum_total_cents: 500,
+                expected_total_cents: 500,
+                currency: 'USD',
+                accepted_processors: [{processor_client_id: (opts.provider ?? LANE_PROCESSOR).keys!.issuer, name: 'Proc'}],
+                checkout_url: checkoutUrl,
+                wallets: [...wallets],
+                next_step: 'Approve payment.',
+              }),
+            ),
+          },
+        }),
+      }),
+      opts.provider ? new URL(opts.provider.baseUrl).origin : undefined,
+    );
+    const lane = createLanePayments({
+      clientId: 'mcpc_urls',
+      clientSecret: 'mcps_test_urls',
+      resource: RESOURCE,
+      ...(opts.provider ? {provider: opts.provider} : {}),
+      fetchImpl: mock.fetch,
+    });
+    return async () => {
+      const q = lane.as(CALLER).quote('q_url');
+      await q.freeze({tool: 'buy', args: {}, lineItemId: 'p_1', price: price.fixed(500)});
+      return q.checkout();
+    };
+  }
+
+  it.each([
+    ['javascript checkout_url', {checkoutUrl: 'javascript:alert(1)'}, /checkout_url must be an https URL/],
+    ['plain http non-localhost checkout_url', {checkoutUrl: 'http://pay.getonlane.com/checkouts/chk.cap'}, /checkout_url must be an https URL/],
+    ['credentials in checkout_url', {checkoutUrl: 'https://user:pass@pay.getonlane.com/checkouts/chk.cap'}, /checkout_url must be an https URL.*without credentials/],
+    ['phishing checkout_url origin', {checkoutUrl: 'https://evil.example/checkouts/chk.cap'}, /checkout_url origin does not match/],
+    ['javascript approval_url', {wallets: [LANE_OPTION, {...HOSTED_OPTION, approval_url: 'javascript:alert(1)'}]}, /approval_url must be an https URL/],
+    ['plain http approval_url', {wallets: [LANE_OPTION, {...HOSTED_OPTION, approval_url: 'http://checkout.getonlane.com/ap2'}]}, /approval_url must be an https URL/],
+    ['credentials in approval_url', {wallets: [LANE_OPTION, {...HOSTED_OPTION, approval_url: 'https://u:p@checkout.getonlane.com/ap2'}]}, /approval_url must be an https URL.*without credentials/],
+    ['phishing approval_url origin', {wallets: [LANE_OPTION, {...HOSTED_OPTION, approval_url: 'https://evil.example/ap2'}]}, /approval_url origin does not match/],
+    ['non-pay path on api.getonlane.com', {wallets: [LANE_OPTION, {...HOSTED_OPTION, approval_url: 'https://api.getonlane.com/other/page'}]}, /approval_url origin does not match/],
+  ] as const)('rejects %s in handoff with WireError', async (_label, opts, pattern) => {
+    const run = openWithUrls(opts);
+    await expect(run()).rejects.toThrow(WireError);
+    await expect(run()).rejects.toThrow(pattern);
+  });
+
+  it('accepts Lane custom payment screen URLs on LANE_PROCESSOR and rejects them on custom processors', async () => {
+    const customScreen = {...HOSTED_OPTION, approval_url: 'https://api.getonlane.com/api/public/pay/acme-store?checkout_url=x'};
+    await expect(openWithUrls({wallets: [LANE_OPTION, customScreen]})()).rejects.toMatchObject({outcome: {stage: 'handoff'}});
+
+    const customProvider = defineProvider({
+      id: 'partner',
+      displayName: 'Partner Pay',
+      role: 'ROLE_PROCESSOR',
+      baseUrl: 'https://pay.partner.example',
+      protocol: 'PROTOCOL_CONNECT',
+      authScheme: 'AUTH_SCHEME_BEARER_API_KEY',
+      apiVersion: LANE_PROCESSOR.apiVersion,
+      apiVersionHeader: LANE_PROCESSOR.apiVersionHeader,
+      keys: {issuer: 'https://pay.partner.example/issuer', jwksUrl: 'https://pay.partner.example/jwks.json'},
+      processor: {
+        hostedCheckoutUrl: 'https://checkout.partner.example/ap2',
+        hostedWallet: {issuer: 'https://checkout.partner.example', jwksUrl: 'https://pay.partner.example/hw.json'},
+      },
+    });
+    const partnerCheckout = 'https://pay.partner.example/checkouts/chk.cap';
+    await expect(
+      openWithUrls({
+        provider: customProvider,
+        checkoutUrl: partnerCheckout,
+        wallets: [{...HOSTED_OPTION, checkout_url: partnerCheckout, approval_url: 'https://api.getonlane.com/api/public/pay/acme-store'}],
+      })(),
+    ).rejects.toThrow(WireError);
+
+    const localProvider = defineProvider({
+      id: 'local',
+      displayName: 'Local Pay',
+      role: 'ROLE_PROCESSOR',
+      baseUrl: 'http://localhost:4100',
+      protocol: 'PROTOCOL_CONNECT',
+      authScheme: 'AUTH_SCHEME_BEARER_API_KEY',
+      apiVersion: LANE_PROCESSOR.apiVersion,
+      apiVersionHeader: LANE_PROCESSOR.apiVersionHeader,
+      keys: {issuer: 'http://localhost:4100/issuer', jwksUrl: 'http://localhost:4100/jwks.json'},
+      processor: {
+        hostedCheckoutUrl: 'http://localhost:4101/ap2',
+        hostedWallet: {issuer: 'http://localhost:4101', jwksUrl: 'http://localhost:4100/hw.json'},
+      },
+    });
+    const localCheckout = 'http://localhost:4100/checkouts/chk.cap';
+    await expect(
+      openWithUrls({
+        provider: localProvider,
+        checkoutUrl: localCheckout,
+        wallets: [{...HOSTED_OPTION, checkout_url: localCheckout, approval_url: 'http://localhost:4101/ap2?c=1'}],
+      })(),
+    ).rejects.toMatchObject({outcome: {stage: 'handoff'}});
+  });
+
+  it('rejects unsafe or off-origin URLs in updatePricing and emitSubscription reauthorization responses', async () => {
+    const badCases = [
+      {checkoutUrl: 'javascript:alert(1)', wallets: []},
+      {checkoutUrl: 'http://evil.example/checkouts/chk.cap', wallets: []},
+      {checkoutUrl: 'https://user:pass@pay.getonlane.com/checkouts/chk.cap', wallets: []},
+      {checkoutUrl: 'https://evil.example/checkouts/chk.cap', wallets: []},
+      {
+        checkoutUrl: CHECKOUT_URL,
+        wallets: [{walletId: 'hosted', name: 'Hosted', checkoutUrl: CHECKOUT_URL, approvalUrl: 'https://evil.example/ap2'}],
+      },
+    ];
+    for (const c of badCases) {
+      const mock = laneMock((r) =>
+        r.service(CheckoutService, {
+          updateCheckoutPricing: async () => ({
+            outcome: {
+              case: 'reauthorizationRequired' as const,
+              value: create(ReauthorizationRequiredSchema, {
+                checkoutId: 'chk_reauth',
+                idempotencyKey: 'k_1',
+                checkoutUrl: c.checkoutUrl,
+                wallets: c.wallets,
+              }),
+            },
+          }),
+        }).service(BillingService, {
+          emitCharge: async () => ({
+            outcome: {
+              case: 'reauthorizationRequired' as const,
+              value: create(ReauthorizationRequiredSchema, {
+                checkoutId: 'chk_reauth',
+                idempotencyKey: 'c_1',
+                checkoutUrl: c.checkoutUrl,
+                wallets: c.wallets,
+              }),
+            },
+          }),
+          emitSubscription: async () => ({
+            outcome: {
+              case: 'reauthorizationRequired' as const,
+              value: create(ReauthorizationRequiredSchema, {
+                checkoutId: 'chk_reauth',
+                idempotencyKey: 's_1',
+                checkoutUrl: c.checkoutUrl,
+                wallets: c.wallets,
+              }),
+            },
+          }),
+        }),
+      );
+      const lane = createLanePayments({clientId: 'mcpc_reauth', clientSecret: 'mcps_test_reauth', resource: RESOURCE, fetchImpl: mock.fetch});
+      await expect(lane.as(CALLER).updatePricing({checkoutId: 'chk_reauth', expectedTotalCents: 900, idempotencyKey: 'k_1'})).rejects.toThrow(WireError);
+      await expect(lane.as(CALLER).emitCharge({checkoutId: 'chk_reauth', amountCents: 900, idempotencyKey: 'c_1'})).rejects.toThrow(WireError);
+      const subClient = {
+        merchant: new MerchantConfig({resource: RESOURCE}),
+        provider: LANE_PROCESSOR,
+        supportedPaymentMethods: [LANE_WALLET, HOSTED_CARD_CHECKOUT] as readonly PaymentMethod[],
+        rpc: processorClients(channelFor(LANE_PROCESSOR, {clientId: 'mcpc_reauth', clientSecret: 'mcps_test_reauth', fetchImpl: mock.fetch})),
+        signer: keySigner(await generateLaneKeyPair(), new URL('https://shop.methods.example/.well-known/lane-sig-jwks.json')),
+      };
+      await expect(emitSubscriptionRpc({ok: true, client: subClient, actor: CALLER}, 'chk_reauth', 'plan', 's_1')).rejects.toThrow(WireError);
+    }
+  });
+});

@@ -54,17 +54,17 @@ describe('status constants', () => {
 });
 
 describe('the proof hash vectors', () => {
-  it.each(vectors.json.map((v) => [v.name, v] as const))('writes %s as its RFC 8785 text and hashes that text', (_, v) => {
+  it.each(vectors.json.map((v) => [v.name, v] as const))('writes %s as its RFC 8785 text and hashes that text', async (_, v) => {
     expect(canonicalJson(v.value)).toBe(v.canonical);
-    expect(root.computeProofHash(v.value)).toBe(v.proofHash);
+    expect(await root.computeProofHash(v.value)).toBe(v.proofHash);
   });
 
-  it('hashes text as UTF-8 and bytes as they are', () => {
-    for (const v of vectors.text) expect(root.computeProofHash(v.value)).toBe(v.proofHash);
-    for (const v of vectors.bytes) expect(root.computeProofHash(Buffer.from(v.hex, 'hex'))).toBe(v.proofHash);
+  it('hashes text as UTF-8 and bytes as they are', async () => {
+    for (const v of vectors.text) expect(await root.computeProofHash(v.value)).toBe(v.proofHash);
+    for (const v of vectors.bytes) expect(await root.computeProofHash(Buffer.from(v.hex, 'hex'))).toBe(v.proofHash);
   });
 
-  it('refuses a lone surrogate and a number that is not finite with TypeError', () => {
-    for (const v of vectors.rejected) expect(() => root.computeProofHash(v)).toThrow(TypeError);
+  it('refuses a lone surrogate and a number that is not finite with TypeError', async () => {
+    for (const v of vectors.rejected) await expect(root.computeProofHash(v)).rejects.toThrow(TypeError);
   });
 });

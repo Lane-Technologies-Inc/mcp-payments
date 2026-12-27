@@ -79,7 +79,7 @@ export async function emitSubscriptionRpc(
   const o = settled(res.outcome);
   if (o.case === 'refused') return statusRefused(o.errorCode, o.message);
   if (o.case === 'reauthorizationRequired') {
-    return reauthorizationResult(o.value, on.client.supportedPaymentMethods, SUBSCRIPTION_REAUTH_NEXT_STEP);
+    return reauthorizationResult(o.value, on.client.supportedPaymentMethods, SUBSCRIPTION_REAUTH_NEXT_STEP, on.client.provider);
   }
   if (!o.value.subscription) {
     throw new LanePaymentsError(502, 'EmitSubscription recorded response is missing subscription', undefined, {code: 'internal'});

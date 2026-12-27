@@ -9,7 +9,7 @@ import {
 } from '@getonlane/mcp-payments-proto/merchant/v1';
 import {CheckoutSessionStatus} from '@getonlane/mcp-payments-proto/processor/v1';
 import {describe, expect, it} from 'vitest';
-import {createLanePayments, type Quote, type CallerIdentity} from '../index.js';
+import {createLanePayments, PaymentNotAdmitted, type Quote, type CallerIdentity} from '../index.js';
 import {FixedPrice, VariablePrice} from '../line-items/prices.js';
 import {generateLaneKeyPair} from '../signing.js';
 import {type OpenPaymentMandate} from '../ap2.js';
@@ -33,7 +33,7 @@ async function makeAuthorizedCheckout(checkoutId: string, quoteId: string, lineI
   ]);
   const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0) || 1000;
   const toolCall = {tool_name: 'run_session', args_hash: '0'.repeat(64)};
-  const cartHash = computeCartHash({
+  const cartHash = await computeCartHash({
     resource: RESOURCE.href,
     checkoutId,
     sessionOwner: CALLER.sub,
@@ -442,5 +442,169 @@ describe('the resource of a freeze', () => {
     await implicit.as(CALLER).quote('q_implicit').freeze(item);
     expect(resources).toEqual([RESOURCE.href, undefined]);
     expect(mock.sent.map((s) => s.headers.get('x-lane-resource'))).toEqual([RESOURCE.href, null]);
+  });
+});
+
+describe('Quote.chargeStep idempotency and Quote.checkout contractHash', () => {
+  it('resolves checkoutId before deriving the chargeStep idempotency key so retries on a fresh handle never double-bill', async () => {
+    const auth = await makeAuthorizedCheckout('chk_step_1', 'q_step_1', [
+      {id: 'usage', version: 1, title: 'Usage', quantity: 1, price: new VariablePrice({billing_terms: 'per step', expected_cents: 1000, open: {max_cents_per_charge: 1_000_000}})},
+    ]);
+    const emittedKeys: string[] = [];
+    const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        getQuote: async (req) => ({
+          outcome: {
+            case: 'quote',
+            value: create(QuoteSchema, {quoteId: req.quoteId, currency: 'USD', checkoutId: 'chk_step_1', lineItems: []}),
+          },
+        }),
+      });
+      on.service(CheckoutService, {
+        openCheckout: async () => ({
+          outcome: {case: 'authorized', value: {checkout: auth.checkout, session: auth.session}},
+        }),
+      });
+      on.service(BillingService, {
+        emitCharge: async (req) => {
+          const key = req.idempotencyKey ?? '';
+          const duplicate = emittedKeys.includes(key);
+          emittedKeys.push(key);
+          const receipt = new ChargeReceipt({
+            iss: RESOURCE.href,
+            jti: 'rcp_step_1',
+            iat: NOW,
+            checkout_id: req.checkoutId,
+            payment_mandate_id: 'pm_chk_step_1',
+            line_item_id: req.lineItemId,
+            amount_cents: Number(req.amountCents ?? 0n),
+            idempotency_key: key,
+          });
+          return {
+            outcome: {
+              case: 'recorded',
+              value: {
+                duplicate,
+                chargeReceipt: {
+                  jti: receipt.jti,
+                  checkoutId: req.checkoutId,
+                  paymentMandateId: 'pm_chk_step_1',
+                  lineItemId: req.lineItemId,
+                  amountCents: req.amountCents ?? 0n,
+                  idempotencyKey: key,
+                  iat: instantToProto(instantFromUnixSeconds(NOW), 'iat'),
+                  jws: await signJws(auth.merchantKey, receipt),
+                },
+              },
+            },
+          };
+        },
+      });
+    });
+
+    const lane = createLanePayments({clientId: 'mcpc_step', clientSecret: 'mcps_test_step', resource: RESOURCE, fetchImpl: mock.fetch});
+    const warm = lane.as(CALLER).quote('q_step_1');
+    await warm.checkout();
+    await warm.chargeStep('step-a', {lineItemId: 'usage', amountCents: 250}, async () => 'done-1');
+
+    const fresh = lane.as(CALLER).quote('q_step_1');
+    expect(fresh.checkoutId).toBeNull();
+    await fresh.chargeStep('step-a', {lineItemId: 'usage', amountCents: 250}, async () => 'done-2');
+    await fresh.chargeStep('step-b', () => ({lineItemId: 'usage', amountCents: 125}), async () => 'done-3');
+
+    expect(emittedKeys).toEqual(['chk_step_1:step-a', 'chk_step_1:step-a', 'chk_step_1:step-b']);
+  });
+
+  it('refuses chargeStep on an unfrozen quote with PaymentNotAdmitted before running work', async () => {
+    const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        getQuote: async (req) => ({
+          outcome: {
+            case: 'quote',
+            value: create(QuoteSchema, {quoteId: req.quoteId, currency: 'USD', lineItems: []}),
+          },
+        }),
+      });
+    });
+
+    const lane = createLanePayments({clientId: 'mcpc_unfrozen', clientSecret: 'mcps_test_unfrozen', resource: RESOURCE, fetchImpl: mock.fetch});
+    let ran = 0;
+    const beforeErr = await lane
+      .as(CALLER)
+      .quote('q_unfrozen')
+      .chargeStep('step-1', {lineItemId: 'usage', amountCents: 100}, async () => {
+        ran += 1;
+        return 'nope';
+      })
+      .catch((e: unknown) => e);
+    expect(beforeErr).toBeInstanceOf(PaymentNotAdmitted);
+    expect((beforeErr as PaymentNotAdmitted).outcome).toMatchObject({errorCode: 'quote_not_frozen'});
+
+    const afterErr = await lane
+      .as(CALLER)
+      .quote('q_unfrozen')
+      .chargeStep('step-2', () => ({lineItemId: 'usage', amountCents: 100}), async () => {
+        ran += 1;
+        return 'nope';
+      })
+      .catch((e: unknown) => e);
+    expect(afterErr).toBeInstanceOf(PaymentNotAdmitted);
+    expect((afterErr as PaymentNotAdmitted).outcome).toMatchObject({errorCode: 'quote_not_frozen'});
+    expect(ran).toBe(0);
+  });
+
+  it('attaches contractHash in Quote.checkout when tool matches the enclosing lane.tool and omits it for other tools', async () => {
+    const auth = await makeAuthorizedCheckout('chk_contract_1', 'q_contract_1', [
+      {id: 'seat', version: 1, title: 'Seat', quantity: 1, price: new FixedPrice({amount_cents: 500})},
+    ]);
+    const freezeHashes: Array<string | undefined> = [];
+    const openBindings: Array<{tool: string; contractHash?: string} | undefined> = [];
+    const mock = laneMock((on) => {
+      on.service(QuoteService, {
+        freezeQuote: async (req) => {
+          freezeHashes.push(req.toolBinding?.contractHash);
+          return frozenAnswer(req.quoteId, 'chk_contract_1');
+        },
+        getQuote: async (req) => ({
+          outcome: {
+            case: 'quote',
+            value: create(QuoteSchema, {quoteId: req.quoteId, currency: 'USD', checkoutId: 'chk_contract_1', lineItems: []}),
+          },
+        }),
+      });
+      on.service(CheckoutService, {
+        openCheckout: async (req) => {
+          openBindings.push(req.toolBinding ? {tool: req.toolBinding.tool, contractHash: req.toolBinding.contractHash} : undefined);
+          return {outcome: {case: 'authorized', value: {checkout: auth.checkout, session: auth.session}}};
+        },
+      });
+    });
+
+    type Extra = {caller: CallerIdentity};
+    const lane = createLanePayments<Extra>({
+      clientId: 'mcpc_contract',
+      clientSecret: 'mcps_test_contract',
+      resource: RESOURCE,
+      fetchImpl: mock.fetch,
+      resolveCaller: (x) => x.caller,
+    });
+    const run = lane.tool<{sku: string}>(
+      {name: 'buy_seat', description: 'Buy a seat.'},
+      async (args, ctx) => {
+        const q = ctx.quote('q_contract_1');
+        await q.freeze({tool: 'buy_seat', args, item: {id: 'seat', title: 'Seat'}, price: new FixedPrice({amount_cents: 500})});
+        await q.checkout({tool: 'buy_seat', args});
+        await q.checkout({tool: 'other_tool', args});
+        return {content: [{type: 'text', text: 'ok'}]};
+      },
+    );
+
+    await run({sku: 'A1'}, {caller: CALLER});
+    expect(freezeHashes).toHaveLength(1);
+    expect(freezeHashes[0]).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(openBindings).toEqual([
+      {tool: 'buy_seat', contractHash: freezeHashes[0]},
+      {tool: 'other_tool', contractHash: undefined},
+    ]);
   });
 });

@@ -3,11 +3,11 @@
  * signing of a mandate.
  */
 
-import {createHash, randomUUID} from 'node:crypto';
 import {jwtVerify, SignJWT, type JWTVerifyGetKey} from 'jose';
 import {ALLOWED_SIG_ALGS, DEFAULT_SIG_ALG, MAX_RECEIPT_METADATA_KEYS} from '../definitions.js';
 import {normalizeKeyPairs, type LaneCryptoKey, type LaneKeyPair} from '../lib/crypto.js';
 import {normalizeJsonExtensions, stableJson, type JsonExtensions, type JsonValue} from '../lib/json.js';
+import {randomUuidWeb, sha256Hex} from '../lib/web-crypto.js';
 
 /**
  * A typed extension of an `AP2Mandate`, a line item or a cart, which a merchant, a processor or a wallet declares.
@@ -230,7 +230,7 @@ export abstract class AP2Mandate<TKind extends string = string> {
   get id(): string {
     if (this.#explicitId) return this.#explicitId;
     if (this.jti) return this.jti;
-    this.#fallbackId ??= `mnd_${randomUUID().replace(/-/g, '')}`;
+    this.#fallbackId ??= `mnd_${randomUuidWeb().replace(/-/g, '')}`;
     return this.#fallbackId;
   }
 
@@ -319,16 +319,16 @@ export abstract class AP2Mandate<TKind extends string = string> {
   }
 
   /** Adds a link to `target`. A mandate target adds its `mandateHash` to the link. */
-  linkTo(
+  async linkTo(
     target: AP2Mandate | {id: string; hash?: string},
     rel: MandateLinkRel,
-  ): this {
+  ): Promise<this> {
     const link: MandateLink =
       target instanceof AP2Mandate
         ? {
             rel,
             targetId: target.id,
-            targetHash: target.mandateHash(),
+            targetHash: await target.mandateHash(),
           }
         : {
             rel,
@@ -361,13 +361,13 @@ export abstract class AP2Mandate<TKind extends string = string> {
   }
 
   /** Answers the `sha256:<hex>` hash of the kind, the `vct` and the claims. */
-  mandateHash(): string {
+  async mandateHash(): Promise<string> {
     const canonical = stableJson({
       claims: this.toJwtClaims(),
       kind: this.kind,
       vct: this.vct,
     });
-    return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+    return `sha256:${await sha256Hex(canonical)}`;
   }
 
   /** Answers the record that Lane stores. It leaves out the claims when there is a `jws`, which holds them. */
@@ -394,23 +394,25 @@ export abstract class AP2Mandate<TKind extends string = string> {
   }
 
   /**
-   * Verifies the signature of a compact JWS, and its `typ` when given, and answers its claims, extensions and
-   * links. Throws when the signature, the `typ` or the expiry does not verify.
+   * Verifies the signature of a compact JWS, its `typ` when given, its `iss` (matching `expectedIssuer` when given),
+   * and its `exp` (required unless `requireExp` is `false`), and answers its claims, extensions and links. Throws when
+   * the signature, `typ`, `iss` or expiry does not verify.
    */
   static async verify<TClaims extends Record<string, unknown> = Record<string, unknown>>(
     jws: string,
     keyOrGetKey: LaneCryptoKey | JWTVerifyGetKey,
-    expectedTypOrOptions?: string | {expectedTyp?: string; now?: () => number},
+    expectedTypOrOptions?: string | {expectedTyp?: string; expectedIssuer?: string; requireExp?: boolean; now?: () => number},
   ): Promise<VerifiedMandateRecord<TClaims>> {
-    const expectedTyp =
-      typeof expectedTypOrOptions === 'string' ? expectedTypOrOptions : expectedTypOrOptions?.expectedTyp;
-    const currentDate =
-      typeof expectedTypOrOptions === 'object' && expectedTypOrOptions?.now
-        ? new Date(expectedTypOrOptions.now() * 1000)
-        : undefined;
+    const opts = typeof expectedTypOrOptions === 'object' && expectedTypOrOptions !== null ? expectedTypOrOptions : undefined;
+    const expectedTyp = typeof expectedTypOrOptions === 'string' ? expectedTypOrOptions : opts?.expectedTyp;
+    const expectedIssuer = opts?.expectedIssuer;
+    const requireExp = opts?.requireExp !== false;
+    const currentDate = opts?.now ? new Date(opts.now() * 1000) : undefined;
     const verifyOpts = {
       algorithms: [...ALLOWED_SIG_ALGS],
+      requiredClaims: requireExp ? ['iss', 'exp'] : ['iss'],
       ...(expectedTyp ? {typ: expectedTyp} : {}),
+      ...(expectedIssuer ? {issuer: expectedIssuer} : {}),
       ...(currentDate ? {currentDate} : {}),
     };
     const res =
@@ -418,6 +420,9 @@ export abstract class AP2Mandate<TKind extends string = string> {
         ? await jwtVerify(jws, keyOrGetKey, verifyOpts)
         : await jwtVerify(jws, keyOrGetKey, verifyOpts);
     const payload = res.payload as Record<string, unknown>;
+    if (typeof payload.iss !== 'string' || payload.iss.trim() === '') {
+      throw new RangeError('verified mandate iss must be a non-empty string');
+    }
     const rawExt =
       payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)
         ? normalizeJsonExtensions(payload.extensions as Record<string, unknown>, 'verified mandate extensions')

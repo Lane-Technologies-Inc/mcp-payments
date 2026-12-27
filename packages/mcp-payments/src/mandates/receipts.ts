@@ -3,7 +3,7 @@
  * mandates, with their protobuf conversions.
  */
 
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../lib/web-crypto.js';
 import type {JsonObject, MessageInitShape} from '@bufbuild/protobuf';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
 import type {ChargeUsage as ProtoChargeUsage, ChargeUsageSchema} from '@getonlane/mcp-payments-proto/common/v1';
@@ -227,12 +227,14 @@ type OrderSettlementRollup = {
 const isUnitName = (v: unknown): v is string =>
   typeof v === 'string' && v.length >= 1 && v.length <= MAX_BILLING_UNIT_LENGTH && v.trim() === v;
 
+const SHA256_HASH_RE = /^sha256:[0-9a-f]{64}$/;
+
 /** Answers the `sha256:<64 hex>` hash of `final_total_cents` and `line_totals`. */
-export function computeOrderChargesHash(input: {
+export async function computeOrderChargesHash(input: {
   final_total_cents: number;
   line_totals: readonly OrderLineTotal[];
-}): string {
-  return `sha256:${createHash('sha256').update(stableJson({final_total_cents: input.final_total_cents, line_totals: input.line_totals})).digest('hex')}`;
+}): Promise<string> {
+  return `sha256:${await sha256Hex(stableJson({final_total_cents: input.final_total_cents, line_totals: input.line_totals}))}`;
 }
 
 /** Answers what is wrong with the settlement fields, or `null` when they agree or are all absent. */
@@ -285,9 +287,8 @@ function validateOrderRollup(input: {
   if (sum !== final_total_cents) {
     return `OrderConfirmationMandate final_total_cents (${final_total_cents}) does not match sum of line_totals (${sum})`;
   }
-  const expectedHash = computeOrderChargesHash({final_total_cents, line_totals});
-  if (charges_hash !== expectedHash) {
-    return 'OrderConfirmationMandate charges_hash does not match canonical line_totals';
+  if (typeof charges_hash !== 'string' || !SHA256_HASH_RE.test(charges_hash)) {
+    return 'OrderConfirmationMandate charges_hash must be sha256:<64 hex>';
   }
   return null;
 }
@@ -296,10 +297,10 @@ function validateOrderRollup(input: {
  * Answers the final settlement of `lineItems` and their charge `receipts`, with one total per billable line. A
  * recurring line, and a fixed line with no charge, settle at what is due now less their discounts.
  */
-export function computeOrderRollup(
+export async function computeOrderRollup(
   lineItems: readonly LineItem[],
   receipts: readonly ChargeReceipt[],
-): OrderSettlementRollup {
+): Promise<OrderSettlementRollup> {
   const byLine = new Map<string | undefined, ChargeReceipt[]>();
   for (const r of receipts) {
     const list = byLine.get(r.line_item_id) ?? [];
@@ -352,7 +353,7 @@ export function computeOrderRollup(
     }
   }
   const final_total_cents = lineTotals.reduce((s, l) => s + l.amount_cents, 0);
-  const charges_hash = computeOrderChargesHash({final_total_cents, line_totals: lineTotals});
+  const charges_hash = await computeOrderChargesHash({final_total_cents, line_totals: lineTotals});
   return {final_total_cents, line_totals: lineTotals, charges_hash};
 }
 
@@ -454,6 +455,26 @@ export class OrderConfirmationMandate extends AP2Mandate<'order_confirmation'> {
     return this.explicitCheckoutId ?? this.checkout_id;
   }
 
+  /** Verifies that `charges_hash` equals the SHA-256 of `final_total_cents` and `line_totals` when present. */
+  async verifyOrderRollupHash(): Promise<void> {
+    if (this.final_total_cents === undefined || this.line_totals === undefined || this.charges_hash === undefined) return;
+    const expected = await computeOrderChargesHash({
+      final_total_cents: this.final_total_cents,
+      line_totals: this.line_totals,
+    });
+    if (this.charges_hash !== expected) {
+      throw new RangeError('OrderConfirmationMandate charges_hash does not match canonical line_totals');
+    }
+  }
+
+  static async create(
+    init: ConstructorParameters<typeof OrderConfirmationMandate>[0],
+  ): Promise<OrderConfirmationMandate> {
+    const order = new OrderConfirmationMandate(init);
+    await order.verifyOrderRollupHash();
+    return order;
+  }
+
   static from(
     input: OrderConfirmationMandate | ConstructorParameters<typeof OrderConfirmationMandate>[0],
   ): OrderConfirmationMandate {
@@ -468,29 +489,38 @@ export class OrderConfirmationMandate extends AP2Mandate<'order_confirmation'> {
   static async verifyJws(
     jws: string,
     verifyKey: LaneCryptoKey | JWTVerifyGetKey,
-    options?: {now?: () => number},
+    options?: {expectedIssuer?: string; requireExp?: boolean; now?: () => number},
   ): Promise<OrderConfirmationMandate> {
     const currentDate = options?.now ? new Date(options.now() * 1000) : undefined;
+    const requiredClaims = options?.requireExp ? ['iss', 'iat', 'exp'] : ['iss', 'iat'];
     const {payload} = await jwtVerify(jws, verifyKey as LaneCryptoKey, {
       algorithms: [...ALLOWED_SIG_ALGS],
       typ: 'ap2+order+jwt',
+      requiredClaims,
+      ...(options?.expectedIssuer ? {issuer: options.expectedIssuer} : {}),
       ...(currentDate ? {currentDate} : {}),
     });
-    return new OrderConfirmationMandate({
+    if (typeof payload.iss !== 'string' || payload.iss.trim() === '') {
+      throw new RangeError('OrderConfirmationMandate iss must be a non-empty string');
+    }
+    const order = new OrderConfirmationMandate({
       ...(payload as unknown as ConstructorParameters<typeof OrderConfirmationMandate>[0]),
       jws,
     });
+    await order.verifyOrderRollupHash();
+    return order;
   }
 }
 
 /**
- * Verifies the signature and the `typ` of an order confirmation JWS, and its `exp` when it has one, and answers the
- * `OrderConfirmationMandate`. `options.now` answers Unix seconds and replaces the clock.
+ * Verifies the signature, `typ`, `iss` (matching `expectedIssuer` when given) and `iat` of an order confirmation JWS,
+ * and its `exp` when present (or required when `requireExp` is true), and answers the `OrderConfirmationMandate`.
+ * `options.now` answers Unix seconds and replaces the clock.
  */
 export async function verifyOrderConfirmationJws(
   jws: string,
   verifyKey: LaneCryptoKey | JWTVerifyGetKey,
-  options?: {now?: () => number},
+  options?: {expectedIssuer?: string; requireExp?: boolean; now?: () => number},
 ): Promise<OrderConfirmationMandate> {
   return OrderConfirmationMandate.verifyJws(jws, verifyKey, options);
 }

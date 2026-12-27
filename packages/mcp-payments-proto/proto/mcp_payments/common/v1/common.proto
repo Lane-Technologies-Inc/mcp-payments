@@ -56,6 +56,9 @@ enum RefusalCode {
   // now asks for: the cart maximum plus the sales tax that the processor
   // quoted. Read the checkout again and sign a mandate for its total.
   REFUSAL_CODE_BUDGET_BELOW_TOTAL = 32;
+  // The idempotency key already names a recorded charge on the checkout, and
+  // this charge differs from it in its line item, amount, usage or discount.
+  REFUSAL_CODE_IDEMPOTENCY_KEY_REUSED = 33;
 }
 
 // The refusal of a request. A business refusal is an answer, not an error:

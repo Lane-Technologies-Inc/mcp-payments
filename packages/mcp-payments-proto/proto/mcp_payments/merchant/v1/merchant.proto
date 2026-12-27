@@ -67,9 +67,21 @@ service CheckoutService {
   rpc GetCheckoutMandateGraph(GetCheckoutMandateGraphRequest) returns (GetCheckoutMandateGraphResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse);
-  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse);
-  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse);
+  // A repeat with the same order id answers the stored close and captures
+  // nothing again.
+  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // A repeat on a cancelled checkout answers the cancel and releases nothing
+  // again.
+  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // A repeat with the proof hash and the metadata of the stored delivery
+  // attestation answers that attestation and signs no other.
+  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
   // Submit or adjust variable line item prices (or a budget-only checkout's
   // expected total or budget ceiling) on an authorized checkout without
   // emitting a billing event. A repeat of the idempotency key of a top-up that

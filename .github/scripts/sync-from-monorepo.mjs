@@ -184,7 +184,9 @@ export function verifyStagedTreeHygiene(stagedDir) {
         ? line.replace(/'@supabase\/(?:ssr)?'|'supabase'/g, "''")
         : sdkPath === 'fixtures/recipes.fixture.ts'
           ? line.replace("'../recipes/auth/supabase.js'", "''")
-          : line;
+          : sdkPath === 'README.md' || sdkPath === 'CHANGELOG.md'
+            ? line.replace(/`supabase`/g, '``')
+            : line;
       const idMatch = INTERNAL_IDENTIFIER_RE.exec(checked);
       if (idMatch) {
         findings.push(`${rel}:${i + 1} contains internal identifier (${idMatch[0]})`);

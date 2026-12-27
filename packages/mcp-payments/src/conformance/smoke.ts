@@ -116,7 +116,7 @@ function expectThrows(fn: () => unknown, match: RegExp | (new (...args: never[])
 
 async function expectRejects(
   promise: Promise<unknown>,
-  match: new (...args: never[]) => Error,
+  match: RegExp | (new (...args: never[]) => Error),
   detail: string,
 ): Promise<void> {
   let caught: unknown = null;
@@ -128,6 +128,11 @@ async function expectRejects(
     caught = err;
   }
   if (!threw) throw new CheckFailed(detail);
+  if (match instanceof RegExp) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (!match.test(msg)) throw new CheckFailed(`${detail} (got "${msg}")`);
+    return;
+  }
   if (!(caught instanceof match)) {
     throw new CheckFailed(`${detail} (got ${caught instanceof Error ? caught.name : String(caught)})`);
   }
@@ -219,7 +224,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         },
       };
       const hooked = createLanePayments({clientId, clientSecret, resource, signer, fetchImpl: refuseFetch});
-      const signed = await hooked.signMandate(new SmokeMandate({iss: resource.href}));
+      const signed = await hooked.signMandate(new SmokeMandate({iss: resource.href, exp: Math.floor(Date.now() / 1000) + 300}));
       const verified = await AP2Mandate.verify(signed.jws!, signingKeys.publicKey, 'smoke+jwt');
       expectThat(verified.kid === signingKeys.kid, 'AP2Mandate.verify returned a different kid');
       expectThat(
@@ -232,8 +237,8 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
       expectThat(typeof handle.freeze === 'function' && typeof handle.checkout === 'function', 'a Quote handle has no freeze or checkout');
       expectThat(!('freeze' in lane.as(null)) && !('checkout' in lane.as(null)), 'lane.as(null) exposed a second freeze or checkout');
       expectThat(!('freeze' in lane.asMerchant()), 'lane.asMerchant() exposed freeze');
-      expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: `whsec_${'A'.repeat(32)}`}), /webhook-id/, 'verifyWebhook did not require webhook-id');
-      expectThrows(() => verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
+      await expectRejects(verifyWebhook({rawBody: '{}', headers: {}, secret: `whsec_${'A'.repeat(32)}`}), /webhook-id/, 'verifyWebhook did not require webhook-id');
+      await expectRejects(verifyWebhook({rawBody: '{}', headers: {}, secret: 'whsec_smoke'}), TypeError, 'verifyWebhook did not reject short secret');
       await expectRejects(lane.webhooks.handle({rawBody: '{}', headers: {}}), TypeError, 'webhooks.handle without secret did not reject with TypeError');
       expectThat(
         createLanePayments({resource, headers: {'x-custom-auth': 'smoke'}, fetchImpl: refuseFetch}).capability().version === '1.0',
@@ -250,7 +255,7 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
   );
 
   checks.push(
-    await runSmokeCheck('smoke.line_items_and_pricing', () => {
+    await runSmokeCheck('smoke.line_items_and_pricing', async () => {
       const lineItem = defineLineItem({id: 'smoke', title: 'Smoke check'});
       expectThat(lineItem.id === 'smoke', 'defineLineItem did not preserve id');
       const promo = new DiscountLineItem({id: 'promo-smoke', title: '$1 off', appliesToLineItemId: 'smoke'});
@@ -302,9 +307,9 @@ export async function runSmokeChecks(): Promise<ConformanceReport> {
         : never = true;
       expectThat(sessionAnswers, 'Quote return type mismatch');
       expectThrows(() => new RecurringPrice({amount_cents: 0, frequency: 'MONTHLY'}), RangeError, 'RecurringPrice accepted zero');
-      expectThat(computeProofHash({b: 1, a: 2}) === computeProofHash('{"a":2,"b":1}'), 'computeProofHash JSON canonicalization mismatch');
-      expectThat(computeProofHash(new TextEncoder().encode('1Z999')) === computeProofHash('1Z999'), 'computeProofHash bytes/string mismatch');
-      const buyerId = extractBuyerId({
+      expectThat((await computeProofHash({b: 1, a: 2})) === (await computeProofHash('{"a":2,"b":1}')), 'computeProofHash JSON canonicalization mismatch');
+      expectThat((await computeProofHash(new TextEncoder().encode('1Z999'))) === (await computeProofHash('1Z999')), 'computeProofHash bytes/string mismatch');
+      const buyerId = await extractBuyerId({
         mandate: {iss: 'https://wallet.example', sub: 'usr_1'},
         merchantOrigin: new URL('https://shop.example'),
       });

@@ -142,7 +142,7 @@ Do these before you use a live credential (`mcps_live_...`):
    one job for that checkout and answers its `job_id`. A repeat answers the same job.
 3. `get_audit` advances the job one step for each poll. On `completed` it calls
    `emitCharge({checkoutId, lineItemId, idempotencyKey})`, then
-   `close({checkoutId, orderId, proofHash: computeProofHash(report)})`. On `failed` it calls
+   `close({checkoutId, orderId, proofHash: await computeProofHash(report)})`. On `failed` it calls
    `cancel({checkoutId, reason})`.
 4. After a delivered audit, `newCheckout: true` makes the next audit of the same site a new purchase.
 

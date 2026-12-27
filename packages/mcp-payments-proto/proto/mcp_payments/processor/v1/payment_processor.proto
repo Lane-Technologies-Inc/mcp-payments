@@ -47,13 +47,22 @@ service CheckoutService {
   // optional `DeliveryAttestationMandate` JWS, settling fixed lines and
   // capturing accrued charges. Both mandates must verify against the merchant's
   // JWKS and commit to the checkout's `checkout_id` and `cart_hash` (refuse
-  // with `REFUSAL_CODE_QUOTE_CHANGED` on mismatch).
-  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse);
-  // Cancel a checkout that has no order and release the hold.
-  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse);
+  // with `REFUSAL_CODE_QUOTE_CHANGED` on mismatch). A repeat with the same
+  // order id answers the stored close and captures nothing again.
+  rpc CloseCheckout(CloseCheckoutRequest) returns (CloseCheckoutResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Cancel a checkout that has no order and release the hold. A repeat on a
+  // cancelled checkout answers the cancel and releases nothing again.
+  rpc CancelCheckout(CancelCheckoutRequest) returns (CancelCheckoutResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
   // Attach a later merchant-signed `DeliveryAttestationMandate` JWS to a
   // closed checkout. Must match the checkout's `checkout_id` and `cart_hash`.
-  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse);
+  // A repeat with the same attestation answers updated idempotently.
+  rpc UpdateCheckoutReceipt(UpdateCheckoutReceiptRequest) returns (UpdateCheckoutReceiptResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
   // Submit or adjust variable line item prices (or a budget-only checkout's
   // expected total or budget ceiling) without recording a billing event. The
   // processor updates its internal authorization hold silently when covered by

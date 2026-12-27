@@ -90,7 +90,7 @@ describe('multi-service-processor example', () => {
     const lineItems = [{id: 'report', version: 1, title: 'Report', quantity: 1, price: price.fixed(900)}];
     const acceptedProcessors = [splitProvider.keys!.issuer];
     const acceptedWallets = ['https://wallet.template.example'];
-    const cartHash = computeCartHash({resource: RESOURCE.href, checkoutId, sessionOwner: 'buyer_1', toolCall, lineItems, maximumTotalCents: 900, expectedTotalCents: 900, acceptedProcessors, acceptedWallets});
+    const cartHash = await computeCartHash({resource: RESOURCE.href, checkoutId, sessionOwner: 'buyer_1', toolCall, lineItems, maximumTotalCents: 900, expectedTotalCents: 900, acceptedProcessors, acceptedWallets});
     const cartJws = await new SignJWT({
       iss: RESOURCE.href, sub: 'buyer_1', jti: 'cm_tpl', iat: now, exp: now + 900, checkout_id: checkoutId, cart_hash: cartHash, currency: 'USD',
       tool_call: toolCall, accepted_processors: acceptedProcessors, accepted_wallets: acceptedWallets, maximum_total_cents: 900, expected_total_cents: 900, line_items: lineItems,

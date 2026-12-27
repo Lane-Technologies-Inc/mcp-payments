@@ -158,6 +158,15 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
       'PaymentReceiptMandate', 'PersistedMandateRecord', 'VerifiedMandateRecord',
     ],
   },
+  './quote': {
+    values: ['agentResult', 'computeProofHash', 'createLanePayments'],
+    types: [
+      'AgentAnswer', 'CallerIdentity', 'CallerQuotes', 'CancelledSubscription', 'Charged', 'DeliverOptions', 'Ended',
+      'FixedPrice', 'LanePayments', 'LaneQuotesConfig', 'McpToolResult', 'MeteredPrice', 'Paid', 'PaidLine',
+      'PaidToolDefinition', 'PaidToolLine', 'PaidToolPrice', 'QuoteHandle', 'QuoteItem', 'QuoteLine', 'QuoteSnapshot', 'QuoteStatus', 'Receipt',
+      'RecurringPrice', 'Refusal', 'Started', 'ToolPrice', 'VariablePrice',
+    ],
+  },
   './signing': {
     values: ['Ap2CryptoError', 'exportPublicJwks', 'generateLaneKeyPair'],
     types: ['LaneCryptoKey', 'LaneKeyPair', 'SignerConfig'],
@@ -199,6 +208,8 @@ const SURFACE: Record<string, {values: readonly string[]; types: readonly string
 };
 
 const OPTION_FIELDS: Record<string, readonly string[]> = {
+  DeliverOptions: ['budgetCents', 'close', 'lines', 'unit'],
+  LaneQuotesConfig: ['clientId', 'clientSecret', 'fetchImpl', 'headers', 'provider', 'resolveCallId', 'resolveCaller', 'resource', 'variableBudget'],
   AP2MandateBaseInit: ['aud', 'checkoutId', 'exp', 'extensions', 'iat', 'id', 'iss', 'jti', 'jws', 'links', 'mandate_links', 'sub'],
   CancelCheckoutOptions: ['checkoutId', 'content', 'reason'],
   CancelSubscriptionOptions: ['checkoutId', 'content', 'lineItemId'],
@@ -320,13 +331,14 @@ function declaredFields(symbol: ts.Symbol): string[] {
 }
 
 describe('the public surface exports only what a merchant passes, receives, implements or verifies', () => {
-  it('exports only the root, ./ap2, ./signing, ./providers, ./providers/conformance and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
+  it('exports only the root, ./ap2, ./quote, ./signing, ./providers, ./providers/conformance and package.json with no cross-boundary ./protocol or ./interfaces backdoors', () => {
     expect(Object.keys(pkg.exports).sort()).toEqual([
       '.',
       './ap2',
       './package.json',
       './providers',
       './providers/conformance',
+      './quote',
       './signing',
     ]);
     expect(publicBarrels.map((b) => b.subpath).sort()).toEqual(Object.keys(SURFACE).sort());

@@ -3,6 +3,7 @@
  */
 
 import {MAX_EXTENSIONS_BYTES, MAX_EXTENSIONS_DEPTH} from '../definitions.js';
+import {utf8ByteLength} from './web-crypto.js';
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -97,6 +98,12 @@ const FORBIDDEN_EXTENSION_PCI_KEYS = new Set([
   'securitycode',
 ]);
 
+const FORBIDDEN_PROTOTYPE_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 function normalizeJsonValue(value: unknown, path: string, depth: number, seen: Set<object>): JsonValue {
   if (depth > MAX_EXTENSIONS_DEPTH) {
     throw new RangeError(`${path} exceeds maximum nesting depth (${MAX_EXTENSIONS_DEPTH})`);
@@ -123,6 +130,9 @@ function normalizeJsonValue(value: unknown, path: string, depth: number, seen: S
     const out: Record<string, JsonValue> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v === undefined) continue;
+      if (FORBIDDEN_PROTOTYPE_KEYS.has(k)) {
+        throw new RangeError(`${path}.${k} is forbidden (reserved prototype key)`);
+      }
       if (FORBIDDEN_EXTENSION_PCI_KEYS.has(k.toLowerCase())) {
         throw new RangeError(`${path}.${k} is forbidden (raw card credentials must never enter JSON extensions)`);
       }
@@ -135,8 +145,8 @@ function normalizeJsonValue(value: unknown, path: string, depth: number, seen: S
 }
 
 /**
- * Validates and clones an extensions map. Throws for a value that is not JSON, a map over the depth or byte limit, and
- * a key that names raw card data. Answers `undefined` for a map with no members.
+ * Validates and clones an extensions map. Throws for a value that is not JSON, a map over the depth or byte limit, a
+ * reserved prototype key, and a key that names raw card data. Answers `undefined` for a map with no members.
  */
 export function normalizeJsonExtensions(
   raw: JsonExtensions | Record<string, unknown> | undefined,
@@ -153,6 +163,9 @@ export function normalizeJsonExtensions(
     if (v === undefined) continue;
     const key = k.trim();
     if (!key) throw new RangeError(`${contextName} keys must be non-empty`);
+    if (FORBIDDEN_PROTOTYPE_KEYS.has(key)) {
+      throw new RangeError(`${contextName}["${key}"] is forbidden (reserved prototype key)`);
+    }
     if (FORBIDDEN_EXTENSION_PCI_KEYS.has(key.toLowerCase())) {
       throw new RangeError(`${contextName}["${key}"] is forbidden (raw card credentials must never enter JSON extensions)`);
     }
@@ -160,7 +173,7 @@ export function normalizeJsonExtensions(
     hasKeys = true;
   }
   if (!hasKeys) return undefined;
-  const bytes = Buffer.byteLength(stableJson(out), 'utf8');
+  const bytes = utf8ByteLength(stableJson(out));
   if (bytes > MAX_EXTENSIONS_BYTES) {
     throw new RangeError(`${contextName} serialized size (${bytes} bytes) exceeds ${MAX_EXTENSIONS_BYTES} bytes`);
   }

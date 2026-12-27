@@ -48,7 +48,7 @@ describe('the nda-draft template', () => {
     expect(draft).toMatchObject({parties: [TERMS.party_a, TERMS.party_b], term_months: 24, governing_law: 'the State of Delaware'});
     const held = processor.only();
     expect(held.charges.map((c) => [c.lineItemId, c.amountCents])).toEqual([[NDA.id, NDA_PRICE_CENTS]]);
-    expect(held.closed?.proofHash).toBe(computeProofHash({content: result.content, structuredContent: (result.structuredContent ?? null) as never}));
+    expect(held.closed?.proofHash).toBe(await computeProofHash({content: result.content, structuredContent: (result.structuredContent ?? null) as never}));
   });
 
   it('writes a complete, deterministic agreement from the terms alone', () => {

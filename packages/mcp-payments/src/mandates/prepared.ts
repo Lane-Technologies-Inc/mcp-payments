@@ -42,6 +42,21 @@ function mismatch<B extends Built>(
   return more?.(built);
 }
 
+async function mismatchAsync<B extends Built>(
+  prepared: PreparedMandate,
+  build: (claims: never) => B,
+  issuers: readonly string[],
+  fields: Readonly<Record<string, unknown>>,
+  more?: (built: B) => Promise<string | undefined>,
+): Promise<string | undefined> {
+  const built = build(prepared.claims as never);
+  if (prepared.jwtType !== built.jwtType) return 'jwt_type';
+  if (!issuers.includes(prepared.claims.iss as string)) return 'iss';
+  for (const [k, v] of Object.entries(fields)) if (stableJson(prepared.claims[k]) !== stableJson(v)) return k;
+  if (stableJson(built.toJwtClaims()) !== stableJson(prepared.claims)) return 'claims';
+  return more ? await more(built) : undefined;
+}
+
 /**
  * Answers the first field of a prepared charge receipt that does not equal the `EmitCharge` call, or `undefined`. It
  * checks `amountCents` and `discountCents` only when the call gives them. Throws `TypeError` for claims that build no
@@ -76,16 +91,25 @@ export function chargeReceiptMismatch(
 }
 
 /** Answers the first field of a prepared order confirmation that does not equal the `CloseCheckout` call, or `undefined`. */
-export function orderConfirmationMismatch(
+export async function orderConfirmationMismatch(
   prepared: PreparedMandate,
   call: {issuers: readonly string[]; checkoutId: string; orderId: string; proofHash?: string; metadata?: ReceiptMetadata},
-): string | undefined {
-  return mismatch(prepared, (c: ConstructorParameters<typeof OrderConfirmationMandate>[0]) => new OrderConfirmationMandate(c), call.issuers, {
-    checkout_id: call.checkoutId,
-    order_id: call.orderId,
-    proof_hash: call.proofHash || undefined,
-    metadata: normalizeReceiptMetadata(call.metadata),
-  });
+): Promise<string | undefined> {
+  return mismatchAsync(
+    prepared,
+    (c: ConstructorParameters<typeof OrderConfirmationMandate>[0]) => new OrderConfirmationMandate(c),
+    call.issuers,
+    {
+      checkout_id: call.checkoutId,
+      order_id: call.orderId,
+      proof_hash: call.proofHash || undefined,
+      metadata: normalizeReceiptMetadata(call.metadata),
+    },
+    async (order) => {
+      await order.verifyOrderRollupHash();
+      return undefined;
+    },
+  );
 }
 
 /**
@@ -149,7 +173,7 @@ export const UNSIGNABLE_PRICE_ID =
  * prepared line that holds a stored price never passes. The SDK cannot read the stored price, so it signs no amount that
  * Lane alone set. Throws `RangeError` for a line price that its class refuses.
  */
-export function cartMandateMismatch(
+export async function cartMandateMismatch(
   prepared: PreparedMandate,
   call: {
     resource: string;
@@ -168,13 +192,13 @@ export function cartMandateMismatch(
     quoteExtensions?: JsonExtensions;
     expiresInSeconds?: number;
   },
-): string | undefined {
-  return mismatch(
+): Promise<string | undefined> {
+  return mismatchAsync(
     prepared,
     (c: ConstructorParameters<typeof CartMandate>[0]) => new CartMandate(c),
     [call.resource],
     {sub: call.sub, currency: CURRENCY},
-    (cart) => {
+    async (cart) => {
       if (typeof cart.iat !== 'number' || !Number.isSafeInteger(cart.iat) || cart.iat <= 0) return 'iat';
       if (typeof cart.exp !== 'number' || !Number.isSafeInteger(cart.exp) || cart.exp <= cart.iat) return 'exp';
       const lifetime = cart.exp - cart.iat;
@@ -228,7 +252,7 @@ export function cartMandateMismatch(
         const expectedDesc = call.description.trim() || undefined;
         if (cart.description !== expectedDesc) return 'description';
       }
-      const integrity = verifyCartMandateIntegrity(cart);
+      const integrity = await verifyCartMandateIntegrity(cart);
       if (!integrity.ok) return integrity.code === 'quote_changed' ? 'cart_hash' : 'claims';
       const stored = cart.line_items.findIndex((p) => p.extensions?.[STORED_PRICE_EXTENSION] !== undefined);
       if (stored >= 0) return `line_items[${stored}].extensions.${STORED_PRICE_EXTENSION}`;

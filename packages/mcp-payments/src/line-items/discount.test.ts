@@ -42,7 +42,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     }
   });
 
-  it('constructs DiscountLineItem with a required non-empty appliesToLineItemId that cannot equal id', () => {
+  it('constructs DiscountLineItem with a required non-empty appliesToLineItemId that cannot equal id', async () => {
     const promo = new DiscountLineItem({
       id: 'promo-spring',
       title: 'Spring $5 Off',
@@ -57,7 +57,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
       title: 'Spring $5 Off',
       appliesToLineItemId: 'other',
     });
-    expect(lineItemHash(promo)).not.toBe(lineItemHash(promoOtherTarget));
+    expect(await lineItemHash(promo)).not.toBe(await lineItemHash(promoOtherTarget));
 
     expect(() => new DiscountLineItem({id: 'p1', title: 'Bad', appliesToLineItemId: ''})).toThrow(TypeError);
     expect(() => new DiscountLineItem({id: 'p1', title: 'Bad', appliesToLineItemId: '   '})).toThrow(TypeError);
@@ -133,7 +133,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     expect(quoteDiscountRefusal(excessive.lineItems)).toMatch(/exceed its price/);
   });
 
-  it('round-trips DiscountPrice, DiscountLineItem, and LineItem across protobuf and CartMandate integrity checks', () => {
+  it('round-trips DiscountPrice, DiscountLineItem, and LineItem across protobuf and CartMandate integrity checks', async () => {
     const report = defineLineItem({id: 'report', title: 'Executive report'});
     const promo = new DiscountLineItem({id: 'promo-5', title: '$5 Off', appliesToLineItemId: 'report'});
     const discount = new DiscountPrice({amount_cents: -500});
@@ -148,7 +148,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     expect(defBack).toBeInstanceOf(DiscountLineItem);
     expect((defBack as DiscountLineItem).appliesToLineItemId).toBe('report');
 
-    const uploadWire = wire(LineItemUploadSchema, lineItemFields(promo));
+    const uploadWire = wire(LineItemUploadSchema, await lineItemFields(promo));
     const uploadBack = lineItemOf(uploadWire);
     expect(uploadBack).toBeInstanceOf(DiscountLineItem);
     expect((uploadBack as DiscountLineItem).appliesToLineItemId).toBe('report');
@@ -199,7 +199,7 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
     ).toThrow(RangeError);
 
     const toolCall = {tool_name: 'buy', args_hash: '0'.repeat(64)};
-    const cartHash = computeCartHash({
+    const cartHash = await computeCartHash({
       resource: 'https://shop.example/mcp',
       checkoutId: 'chk_disc_1',
       sessionOwner: 'buyer_1',
@@ -222,6 +222,6 @@ describe('DiscountPrice and DiscountLineItem primitives', () => {
       currency: 'USD',
       accepted_processors: ['https://pay.example/client'],
     });
-    expect(verifyCartMandateIntegrity(mandate)).toEqual({ok: true, cartHash});
+    expect(await verifyCartMandateIntegrity(mandate)).toEqual({ok: true, cartHash});
   });
 });

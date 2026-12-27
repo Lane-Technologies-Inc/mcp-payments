@@ -45,6 +45,10 @@
       "types": "./dist/ap2.d.ts",
       "default": "./dist/ap2.js"
     },
+    "./quote": {
+      "types": "./dist/quote.d.ts",
+      "default": "./dist/quote.js"
+    },
     "./signing": {
       "types": "./dist/signing.d.ts",
       "default": "./dist/signing.js"

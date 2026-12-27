@@ -50,9 +50,11 @@ function parseHandlerMap(handlers: unknown): Array<readonly [WebhookEventKey, An
   return entries;
 }
 
-const failed = (err: unknown): WebhookAnswer => ({
+const INTERNAL_WEBHOOK_ERROR = 'Internal webhook handler error';
+
+const failed = (_err?: unknown): WebhookAnswer => ({
   status: 500,
-  error: err instanceof Error ? err.message : 'the webhook handler threw',
+  error: INTERNAL_WEBHOOK_ERROR,
 });
 
 /**
@@ -110,7 +112,7 @@ export class WebhookHandler<TActions extends boolean = false> {
     }
     let verified: VerifiedWebhook | null;
     try {
-      verified = verifyWebhook({rawBody: input.rawBody, headers: input.headers, secret: this.#secret});
+      verified = await verifyWebhook({rawBody: input.rawBody, headers: input.headers, secret: this.#secret});
     } catch (err) {
       if (err instanceof TypeError) throw err;
       return {status: 400, error: (err as Error).message};

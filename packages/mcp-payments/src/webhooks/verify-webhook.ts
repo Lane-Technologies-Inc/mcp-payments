@@ -2,7 +2,7 @@
  * @file The Standard Webhooks check of a delivery, and the types of the webhook config and callbacks.
  */
 
-import {createHmac, timingSafeEqual} from 'node:crypto';
+import {base64Decode, hmacSha256Base64, timingSafeEqualBytes, utf8ByteLength, utf8Encode} from '../lib/web-crypto.js';
 import type {DisputeEvidenceFile, ProofEvidence, SubmitDisputeEvidenceResult} from '../checkout/delivery.js';
 import {WEBHOOK_EVENT_TYPES, type WebhookEventType} from '../definitions.js';
 import {readHeader, type HeaderRecord} from '../lib/common.js';
@@ -116,12 +116,18 @@ type VerifyInput = {
 };
 
 const TOLERANCE_SECONDS = 300;
+const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+const MAX_WEBHOOK_SIGNATURES = 16;
+const MAX_WEBHOOK_SIGNATURE_HEADER_CHARS = 4096;
 const SECRET_RE = /^whsec_((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/;
 
-function keysOf(secret: string | readonly string[]): Buffer[] {
+function keysOf(secret: string | readonly string[]): Uint8Array[] {
   const secrets = typeof secret === 'string' ? [secret] : secret;
-  const keys = secrets.map((s) => Buffer.from(SECRET_RE.exec(typeof s === 'string' ? s.trim() : '')?.[1] ?? '', 'base64'));
-  if (keys.length === 0 || keys.some((k) => k.length < 24 || k.length > 64)) {
+  const keys = secrets.map((s) => {
+    const match = SECRET_RE.exec(typeof s === 'string' ? s.trim() : '');
+    return match ? base64Decode(match[1]!) : new Uint8Array(0);
+  });
+  if (keys.length === 0 || keys.some((k) => k.byteLength < 24 || k.byteLength > 64)) {
     throw new TypeError('A webhook secret is whsec_ followed by the base64 of 24 to 64 random bytes');
   }
   return keys;
@@ -135,7 +141,7 @@ function headerOf(headers: WebhookHeaders, name: string): string {
   return text;
 }
 
-function verifiedId(input: VerifyInput): string {
+async function verifiedId(input: VerifyInput): Promise<string> {
   const keys = keysOf(input.secret);
   const id = headerOf(input.headers, 'webhook-id');
   const timestamp = headerOf(input.headers, 'webhook-timestamp');
@@ -144,10 +150,24 @@ function verifiedId(input: VerifyInput): string {
   const age = Math.floor((input.now ?? Date.now)() / 1000) - Number(timestamp);
   if (age > TOLERANCE_SECONDS) throw new Error(`The webhook-timestamp is more than ${TOLERANCE_SECONDS} seconds old`);
   if (age < -TOLERANCE_SECONDS) throw new Error(`The webhook-timestamp is more than ${TOLERANCE_SECONDS} seconds in the future`);
+  if (typeof input.rawBody !== 'string') throw new TypeError('Webhook rawBody must be a string');
+  if (utf8ByteLength(input.rawBody) > MAX_WEBHOOK_BODY_BYTES) {
+    throw new Error(`Webhook body exceeds ${MAX_WEBHOOK_BODY_BYTES} bytes`);
+  }
+  if (signatures.length > MAX_WEBHOOK_SIGNATURE_HEADER_CHARS) {
+    throw new Error(`The webhook-signature header exceeds ${MAX_WEBHOOK_SIGNATURES} signatures`);
+  }
+  const tokens = signatures.split(' ').filter((s) => s.length > 0);
+  if (tokens.length > MAX_WEBHOOK_SIGNATURES) {
+    throw new Error(`The webhook-signature header exceeds ${MAX_WEBHOOK_SIGNATURES} signatures`);
+  }
+  const given = tokens.filter((s) => s.startsWith('v1,')).map((s) => utf8Encode(s));
+  if (given.length === 0) {
+    throw new Error('No valid v1 signature in the webhook-signature header');
+  }
   const signed = `${id}.${timestamp}.${input.rawBody}`;
-  const expected = keys.map((key) => Buffer.from(`v1,${createHmac('sha256', key).update(signed, 'utf8').digest('base64')}`));
-  const given = signatures.split(' ').filter((s) => s.startsWith('v1,')).map((s) => Buffer.from(s));
-  if (!given.some((g) => expected.some((e) => g.length === e.length && timingSafeEqual(g, e)))) {
+  const expected = await Promise.all(keys.map(async (key) => utf8Encode(`v1,${await hmacSha256Base64(key, signed)}`)));
+  if (!given.some((g) => expected.some((e) => timingSafeEqualBytes(g, e)))) {
     throw new Error('No valid v1 signature in the webhook-signature header');
   }
   return id;
@@ -175,8 +195,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
  * field. The message never holds the secret, a signature or the body. Throws a `TypeError` for a secret of another
  * form.
  */
-export function verifyWebhook(input: VerifyInput): VerifiedWebhook | null {
-  const id = verifiedId(input);
+export async function verifyWebhook(input: VerifyInput): Promise<VerifiedWebhook | null> {
+  const id = await verifiedId(input);
   const body = jsonOf(input.rawBody);
   const bad = (field: string) => new Error(`Webhook body is not a Standard Webhooks envelope: missing or invalid ${field}`);
   if (!isRecord(body) || typeof body.type !== 'string' || body.type === '') throw bad('type');

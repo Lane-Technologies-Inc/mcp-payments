@@ -261,7 +261,7 @@ export async function templateProcessor(resource: URL) {
               ? {requested_buyer_fields: req.requiredBuyerFields.map((f) => buyerFieldCodec.fromProto(f, 'required_buyer_fields'))}
               : {}),
           } as const;
-          const cart = new CartMandate({...claims, cart_hash: new CartMandate(claims).computedCartHash()});
+          const cart = new CartMandate({...claims, cart_hash: await new CartMandate(claims).computedCartHash()});
           const clientResource = req.actor?.type.case === 'caller' ? req.actor.type.value.clientResource : undefined;
           held = {
             checkoutId,

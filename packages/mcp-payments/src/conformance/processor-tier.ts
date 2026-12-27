@@ -47,7 +47,7 @@ async function signedCart(ctx: ConformanceContext, key: LaneKeyPair, input: Cart
   const toolCall = {tool_name: 'conformance_tool', args_hash: ARGS_HASH};
   const cartHash =
     input.cartHashOverride ??
-    computeCartHash({
+    (await computeCartHash({
       resource: ctx.resource.href,
       checkoutId: input.checkoutId,
       sessionOwner: CALLER.sub,
@@ -56,7 +56,7 @@ async function signedCart(ctx: ConformanceContext, key: LaneKeyPair, input: Cart
       maximumTotalCents,
       expectedTotalCents,
       acceptedProcessors: [ctx.processorIssuer],
-    });
+    }));
   const cart = new CartMandate({
     iss: ctx.resource.href,
     sub: CALLER.sub,

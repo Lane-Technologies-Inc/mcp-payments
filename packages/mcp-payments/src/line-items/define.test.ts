@@ -36,9 +36,9 @@ describe('defineLineItem validates every input that has the full LineItemDefinit
     expect(defineLineItem(once)).toEqual(once);
   });
 
-  it('defines a line item with no kind, and hashes its id, title, version and fulfillment', () => {
+  it('defines a line item with no kind, and hashes its id, title, version and fulfillment', async () => {
     const lineItem = defineLineItem({id: 'sku-9', title: 'Sku'});
     expect(lineItem).toEqual({id: 'sku-9', version: 1, title: 'Sku', fulfillment: {}});
-    expect(lineItemHash(lineItem)).toBe('sha256:ef39f5dbe12b329238ce9091ebe7ba58eead405ccb04641124769b08d203c38c');
+    expect(await lineItemHash(lineItem)).toBe('sha256:ef39f5dbe12b329238ce9091ebe7ba58eead405ccb04641124769b08d203c38c');
   });
 });

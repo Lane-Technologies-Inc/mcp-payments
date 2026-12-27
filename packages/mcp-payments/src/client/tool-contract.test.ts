@@ -39,7 +39,7 @@ describe('a tool contract hash rides only on the wrapper that registered it', ()
     await run({ticker: 'AAPL'}, {caller: ALICE});
     await failureOf(payments.as(ALICE).quote('q_raw').freeze({tool: 'report', args: {ticker: 'AAPL'}, price: 500}));
     const [wrapped, raw] = hashes();
-    expect(wrapped).toBe(listedToolContractHash(RESOURCE, definition));
+    expect(wrapped).toBe(await listedToolContractHash(RESOURCE, definition));
     expect(raw ?? '').toBe('');
   });
 
@@ -53,7 +53,7 @@ describe('a tool contract hash rides only on the wrapper that registered it', ()
     await run({other: false}, {caller: ALICE});
     await run({other: true}, {caller: ALICE});
     const [own, other] = hashes();
-    expect(own).toBe(listedToolContractHash(RESOURCE, definition));
+    expect(own).toBe(await listedToolContractHash(RESOURCE, definition));
     expect(other ?? '').toBe('');
   });
 });

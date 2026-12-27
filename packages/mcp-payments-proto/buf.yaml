@@ -12,3 +12,7 @@ breaking:
     - FILE
   ignore:
     - proto/opentelemetry
+  ignore_only:
+    RPC_SAME_IDEMPOTENCY_LEVEL:
+      - proto/mcp_payments/merchant/v1/merchant.proto
+      - proto/mcp_payments/processor/v1/payment_processor.proto

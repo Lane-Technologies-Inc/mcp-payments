@@ -169,7 +169,7 @@ export function tool<Args, Ctx>(
   clientOf: (extra: Ctx) => CallerClient,
   definition: ToolDefinition,
   handler: ToolHandler<Args>,
-  contractHash: string,
+  contractHash: string | (() => Promise<string>),
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
     const client = clientOf(extra);
@@ -393,7 +393,7 @@ export function tool<Args, Ctx>(
     }
     const closed = await closeWithRetry(quote, {
       orderId: `ord_${checkoutId}`,
-      proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
+      proofHash: await computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
       content: output.content,
       ...(output.structuredContent ? {structuredContent: output.structuredContent} : {}),
     });

@@ -158,6 +158,65 @@ describe('the retry rule', () => {
     expect(urls).toHaveLength(1);
   });
 
+  const settling = () =>
+    laneMock((router) => {
+      router.service(CheckoutService, {
+        openCheckout: async () => ({outcome: {case: 'approvalRequired', value: {checkoutId: 'chk_1'}}}),
+        closeCheckout: async (req) => ({outcome: {case: 'closed', value: {checkoutId: req.checkoutId, orderId: req.orderId}}}),
+        cancelCheckout: async (req) => ({outcome: {case: 'cancelled', value: {checkoutId: req.checkoutId}}}),
+        updateCheckoutReceipt: async (req) => ({outcome: {case: 'delivered', value: {checkoutId: req.checkoutId}}}),
+      });
+    });
+
+  type Settling = (rpc: ReturnType<typeof rpcOver>) => Promise<{outcome: {case: string | undefined}}>;
+  it.each<[string, Settling, string]>([
+    ['OpenCheckout', (rpc) => rpc.checkout.openCheckout({checkoutId: 'chk_1', actor: ACTOR}), 'approvalRequired'],
+    ['CloseCheckout', (rpc) => rpc.checkout.closeCheckout({checkoutId: 'chk_1', actor: ACTOR, orderId: 'ord_chk_1'}), 'closed'],
+    ['CancelCheckout', (rpc) => rpc.checkout.cancelCheckout({checkoutId: 'chk_1', actor: ACTOR}), 'cancelled'],
+    ['UpdateCheckoutReceipt', (rpc) => rpc.checkout.updateCheckoutReceipt({checkoutId: 'chk_1', actor: ACTOR, proofHash: `sha256:${'a'.repeat(64)}`}), 'delivered'],
+  ])('retries %s after one unavailable answer because it is IDEMPOTENT', async (rpcName, call, answered) => {
+    const {fetch: ok} = settling();
+    const {fetch, urls} = failing(503, unavailable, ok);
+    const res = await settle(call(rpcOver(fetch)));
+    expect(res.outcome.case).toBe(answered);
+    expect(urls).toEqual([0, 1].map(() => `https://pay.getonlane.com/mcp_payments.merchant.v1.CheckoutService/${rpcName}`));
+  });
+
+  it('re-evaluates dynamic auth headers on each retry attempt so retries carry fresh tokens and drop stale headers', async () => {
+    const {fetch: ok} = served();
+    const seen: {auth: string | null; attemptHeader: string | null; firstOnly: string | null}[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seen.push({
+        auth: headers.get('authorization'),
+        attemptHeader: headers.get('x-attempt'),
+        firstOnly: headers.get('x-first-only'),
+      });
+      if (seen.length === 1) return new Response(JSON.stringify(unavailable), {status: 503, headers: {'content-type': 'application/json'}});
+      return ok(input, init);
+    }) as typeof fetch;
+    let calls = 0;
+    const rpc = processorClients(
+      channelFor(LANE_PROCESSOR, {
+        fetchImpl,
+        headers: () => {
+          calls++;
+          return {
+            authorization: `Bearer tok_${calls}`,
+            'x-attempt': String(calls),
+            ...(calls === 1 ? {'x-first-only': 'yes'} : {}),
+          };
+        },
+      }),
+    );
+    expect((await settle(rpc.checkout.getCheckout({checkoutId: 'chk_1', actor: ACTOR}))).outcome.case).toBe('read');
+    expect(calls).toBe(2);
+    expect(seen).toEqual([
+      {auth: 'Bearer tok_1', attemptHeader: '1', firstOnly: 'yes'},
+      {auth: 'Bearer tok_2', attemptHeader: '2', firstOnly: null},
+    ]);
+  });
+
   it('retries a write that carries an idempotency key, and an IDEMPOTENT rpc', async () => {
     const keyed = failing(503, unavailable);
     await settle(rpcOver(keyed.fetch).quote.addQuoteLine({quoteId: 'c', idempotencyKey: 'k1', actor: {type: {case: 'caller', value: {sub: 's'}}}})).catch(() => null);

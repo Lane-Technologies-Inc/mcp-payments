@@ -49,6 +49,10 @@
       "types": "./dist/wallet-v1.d.ts",
       "default": "./dist/wallet-v1.js"
     },
+    "./ledger/v1": {
+      "types": "./dist/ledger-v1.d.ts",
+      "default": "./dist/ledger-v1.js"
+    },
     "./registry/v1": {
       "types": "./dist/gen/mcp_payments/registry/v1/registry_pb.d.ts",
       "default": "./dist/gen/mcp_payments/registry/v1/registry_pb.js"

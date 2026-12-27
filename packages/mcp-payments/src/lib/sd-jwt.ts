@@ -6,13 +6,14 @@ import {decodeJwt, jwtVerify, type JWK, type JWTPayload, type JWTVerifyGetKey} f
 import {ALLOWED_SIG_ALGS} from '../definitions.js';
 import {base64urlSha256} from './common.js';
 import {Ap2CryptoError, type LaneCryptoKey} from './crypto.js';
+import {base64UrlDecodeString} from './web-crypto.js';
 
 const FORBIDDEN_DISCLOSURE_CLAIMS = new Set(['_sd', '...', '_sd_alg', '__proto__', 'constructor', 'prototype']);
 
 function decodeDisclosure(encoded: string): [string, string, unknown] {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    parsed = JSON.parse(base64UrlDecodeString(encoded));
   } catch (err) {
     throw new Ap2CryptoError('malformed base64url SD-JWT disclosure', {cause: err});
   }
@@ -118,7 +119,7 @@ export async function verifySdJwtMandate(
   }
   const disclosedClaims: Record<string, unknown> = {};
   for (const raw of rawDisclosures) {
-    const digest = base64urlSha256(raw);
+    const digest = await base64urlSha256(raw);
     if (!committed.has(digest)) throw new Ap2CryptoError('SD-JWT disclosure digest not committed in mandate _sd array');
     if (seen.has(digest)) throw new Ap2CryptoError('duplicate SD-JWT disclosure');
     seen.add(digest);
@@ -148,7 +149,7 @@ export async function verifySdJwtMandate(
       ignoreTimes: options.ignoreTimes === true,
     });
     const sdPrefix = trimmed.slice(0, trimmed.lastIndexOf('~') + 1);
-    if (kb.sd_hash !== base64urlSha256(sdPrefix)) {
+    if (kb.sd_hash !== (await base64urlSha256(sdPrefix))) {
       throw new Ap2CryptoError('KB-JWT sd_hash mismatch');
     }
     if (typeof kb.iat !== 'number' || !Number.isFinite(kb.iat) || (!options.ignoreTimes && Math.abs(nowSec - kb.iat) > (options.maxKbAgeSeconds ?? 600))) {

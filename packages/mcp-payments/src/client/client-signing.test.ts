@@ -74,7 +74,7 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
         const sub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
         const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
         const toolCall = {tool_name: req.toolBinding?.tool ?? '', args_hash: req.toolBinding?.argsHash ?? ''};
-        const cartHash = computeCartHash({
+        const cartHash = await computeCartHash({
           resource: RESOURCE.href,
           checkoutId: 'chk_sig_1',
           sessionOwner: sub,
@@ -147,8 +147,8 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
                 currency: verified.currency,
                 line_items: verified.line_items,
                 accepted_processors: [{processor_client_id: PROCESSOR, name: 'Lane Pay'}],
-                checkout_url: 'https://pay.example/checkouts/chk.cap',
-                wallets: [{wallet_id: 'lane', name: 'Lane Wallet', checkout_url: 'https://pay.example/checkouts/chk.cap', tool: 'lane_wallet.approve_checkout'}],
+                checkout_url: 'https://pay.getonlane.com/checkouts/chk.cap',
+                wallets: [{wallet_id: 'lane', name: 'Lane Wallet', checkout_url: 'https://pay.getonlane.com/checkouts/chk.cap', tool: 'lane_wallet.approve_checkout'}],
                 next_step: 'Approve payment.',
               }),
             ),
@@ -161,7 +161,7 @@ function buildMockSigningServer(publicKey: Awaited<ReturnType<typeof generateLan
         const signed = readSigned(req.signedMandates);
         const order = signed.find((m) => m.kind === 'order_confirmation');
         const delivery = signed.find((m) => m.kind === 'delivery_attestation');
-        const cartHash = 'sha256:' + 'a'.repeat(64);
+        const cartHash = lastCartJws ? CartMandate.fromJws(lastCartJws).cart_hash : 'sha256:' + 'a'.repeat(64);
         if (!order) {
           const unsignedOrder = new OrderConfirmationMandate({
             iss: RESOURCE.href,
@@ -398,7 +398,7 @@ describe('thin client SigningRequired flow over Connect', () => {
       const closed = await actor.close({
         checkoutId: 'chk_sig_1',
         orderId: 'ord_1',
-        proofHash: computeProofHash('delivered-1'),
+        proofHash: await computeProofHash('delivered-1'),
       });
       expect(closed.ok).toBe(true);
       if (!closed.ok) throw new Error('expected closed');
@@ -408,7 +408,7 @@ describe('thin client SigningRequired flow over Connect', () => {
 
       const updated = await actor.updateReceipt({
         checkoutId: 'chk_sig_1',
-        proofHash: computeProofHash('delivered-2'),
+        proofHash: await computeProofHash('delivered-2'),
       });
       expect(updated.payload.order_id).toBe('ord_1');
       expect(receivedJws.delivery_attestation).toHaveLength(2);

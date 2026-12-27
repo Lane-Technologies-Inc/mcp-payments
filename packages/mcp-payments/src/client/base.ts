@@ -3,14 +3,16 @@
  * signing, and the checks of a prepared cart and of the wallets in a handoff.
  */
 
-import {createHash} from 'node:crypto';
+import type {JWTVerifyGetKey} from 'jose';
+import {sha256Hex} from '../lib/web-crypto.js';
 import {priceOf, type LineItemPrice} from '../line-items/prices.js';
 import type {DiscountLineItem, LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../line-items/line-items.js';
 import {authorizationOf, type AuthorizationSummary} from '../checkout/checkout.js';
-import {requiredOf, walletOf, type CheckoutHandoffPayload, type WalletOption} from '../checkout/handoff.js';
+import {assertSafeHandoffUrl, requiredOf, walletOf, type CheckoutHandoffPayload, type WalletOption} from '../checkout/handoff.js';
 import {normalizeCaller, type CallerIdentity, type CheckoutActor} from '../checkout/identities.js';
 import {RecordStatus} from '../definitions.js';
 import type {McpToolResult} from '../lib/common.js';
+import {resolveVerifierKey, type LaneCryptoKey, type LaneIssuerKeySource} from '../lib/crypto.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
 import {
   REFUSAL_CODES,
@@ -26,7 +28,7 @@ import {
   type WireUnsignedMandate,
 } from '../lib/proto.js';
 import {UNSIGNABLE_PRICE_ID, cartMandateMismatch, type PreparedCartLine} from '../mandates/prepared.js';
-import {graphOf, type MandateGraph} from '../mandates/receipts.js';
+import {PaymentReceiptMandate, graphOf, type MandateGraph} from '../mandates/receipts.js';
 import type {CartMandateLineTool} from '../mandates/cart-mandate.js';
 import type {Signer} from '../signer/signers.js';
 import {checkPreparedMandates, signMandates, type PreparedChecks} from '../signer/signing-hook.js';
@@ -49,7 +51,81 @@ export type LaneClient = {
   readonly rpc: ProcessorClients;
   readonly signer: Signer;
   readonly clientSigning?: boolean;
+  readonly processorKeySource?: LaneIssuerKeySource;
 };
+
+const processorVerifyKeys = new WeakMap<LaneClient, Promise<LaneCryptoKey | JWTVerifyGetKey>>();
+
+function processorVerifyKeyOf(client: LaneClient): Promise<LaneCryptoKey | JWTVerifyGetKey> | null {
+  const source = client.processorKeySource;
+  if (!source) return null;
+  const cached = processorVerifyKeys.get(client);
+  if (cached) return cached;
+  const pending = resolveVerifierKey(source).catch((err: unknown) => {
+    if (processorVerifyKeys.get(client) === pending) processorVerifyKeys.delete(client);
+    throw err;
+  });
+  processorVerifyKeys.set(client, pending);
+  return pending;
+}
+
+const audMatches = (aud: string | readonly string[] | undefined, expected: string): boolean =>
+  Array.isArray(aud) ? aud.includes(expected) : aud === expected;
+
+/**
+ * Verifies a processor-signed `PaymentReceiptMandate` JWS against `client.processorKeySource` when configured, or
+ * decodes and checks its issuer, audience and expiry claims against `client.provider.keys` when no key source is bound.
+ * Throws `LanePaymentsError` (502, `internal`) for a malformed, tampered or mismatched receipt.
+ */
+export async function verifyProcessorPaymentReceipt(
+  client: LaneClient,
+  receiptJws: string,
+  expected: {audience: string; now?: () => number},
+): Promise<PaymentReceiptMandate> {
+  const expectedIssuer = client.provider.keys?.issuer;
+  const keyPromise = processorVerifyKeyOf(client);
+  if (keyPromise) {
+    if (!expectedIssuer) {
+      throw new LanePaymentsError(502, 'provider.keys.issuer is required to verify processor payment receipts', undefined, {code: 'internal'});
+    }
+    try {
+      const verifyKey = await keyPromise;
+      return await PaymentReceiptMandate.verifyJws(receiptJws, verifyKey, {
+        expectedAudience: expected.audience,
+        expectedIssuer,
+        ...(expected.now ? {now: expected.now} : {}),
+      });
+    } catch (err) {
+      throw new LanePaymentsError(
+        502,
+        `processor payment receipt failed verification: ${err instanceof Error ? err.message : 'invalid signature'}`,
+        undefined,
+        {code: 'internal'},
+      );
+    }
+  }
+  let receipt: PaymentReceiptMandate;
+  try {
+    receipt = PaymentReceiptMandate.fromJws(receiptJws);
+  } catch (err) {
+    throw new LanePaymentsError(
+      502,
+      `processor payment receipt is malformed: ${err instanceof Error ? err.message : 'invalid JWS'}`,
+      undefined,
+      {code: 'internal'},
+    );
+  }
+  if (typeof receipt.exp !== 'number' || !Number.isFinite(receipt.exp)) {
+    throw new LanePaymentsError(502, 'processor payment receipt is missing exp', undefined, {code: 'internal'});
+  }
+  if (expectedIssuer && receipt.iss !== expectedIssuer) {
+    throw new LanePaymentsError(502, 'processor payment receipt issuer does not match provider.keys.issuer', undefined, {code: 'internal'});
+  }
+  if (expected.audience && !audMatches(receipt.aud, expected.audience)) {
+    throw new LanePaymentsError(502, 'processor payment receipt audience does not match checkout resource', undefined, {code: 'internal'});
+  }
+  return receipt;
+}
 
 /** A caller as the merchant gives it; `null` or `undefined` means that no caller is authenticated. */
 type GivenCaller = CallerIdentity | null | undefined;
@@ -263,9 +339,11 @@ export function reauthorizationResult(
   value: ReauthorizationWire,
   methods: readonly PaymentMethod[],
   nextStep: {wallet: string; hosted: string},
+  provider?: Provider,
 ): ReauthorizationRequiredResult {
+  assertCheckoutUrlOrigin(value.checkoutUrl, 'reauthorization_required.checkout_url', provider);
   const walletOptions = value.wallets.map((w, i) => walletOf(w, `reauthorization_required.wallets[${i}]`));
-  assertSupportedMethods(walletOptions, methods);
+  assertSupportedMethods(walletOptions, methods, provider);
   const requestedBudgetCents =
     value.requestedBudgetCents !== undefined
       ? centsFromProto(value.requestedBudgetCents, 'reauthorization_required.requested_budget_cents')
@@ -333,10 +411,10 @@ export async function withClientSigning<O extends Outcome>(
   client: LaneClient,
   rpc: {readonly name: string; readonly field: string; readonly maxRounds?: number},
   send: (signedMandates?: readonly SignedMandate[]) => Promise<{outcome: O}>,
-  checksFor: (prepared: SigningRequiredWire) => PreparedChecks,
+  checksFor: (prepared: SigningRequiredWire) => PreparedChecks | Promise<PreparedChecks>,
 ): Promise<Exclude<O, {case: 'signingRequired'}>> {
   const maxRounds = rpc.maxRounds ?? 1;
-  const signed: SignedMandate[] = [];
+  const signedByKind = new Map<SignedMandate['kind'], SignedMandate>();
   let outcome = (await send()).outcome;
   for (let round = 0; outcome.case === 'signingRequired'; round++) {
     if (!client.clientSigning) {
@@ -351,13 +429,13 @@ export async function withClientSigning<O extends Outcome>(
       const msg =
         maxRounds === 1
           ? `unexpected second signing_required response from ${rpc.name}`
-          : `${rpc.name} asked to sign more rounds than a charge has`;
+          : `${rpc.name} asked to sign more rounds than allowed`;
       throw new LanePaymentsError(502, msg, undefined, {code: 'internal'});
     }
     const prepared = outcome.value as SigningRequiredWire;
-    const checked = checkPreparedMandates(rpc.field, prepared, checksFor(prepared));
-    signed.push(...(await signMandates(checked, client.signer)));
-    outcome = (await send(signed)).outcome;
+    const checked = await checkPreparedMandates(rpc.field, prepared, await checksFor(prepared));
+    for (const s of await signMandates(checked, client.signer)) signedByKind.set(s.kind, s);
+    outcome = (await send([...signedByKind.values()])).outcome;
   }
   return outcome as Exclude<O, {case: 'signingRequired'}>;
 }
@@ -375,8 +453,8 @@ export const plainOutboundResult = (
 });
 
 /** Answers the `args_hash` of `args`, the SHA-256 of its `stableJson` as 64 lowercase hex characters. */
-export function argsHash(args: unknown): string {
-  return createHash('sha256').update(stableJson(args)).digest('hex');
+export async function argsHash(args: unknown): Promise<string> {
+  return sha256Hex(stableJson(args));
 }
 
 const lineItemIdOf = (
@@ -426,7 +504,7 @@ export function cartCheckFor(
     expiresInSeconds?: number;
     supportedPaymentMethods?: readonly PaymentMethod[];
   },
-): (mandate: UnsignedMandate) => string | undefined {
+): (mandate: UnsignedMandate) => Promise<string | undefined> {
   if (client.clientSigning && call.lines?.some((l) => l.price === undefined)) throw new TypeError(UNSIGNABLE_PRICE_ID);
   const acceptedProcessors = client.provider.keys ? [client.provider.keys.issuer] : undefined;
   const acceptedWallets = acceptedIssuersOf(call.supportedPaymentMethods ?? client.supportedPaymentMethods, client.provider);
@@ -450,28 +528,77 @@ export function cartCheckFor(
     });
 }
 
+function assertCheckoutUrlOrigin(raw: string, field: string, provider: Provider | undefined): void {
+  const url = assertSafeHandoffUrl(raw, field);
+  if (!provider) return;
+  const allowed = new Set<string>();
+  const base = URL.parse(provider.baseUrl);
+  if (base) allowed.add(base.origin);
+  const jwks = provider.keys?.jwksUrl ? URL.parse(provider.keys.jwksUrl) : null;
+  if (jwks) allowed.add(jwks.origin);
+  if (!allowed.has(url.origin)) {
+    throw new WireError(`${field} origin does not match provider.base_url`);
+  }
+}
+
+const LANE_PAYMENT_SCREEN_PREFIX = '/api/public/pay/';
+
+function assertApprovalUrlOrigin(raw: string, field: string, provider: Provider | undefined): void {
+  const url = assertSafeHandoffUrl(raw, field);
+  if (!provider) return;
+  const allowed = new Set<string>();
+  const hosted = provider.processor?.hostedCheckoutUrl ? URL.parse(provider.processor.hostedCheckoutUrl) : null;
+  if (hosted) allowed.add(hosted.origin);
+  const base = URL.parse(provider.baseUrl);
+  if (base) allowed.add(base.origin);
+  if (
+    provider.id === 'lane' &&
+    base &&
+    base.hostname.startsWith('pay.') &&
+    url.protocol === base.protocol &&
+    url.port === base.port &&
+    url.hostname === `api.${base.hostname.slice(4)}` &&
+    url.pathname.startsWith(LANE_PAYMENT_SCREEN_PREFIX)
+  ) {
+    return;
+  }
+  if (!allowed.has(url.origin)) {
+    throw new WireError(`${field} origin does not match provider.processor.hosted_checkout_url`);
+  }
+}
+
 /**
- * Throws `WireError` for a wallet option outside `methods`: a tool that is not the approval tool of a listed wallet, or
- * an `approval_url` without `HOSTED_CARD_CHECKOUT`.
+ * Throws `WireError` for a wallet option outside `methods`: a tool that is not the approval tool of a listed wallet, an
+ * `approval_url` without `HOSTED_CARD_CHECKOUT`, or a `checkout_url` / `approval_url` outside the provider origins.
  */
-function assertSupportedMethods(options: readonly WalletOption[], methods: readonly PaymentMethod[]): void {
+function assertSupportedMethods(options: readonly WalletOption[], methods: readonly PaymentMethod[], provider?: Provider): void {
   for (const [i, o] of options.entries()) {
+    assertCheckoutUrlOrigin(o.checkout_url, `wallets[${i}].checkout_url`, provider);
     if (o.tool !== undefined && !methods.some((m) => m !== HOSTED_CARD_CHECKOUT && m.wallet?.approvalMcpTool === o.tool)) {
       throw new WireError(`wallets[${i}].tool is not the approval tool of a supported payment method of this client`);
     }
-    if (o.approval_url !== undefined && !methods.includes(HOSTED_CARD_CHECKOUT)) {
-      throw new WireError(`wallets[${i}].approval_url offers the hosted card checkout, which is not a supported payment method of this client`);
+    if (o.approval_url !== undefined) {
+      if (!methods.includes(HOSTED_CARD_CHECKOUT)) {
+        throw new WireError(`wallets[${i}].approval_url offers the hosted card checkout, which is not a supported payment method of this client`);
+      }
+      assertApprovalUrlOrigin(o.approval_url, `wallets[${i}].approval_url`, provider);
     }
   }
 }
 
 /**
  * Answers the handoff for the agent of a `payment_required` answer, with the tool arguments added back. Throws
- * `WireError` for a wallet option that offers no payment method of `methods`.
+ * `WireError` for a wallet option that offers no payment method of `methods` or a URL outside the provider origins.
  */
-export function handoffOf(p: Parameters<typeof requiredOf>[0], args: unknown, methods: readonly PaymentMethod[]): CheckoutHandoffPayload {
+export function handoffOf(
+  p: Parameters<typeof requiredOf>[0],
+  args: unknown,
+  methods: readonly PaymentMethod[],
+  provider?: Provider,
+): CheckoutHandoffPayload {
   const {requested_buyer_fields, accepted_processors, wallets: options, next_step, ...head} = requiredOf(p);
-  assertSupportedMethods(options, methods);
+  assertCheckoutUrlOrigin(head.checkout_url, 'checkout_url', provider);
+  assertSupportedMethods(options, methods, provider);
   return {
     ...head,
     arguments: args,

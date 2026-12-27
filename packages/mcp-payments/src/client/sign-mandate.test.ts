@@ -39,6 +39,7 @@ const warranty = (tier = 'platinum') =>
   new WarrantyMandate({
     id: 'war_1',
     iss: RESOURCE.href,
+    exp: Math.floor(Date.now() / 1000) + 3600,
     checkout_id: 'chk_1',
     months: 24,
     extensions: {'acme.loyalty/v1': {tier}},

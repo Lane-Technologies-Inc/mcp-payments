@@ -117,7 +117,7 @@ prices every cart in USD.
   checkout and returns the handoff of a new cart.
 - **Evidence.** Every paid-tool charge carries the proof hash of the tool
   output, or the hash that the handler sets with
-  `call.evidence(computeProofHash(...))`, and the tool name. Lane refuses a
+  `call.evidence(await computeProofHash(...))`, and the tool name. Lane refuses a
   charge on a line of another tool with `charge_invalid`. `computeProofHash` hashes the RFC
   8785 text of plain JSON and throws `TypeError` for a `Date`, a `Map` or
   `undefined`. Keep the evidence you hashed: return it from the

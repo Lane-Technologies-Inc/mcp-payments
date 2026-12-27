@@ -6,6 +6,7 @@ import {toBinary} from '@bufbuild/protobuf';
 import type {Interceptor} from '@connectrpc/connect';
 import {RESOURCE_HEADER} from '../definitions.js';
 import {assertLaneUrl} from '../lib/common.js';
+import {base64Encode, utf8Encode} from '../lib/web-crypto.js';
 
 const HEADER_NAME = /^[a-zA-Z0-9-]+$/;
 
@@ -104,13 +105,7 @@ export function encodeBasicAuth(clientId: string, clientSecret: string): string 
     normalizeExplicitCredential(clientId, 'clientId'),
     normalizeExplicitCredential(clientSecret, 'clientSecret'),
   );
-  const bytes = new TextEncoder().encode(`${checked.clientId!}:${checked.clientSecret!}`);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  if (typeof btoa === 'function') return `Basic ${btoa(binary)}`;
-  const buf = (globalThis as {Buffer?: {from(data: Uint8Array): {toString(enc: string): string}}}).Buffer;
-  if (buf) return `Basic ${buf.from(bytes).toString('base64')}`;
-  throw new TypeError('Basic auth encoding requires btoa or Buffer');
+  return `Basic ${base64Encode(utf8Encode(`${checked.clientId!}:${checked.clientSecret!}`))}`;
 }
 
 function normalizeHeaderEntries(raw: unknown): readonly (readonly [string, string])[] {

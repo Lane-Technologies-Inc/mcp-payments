@@ -2,7 +2,6 @@
  * @file Delivery proof hashing, and the dispute evidence types with their byte-exact protobuf conversions.
  */
 
-import {createHash} from 'node:crypto';
 import type {MessageInitShape} from '@bufbuild/protobuf';
 import type {SubmitDisputeEvidenceRequestSchema} from '@getonlane/mcp-payments-proto/merchant/v1';
 import type {
@@ -15,6 +14,7 @@ import type {
 } from '@getonlane/mcp-payments-proto/processor/v1';
 import type {Instant} from '../lib/instant.js';
 import {canonicalJson, type JsonValue} from '../lib/json.js';
+import {sha256Hex} from '../lib/web-crypto.js';
 import {
   WireError,
   attributionStatusCodec,
@@ -49,11 +49,9 @@ function proofEvidenceText(evidence: Exclude<ProofEvidence, Uint8Array>): string
  * value that is not plain JSON, such as a `Date`, a `Map`, a `Set`, a class instance, `undefined`, a `bigint`, a
  * function, a symbol, a number that is not finite or a lone surrogate.
  */
-export function computeProofHash(evidence: ProofEvidence): string {
-  const hash = createHash('sha256');
-  if (evidence instanceof Uint8Array) hash.update(evidence);
-  else hash.update(proofEvidenceText(evidence), 'utf8');
-  return `sha256:${hash.digest('hex')}`;
+export async function computeProofHash(evidence: ProofEvidence): Promise<string> {
+  const payload = evidence instanceof Uint8Array ? evidence : proofEvidenceText(evidence);
+  return `sha256:${await sha256Hex(payload)}`;
 }
 
 /** One entry of the charge proof list of a checkout, from one charge receipt. */

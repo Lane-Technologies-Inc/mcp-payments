@@ -103,10 +103,20 @@ function merchantJwksOf(provider: Provider, merchantId: string | undefined): URL
   return merchantId && template ? new URL(template.replace('{merchant_id}', encodeURIComponent(merchantId))) : undefined;
 }
 
+function allowedJwksOrigins(provider: Provider, configured?: URL): ReadonlySet<string> {
+  const origins = new Set<string>();
+  for (const raw of [provider.baseUrl, provider.keys?.jwksUrl, provider.keys?.merchantJwksUrl]) {
+    const parsed = raw ? URL.parse(raw) : null;
+    if (parsed) origins.add(parsed.origin);
+  }
+  if (configured) origins.add(configured.origin);
+  return origins;
+}
+
 /**
  * Answers a `Signer` that asks the host of `provider` to sign through `rpc.mandateSigning.signMandate`. Its key set URL
  * is `signingJwksUri`, else the one that `provider` publishes for `merchantId`, until the processor answers a signature
- * with a URL, which replaces it.
+ * with a URL on one of the provider's origins, which replaces it.
  */
 export function managedSigner(options: {
   rpc: {mandateSigning: Pick<ProcessorClients['mandateSigning'], 'signMandate'>};
@@ -116,6 +126,7 @@ export function managedSigner(options: {
 }): Signer {
   let jwksUri =
     options.signingJwksUri !== undefined ? assertLaneUrl('signingJwksUri', options.signingJwksUri) : merchantJwksOf(options.provider, options.merchantId?.trim());
+  const origins = allowedJwksOrigins(options.provider, jwksUri);
 
   return {
     mode: 'managed',
@@ -133,10 +144,18 @@ export function managedSigner(options: {
       if (!signed.jws) throw new LanePaymentsError(502, `the processor answered an empty jws for a ${kind} mandate`, undefined, {code: 'internal'});
       if (signed.signingJwksUrl !== undefined) {
         const named = URL.parse(signed.signingJwksUrl);
-        if (!named || !safeScheme(named) || named.username !== '' || named.password !== '') {
+        if (!named || !safeScheme(named) || named.username !== '' || named.password !== '' || named.search !== '' || named.hash !== '') {
           throw new LanePaymentsError(
             502,
             'the processor answered a signing_jwks_url that is not a valid https URL',
+            undefined,
+            {code: 'internal'},
+          );
+        }
+        if (!origins.has(named.origin)) {
+          throw new LanePaymentsError(
+            502,
+            'the processor answered a signing_jwks_url outside the provider origins',
             undefined,
             {code: 'internal'},
           );

@@ -1,0 +1,440 @@
+syntax = "proto3";
+
+package mcp_payments.ledger.v1;
+
+import "google/protobuf/struct.proto";
+import "mcp_payments/common/v1/common.proto";
+
+// The quote ledger of a checkout: the merchant puts lines on a quote, reserves
+// a unit of work, sets its running total, finishes it with the proof hash of
+// its output, and closes the quote. The buyer approves revisions of the quote
+// in a wallet, which posts one signed update to the URL of the revision.
+service QuoteLedgerService {
+  // Sets a line by key. It never asks the buyer.
+  rpc PutLine(PutLineRequest) returns (PutLineResponse);
+  rpc GetQuote(GetQuoteRequest) returns (GetQuoteResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Reserves units of lines. Without an approved revision that covers them,
+  // it answers `payment_required` with the revision the buyer approves.
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  // Sets the running total of a reserved unit. It never adds.
+  rpc Charge(ChargeRequest) returns (ChargeResponse);
+  // Moves reserved units to owed with the proof hash of the output.
+  rpc Finish(FinishRequest) returns (FinishResponse);
+  // Ends reserved units with no proof hash. Nothing is billed.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+  // Captures what is owed and frees the rest of the card hold.
+  rpc CloseQuote(CloseQuoteRequest) returns (CloseQuoteResponse);
+  // Ends a quote that billed nothing.
+  rpc CancelQuote(CancelQuoteRequest) returns (CancelQuoteResponse);
+  // Stops the later periods of the subscription of a recurring line.
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse);
+}
+
+// The wallet side of one revision, at the URL that the processor generated
+// for it. No Lane credential guards it: the URL is the credential.
+service RevisionService {
+  rpc GetRevision(GetRevisionRequest) returns (GetRevisionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Approves the revision with a wallet update that the wallet signed.
+  rpc SubmitWalletUpdate(SubmitWalletUpdateRequest) returns (SubmitWalletUpdateResponse);
+  rpc DeclineRevision(DeclineRevisionRequest) returns (DeclineRevisionResponse);
+}
+
+message FixedPrice {
+  // The amount of the whole line, in integer cents.
+  int64 amount_cents = 1;
+}
+
+// A price class of a subscription. Only the first period counts toward the
+// budget of the checkout; the recurring engine bills later periods.
+message RecurringPrice {
+  int64 amount_cents = 1;
+  // `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`.
+  string frequency = 2;
+  optional int64 expected_cents = 3;
+}
+
+message MeteredPrice {
+  string unit = 1;
+  int64 unit_price_cents = 2;
+  int64 per_units = 3;
+  // A positive decimal string.
+  string estimated_units = 4;
+}
+
+// An estimate with no maximum. The budget of the live revision is the limit.
+message VariablePrice {
+  int64 estimate_cents = 1;
+}
+
+message Price {
+  oneof kind {
+    FixedPrice fixed = 1;
+    RecurringPrice recurring = 2;
+    MeteredPrice metered = 3;
+    VariablePrice variable = 4;
+  }
+}
+
+message LineInput {
+  string title = 1;
+  optional string description = 2;
+  int64 quantity = 3;
+  Price price = 4;
+}
+
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  // The unit belongs to one call, with a lease.
+  SCOPE_CALL = 1;
+  // The unit belongs to the checkout, for a job across calls.
+  SCOPE_CHECKOUT = 2;
+}
+
+message Refusal {
+  string code = 1;
+  google.protobuf.Value detail = 2;
+}
+
+message Retry {
+  int64 retry_after_ms = 1;
+}
+
+message Declined {}
+
+message Completed {
+  string order_id = 1;
+  string proof_hash = 2;
+  google.protobuf.Value output = 3;
+  bool output_stored = 4;
+}
+
+message PaymentRequired {
+  string checkout_id = 1;
+  int32 revision = 2;
+  string revision_hash = 3;
+  // The URL of the revision. The wallet reads and approves it there.
+  string approval_url = 4;
+  int64 requested_budget_cents = 5;
+  // The revision, signed by the processor.
+  string revision_jws = 6;
+}
+
+message QuoteItem {
+  string key = 1;
+  string title = 2;
+  string state = 3;
+  int64 quantity = 4;
+  int64 cents = 5;
+}
+
+message QuoteView {
+  string quote_id = 1;
+  optional string checkout_id = 2;
+  // `empty`, `open`, `closing` or `closed`.
+  string state = 3;
+  repeated QuoteItem items = 4;
+  int64 limit_cents = 5;
+  int64 owed_cents = 6;
+  int64 earmarked_cents = 7;
+  bool started = 8;
+}
+
+message LineChanged {
+  // `staged`, `unchanged` or `removed`.
+  string status = 1;
+  optional string line_id = 2;
+  string checkout_id = 3;
+}
+
+message PutLineRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string quote_id = 2;
+  string key = 3;
+  oneof change {
+    LineInput line = 4;
+    bool remove = 5;
+  }
+}
+
+message PutLineResponse {
+  oneof result {
+    LineChanged changed = 1;
+    Completed completed = 2;
+    Refusal refused = 3;
+  }
+  QuoteView quote = 4;
+}
+
+message GetQuoteRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string quote_id = 2;
+}
+
+message GetQuoteResponse {
+  QuoteView quote = 1;
+}
+
+message ReserveLine {
+  string key = 1;
+  LineInput line = 2;
+}
+
+message ReserveRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string quote_id = 2;
+  // The owner of call-scoped units: one id per call.
+  string token = 3;
+  // Lines staged in the same step. With none and no keys, every listed line.
+  repeated ReserveLine lines = 4;
+  repeated string keys = 5;
+  optional string unit_key = 6;
+  // The budget of a shared quote of rated paid tools.
+  optional int64 budget_cents = 7;
+  bool renewable = 8;
+  Scope scope = 9;
+}
+
+message ReservedUnit {
+  string unit_id = 1;
+  string line_id = 2;
+  string key = 3;
+  string unit_key = 4;
+  string title = 5;
+  Price price = 6;
+  int32 version = 7;
+  int64 total_cents = 8;
+}
+
+message Reserved {
+  string checkout_id = 1;
+  Scope scope = 2;
+  string owner = 3;
+  repeated ReservedUnit units = 4;
+}
+
+message ReserveResponse {
+  oneof result {
+    Reserved reserved = 1;
+    PaymentRequired payment_required = 2;
+    Retry in_progress = 3;
+    Retry busy = 4;
+    Completed completed = 5;
+    Declined declined = 6;
+    Refusal refused = 7;
+  }
+}
+
+message ChargeRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string checkout_id = 2;
+  string unit_id = 3;
+  string owner = 4;
+  oneof amount {
+    int64 cents = 5;
+    // A decimal string of units of a metered line.
+    string usage = 6;
+  }
+}
+
+message ChargeSet {
+  int32 version = 1;
+  int64 total_cents = 2;
+  int64 left_cents = 3;
+}
+
+// The charge stays pending on its unit. The approval that covers it applies it.
+message BudgetExhausted {
+  int64 left_cents = 1;
+  oneof then {
+    PaymentRequired payment_required = 2;
+    Retry busy = 3;
+    Refusal refused = 4;
+  }
+}
+
+message ChargeResponse {
+  oneof result {
+    ChargeSet set = 1;
+    BudgetExhausted budget_exhausted = 2;
+    Completed completed = 3;
+    Refusal refused = 4;
+  }
+}
+
+message FinishItem {
+  string unit_id = 1;
+  int32 version = 2;
+  oneof amount {
+    int64 cents = 3;
+    string usage = 4;
+  }
+}
+
+message FinishRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string checkout_id = 2;
+  string owner = 3;
+  repeated FinishItem items = 4;
+  // `sha256:<64 hex>` of the canonical JSON of the output.
+  string proof_hash = 5;
+  // The output, stored under a size cap so a repeat can be served again.
+  google.protobuf.Value output = 6;
+}
+
+message Finished {
+  int64 billed_cents = 1;
+  int64 owed_cents = 2;
+  int64 limit_cents = 3;
+  // The evidence receipt of the finish, signed by the processor.
+  string receipt_jws = 4;
+}
+
+message FinishResponse {
+  oneof result {
+    Finished finished = 1;
+    Completed completed = 2;
+    Refusal refused = 3;
+  }
+}
+
+message ReleaseRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string checkout_id = 2;
+  string owner = 3;
+  repeated string unit_ids = 4;
+}
+
+message Released {}
+
+message ReleaseResponse {
+  oneof result {
+    Released released = 1;
+    Refusal refused = 2;
+  }
+}
+
+message Closed {
+  string checkout_id = 1;
+  string order_id = 2;
+  int64 captured_cents = 3;
+  repeated string dropped = 4;
+  repeated string released = 5;
+  // The order confirmation, signed by the processor.
+  string confirmation_jws = 6;
+}
+
+message Closing {
+  string checkout_id = 1;
+  repeated string waiting_for = 2;
+  int64 retry_after_ms = 3;
+}
+
+message CloseQuoteRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string quote_id = 2;
+}
+
+message CloseQuoteResponse {
+  oneof result {
+    Closed closed = 1;
+    Closing closing = 2;
+    Refusal refused = 3;
+  }
+}
+
+message CancelQuoteRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string quote_id = 2;
+}
+
+message CancelQuoteResponse {
+  oneof result {
+    Closed closed = 1;
+    Closing closing = 2;
+    Refusal refused = 3;
+  }
+}
+
+message CancelSubscriptionRequest {
+  mcp_payments.common.v1.Caller caller = 1;
+  string checkout_id = 2;
+  // The key of the recurring line.
+  string line_item_id = 3;
+}
+
+message Cancelled {}
+
+message CancelSubscriptionResponse {
+  oneof result {
+    Cancelled cancelled = 1;
+    Refusal refused = 2;
+  }
+}
+
+message RevisionLine {
+  string line_id = 1;
+  string key = 2;
+  string digest = 3;
+  string title = 4;
+  optional string description = 5;
+  int64 quantity = 6;
+  Price price = 7;
+}
+
+message Revision {
+  string checkout_id = 1;
+  int32 number = 2;
+  optional int32 supersedes = 3;
+  repeated RevisionLine lines = 4;
+  int64 budget_cents = 5;
+  string hash = 6;
+}
+
+message GetRevisionRequest {}
+
+message GetRevisionResponse {
+  // `open`, `closing` or `closed`.
+  string state = 1;
+  int64 limit_cents = 2;
+  int64 owed_cents = 3;
+  int64 earmarked_cents = 4;
+  // The sum of the live card holds. A raise holds the grant minus this.
+  int64 held_cents = 5;
+  // The revision of the URL, when it waits for approval.
+  Revision pending = 6;
+  string revision_jws = 7;
+}
+
+message SubmitWalletUpdateRequest {
+  // A JWS of type `mcp-payments+wallet-update+jwt`.
+  string wallet_update_jws = 1;
+}
+
+message Approved {
+  int64 limit_cents = 1;
+  int64 held_cents = 2;
+}
+
+message SubmitWalletUpdateResponse {
+  oneof result {
+    Approved approved = 1;
+    Refusal refused = 2;
+  }
+}
+
+message DeclineRevisionRequest {
+  // A JWS of type `mcp-payments+decline+jwt` over the checkout id and the
+  // revision number, signed by the wallet.
+  string decline_jws = 1;
+}
+
+message DeclineRevisionResponse {
+  oneof result {
+    Declined declined = 1;
+    Refusal refused = 2;
+  }
+}

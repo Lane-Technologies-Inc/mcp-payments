@@ -162,7 +162,7 @@ export async function paidToolFixed(ctx: ConformanceContext): Promise<void> {
   expectThat(f.ran() === 1, 'the approved call did not run the handler once');
   const checkout = await f.m.client.getCheckout(f.checkoutId);
   expectThat(checkout?.state === 'closed', `the checkout is ${checkout?.state ?? 'missing'}, expected closed`);
-  const proofHash = computeProofHash(evidenceOf(out));
+  const proofHash = await computeProofHash(evidenceOf(out));
   const order = decodeJwtPayload(checkout!.order!.confirmationJws);
   expectThat(order.proof_hash === proofHash, 'the order confirmation does not commit to the proof hash of the output');
   const charged = (await f.m.lane.asMerchant().mandateGraph(f.checkoutId)).chargeReceipts.reduce((sum, r) => sum + r.amount_cents, 0);
@@ -185,7 +185,7 @@ export async function quoteMultiTool(ctx: ConformanceContext): Promise<void> {
     await quote.freeze();
     const paid = await quote.checkout();
     for (const line of paid.snapshot.cart.line_items) await paid.emitCharge({lineItemId: line.id, idempotencyKey: `${paid.checkoutId}:${line.id}`});
-    const closed = await paid.close({proofHash: computeProofHash('basket delivered')});
+    const closed = await paid.close({proofHash: await computeProofHash('basket delivered')});
     if (!closed.ok) throw new CheckFailed(`close answered ${closed.errorCode}: ${closed.message}`);
     return {checkout_id: paid.checkoutId, final_total_cents: closed.finalTotalCents ?? null};
   });
@@ -360,7 +360,7 @@ export async function walletReauthorizationWebhook(ctx: ConformanceContext): Pro
   const delivery = await deliveryFor(() => receiver.deliveries(), v.checkoutUrl);
   if (!delivery) throw new CheckFailed('the processor posted no checkout.reauthorization_requested for the checkout_url of the top-up');
   try {
-    verifyWebhook({rawBody: delivery.rawBody, headers: delivery.headers, secret: receiver.secret});
+    await verifyWebhook({rawBody: delivery.rawBody, headers: delivery.headers, secret: receiver.secret});
   } catch (err) {
     throw new CheckFailed(`the reauthorization webhook does not verify: ${err instanceof Error ? err.message : String(err)}`);
   }
