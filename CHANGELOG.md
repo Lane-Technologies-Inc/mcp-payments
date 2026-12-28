@@ -4,6 +4,12 @@ All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-28
+
+### Changed
+
+- Internal runtime and dependency maintenance updates.
+
 ## [0.4.1] - 2026-12-26
 
 ### Changed
