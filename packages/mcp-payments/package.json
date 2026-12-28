@@ -1,6 +1,6 @@
 {
   "name": "@getonlane/mcp-payments",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "Charge AI agents for the tools on your MCP server. Set a price per call, per use or per quote, the buyer approves, and you get paid.",
   "license": "MIT",

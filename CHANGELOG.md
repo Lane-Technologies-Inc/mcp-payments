@@ -4,6 +4,16 @@ All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+### Changed
+
+- **`try` says why a sandbox payment cannot go through, and prints what was sold.** While it waits, `try` reads the config of the Lane checkout page. If the merchant still cannot take cards after two minutes, it stops with exit status 1 and names the fix. The timeout message says what to do next. The receipt starts with the item, the total and "sandbox test payment" when the server runs this SDK version. The JSON line with `checkout_id` and `order_id` does not change.
+- **`doctor` recognizes sign-in that the server wires itself.** A server that calls `requireBearerAuth` or `withMcpAuth`, or reads `authInfo`, gets `"auth": "mcp-auth-info"` and the new `recipes/auth/mcp-auth-info.ts`, not `guest`. A known auth library still comes first.
+- **The installed `README.md` and `AGENTS.md` describe local sandbox payments.** The 0.4.0 copies said that a server on `localhost` cannot take a sandbox payment. It can, with keys from `setup`.
+
+## [0.4.0] - 2026-12-23
+
 ### Breaking
 
 - **Runtime-portable Web Crypto (`crypto.subtle`) core.** Removed all `node:crypto` imports and Node `Buffer` dependencies from the core runtime (`@getonlane/mcp-payments`, `/ap2`, `/signing`, `/providers`, `/quote`), so the SDK runs across Node.js, Cloudflare Workers, Vercel Edge, Deno, Bun, and browsers (`node:*` remains only in the CLI and conformance helpers). The hashing, webhook verification, and mandate integrity helpers are now `async` and return `Promise`: `computeProofHash`, `verifyWebhook`, `extractBuyerId`, `argsHash`, `base64urlSha256`, `lineItemHash`, `computeCartHash`, `verifyCartMandateIntegrity`, `AP2Mandate.mandateHash`, `AP2Mandate.linkTo`, `computeOrderChargesHash`, `computeOrderRollup`, `orderConfirmationMismatch`, `cartMandateMismatch`, and `checkPreparedMandates`. `OrderConfirmationMandate` keeps structural, sum, and format checks synchronous in its constructor and verifies `charges_hash` asynchronously via `verifyOrderRollupHash()`, `OrderConfirmationMandate.create()`, and `OrderConfirmationMandate.verifyJws()`. `GuestCaller` derives its HKDF key lazily on async `scope`/`sign` calls so `new GuestCaller()` and `lane.guestCaller()` stay synchronous, and `lane.paidTool`/`lane.tool` keep registration synchronous by computing tool contract hashes lazily on first invocation.
@@ -37,8 +47,6 @@ All notable changes to `@getonlane/mcp-payments` are documented in this file.
 
 ### Changed
 
-- **`try` says why a sandbox payment cannot go through, and prints what was sold.** While it waits, `try` reads the config of the Lane checkout page. If the merchant still cannot take cards after two minutes, it stops with exit status 1 and names the fix. The timeout message says what to do next. The receipt starts with the item, the total and "sandbox test payment" when the server runs this SDK version. The JSON line with `checkout_id` and `order_id` does not change.
-- **`doctor` recognizes sign-in that the server wires itself.** A server that calls `requireBearerAuth` or `withMcpAuth`, or reads `authInfo`, gets `"auth": "mcp-auth-info"` and the new `recipes/auth/mcp-auth-info.ts`, not `guest`. A known auth library still comes first.
 - **`Quote.add` on a frozen quote names the one-tool form.** The `quote_frozen` error that `add` throws keeps its `code` and the processor's message, and adds that a tool that adds and freezes its lines in one call runs again after the buyer approves, so it passes its lines to `freeze({ tool, args, lineItems })`. A repeat of that freeze answers the same frozen quote. The behavior of `add` does not change.
 
 ## [0.3.0] - 2026-12-15
