@@ -10,6 +10,30 @@ import {GUEST_REF, SANDBOX_TRY} from './client/guest.js';
 const hostedCheckout = registry.providers.find(p => p.role === 'ROLE_PROCESSOR' && p.id === 'lane')?.processor?.hostedCheckoutUrl;
 const hostedOrigin = hostedCheckout && URL.parse(hostedCheckout)?.origin;
 
+const READY_POLL_MS = 10_000;
+const NOT_READY_LIMIT = 12;
+
+/** Reads the public checkout page's own config. An unreadable answer is unknown and never stops a payment. */
+async function cardsReady(approval: URL): Promise<boolean | undefined> {
+  const url = new URL(approval);
+  url.pathname = url.pathname.replace(/\/$/, '') + '/config';
+  try {
+    const response = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(5000)});
+    const body = await response.json() as {data?: {merchantReady?: unknown} | null} | null;
+    const ready = body?.data?.merchantReady;
+    return typeof ready === 'boolean' ? ready : undefined;
+  } catch { // best-effort: an unreadable config must not stop a payment
+    return undefined;
+  }
+}
+
+/** One display line, or nothing when the server runs an SDK that reports no total. */
+function saleLine(items: unknown, cents: unknown): string | undefined {
+  if (!Array.isArray(items) || !items.every(item => typeof item === 'string') || !Number.isSafeInteger(cents)) return undefined;
+  const names = items.join(', ').replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 200);
+  return `${names}: $${((cents as number) / 100).toFixed(2)} USD, sandbox test payment`;
+}
+
 /** Only static, CLI-owned errors are safe to display. */
 export class TryError extends Error {}
 
@@ -63,11 +87,14 @@ export async function tryTool(argv: string[], write: (line: string) => void = li
     const meta: Record<string, unknown> = {[SANDBOX_TRY]: true};
     const deadline = Date.now() + 10 * 60_000;
     let checkoutId: string | undefined;
+    let approvalUrl: URL | undefined;
+    let nextReadyCheck = 0;
+    let notReady = 0;
     while (Date.now() < deadline) {
       const result = await client.callTool({name, arguments: args, _meta: meta}, {
         timeout: Math.min(60_000, Math.max(1, deadline - Date.now())),
       });
-      const state = result._meta?.[SANDBOX_TRY] as {checkout_id?: unknown; approval_url?: unknown; order_id?: unknown} | undefined;
+      const state = result._meta?.[SANDBOX_TRY] as {checkout_id?: unknown; approval_url?: unknown; order_id?: unknown; items?: unknown; total_cents?: unknown} | undefined;
       const id = state?.checkout_id;
       if (result.isError || typeof id !== 'string' || !/^chk_[\w-]+$/.test(id)) {
         throw new TryError('No sandbox checkout was returned. Check the fixed price, sandbox keys and original local hostname and port. Preserve MCP metadata and set inputSchema: {} on no-argument tools.');
@@ -76,6 +103,8 @@ export async function tryTool(argv: string[], write: (line: string) => void = li
       if (state?.order_id !== undefined) {
         if (!checkoutId || state.order_id !== 'ord_' + id) throw new TryError('Unexpected sandbox receipt.');
         write('Sandbox receipt');
+        const sale = saleLine(state.items, state.total_cents);
+        if (sale) write(sale);
         write(JSON.stringify({checkout_id: id, order_id: state.order_id}));
         return;
       }
@@ -85,6 +114,7 @@ export async function tryTool(argv: string[], write: (line: string) => void = li
           throw new TryError('No trusted Lane approval link. Enable Lane hosted checkout for this sandbox tool.');
         }
         checkoutId = id;
+        approvalUrl = approval;
         meta['lane/checkoutId'] = id;
         const ref = result._meta?.[GUEST_REF];
         if (ref !== undefined) meta[GUEST_REF] = ref;
@@ -93,9 +123,17 @@ export async function tryTool(argv: string[], write: (line: string) => void = li
       } else if (result._meta?.[GUEST_REF] !== meta[GUEST_REF]) {
         throw new TryError('Guest reference changed on retry. Stopping without further calls.');
       }
+      if (approvalUrl && Date.now() >= nextReadyCheck) {
+        const ready = await cardsReady(approvalUrl);
+        nextReadyCheck = ready ? Infinity : Date.now() + READY_POLL_MS;
+        notReady = ready === false ? notReady + 1 : 0;
+        if (notReady >= NOT_READY_LIMIT) {
+          throw new TryError('This sandbox merchant cannot take card payments yet, so the checkout page refuses the payment. Open the merchant in Lane Console, wait for Sandbox ready, then run try again for a new link. Do not pay on the old one.');
+        }
+      }
       await sleep(2000);
     }
-    throw new TryError('Timed out waiting for sandbox approval.');
+    throw new TryError('Timed out after 10 minutes without an approved payment. If the checkout page showed an error, fix that first. Run try again for a new link, and do not pay on the old one.');
   } finally {
     await client.close();
   }

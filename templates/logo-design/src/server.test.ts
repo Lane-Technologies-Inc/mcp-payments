@@ -66,7 +66,7 @@ describe('the logo-design template', () => {
     expect(body(await tools.accept_delivery({design_id: 'd1'}, ALICE))).toEqual(accepted);
     const held = processor.only();
     expect(held.charges.map((c) => [c.lineItemId, c.amountCents])).toEqual([[LOGO_DESIGN.id, quoteCents - 2 * REVISION_CENTS]]);
-    expect(held.closed?.proofHash).toBe(computeProofHash(renderConcepts(BRIEF, 1).package));
+    expect(held.closed?.proofHash).toBe(await computeProofHash(renderConcepts(BRIEF, 1).package));
   });
 
   it('answers revise for a name that does not fit the mark, then bills one revision round for the stacked layout', async () => {

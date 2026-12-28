@@ -53,7 +53,15 @@ describe('the merchant templates', () => {
     for (const name of TEMPLATES) {
       const readme = read(`${name}/README.md`);
       expect(readme.split('**Add the server URL in the Console.**').length - 1, `${name}/README.md`).toBe(2);
-      expect(readme, `${name}/README.md`).toContain('### Pay from a local run');
+      expect(readme).toContain('npx @getonlane/mcp-payments setup --organization');
+      expect(readme).toContain('env -u LANE_CLIENT_ID -u LANE_CLIENT_SECRET HOST=127.0.0.1 PORT=3000 RESOURCE=http://127.0.0.1:3000/mcp');
+      expect(readme).toContain('node --env-file=.env.sandbox --import tsx src/server.ts');
+      expect(readme).not.toContain('tunnel');
+      expect(readme).toContain('host_mismatch');
+      const [sandbox, deployment] = readme.split('## Deploy on Manufact');
+      expect(sandbox).not.toContain('lane_verification');
+      expect(deployment?.split('**Verify address**')).toHaveLength(3);
+      expect(deployment?.split('lane_verification')).toHaveLength(3);
       expect(readme, `${name}/README.md`).toContain('in the Console under **Payments**');
       expect(readme, `${name}/README.md`).not.toContain('**Payouts**');
     }

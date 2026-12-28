@@ -126,31 +126,40 @@ export function paidTool<Args, Ctx>(
   clientOf: (caller: CallerIdentity | null | undefined) => CallerClient,
   definition: PaidToolDefinition<Args>,
   handler: PaidToolHandler<Args>,
-  contractHash: string,
+  contractHash: string | (() => Promise<string>),
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
   return async (args, extra) => {
     const meta = requestMeta(extra);
     const trial = meta[SANDBOX_TRY] === true;
     const retry = trial ? meta['lane/checkoutId'] : undefined;
-    const quoteId = `${definition.name}:${argsHash(args)}`;
+    const resolvedContractHash = typeof contractHash === 'function' ? await contractHash() : contractHash;
+    const quoteId = `${definition.name}:${await argsHash(args)}`;
     const caller = await resolve(extra);
-    const guest = caller instanceof GuestCaller ? caller.scope(meta[GUEST_REF], quoteId, contractHash) : undefined;
+    const guest = caller instanceof GuestCaller ? await caller.scope(meta[GUEST_REF], quoteId, resolvedContractHash) : undefined;
     if (guest === null || (guest && retry !== undefined && retry !== guest.checkoutId)) {
       return refusalResult('caller_unauthenticated', 'Invalid or expired guest checkout reference');
     }
     const client = clientOf(caller instanceof GuestCaller ? guest?.caller : caller);
     const id = guest?.checkoutId;
-    if (!id) return execute(args, client, quoteId, guest, trial, retry);
+    if (!id) return execute(args, client, quoteId, resolvedContractHash, guest, trial, retry);
     if (guestRetries.has(id)) return refusalResult('approval_replayed', 'This guest checkout is already in progress.');
     guestRetries.add(id);
     try {
-      return await execute(args, client, quoteId, guest, trial, retry);
+      return await execute(args, client, quoteId, resolvedContractHash, guest, trial, retry);
     } finally {
       guestRetries.delete(id);
     }
   };
 
-  async function execute(args: Args, client: CallerClient, quoteId: string, guest: GuestScope | undefined, trial: boolean, retry: unknown) {
+  async function execute(
+    args: Args,
+    client: CallerClient,
+    quoteId: string,
+    resolvedContractHash: string,
+    guest: GuestScope | undefined,
+    trial: boolean,
+    retry: unknown,
+  ) {
     const on = await callerOf(client);
     const bound = {tool: definition.name, args};
     let target: string;
@@ -169,7 +178,7 @@ export function paidTool<Args, Ctx>(
           ...(definition.supportedPaymentMethods ? {supportedPaymentMethods: definition.supportedPaymentMethods} : {}),
           newCheckout: retry === undefined,
         },
-        contractHash,
+        resolvedContractHash,
       );
       if ('stage' in frozen) return frozen.response;
       if (trial && decodeCartMandateJws(frozen.cartMandateJws).environment !== 'sandbox') {
@@ -177,12 +186,12 @@ export function paidTool<Args, Ctx>(
       }
       target = frozen.checkoutId;
       if (retry !== undefined && retry !== target) return refusalResult('quote_changed', 'Expected the original sandbox checkout');
-      guestRef = guest?.sign(frozen);
+      guestRef = await guest?.sign(frozen);
     }
     const opened = await openCheckout(
       on,
       target,
-      bindingOf(bound, contractHash),
+      await bindingOf(bound, resolvedContractHash),
       {},
       args,
       (fields) => deriveActor(client, new PaidCheckout(fields)),
@@ -260,7 +269,7 @@ export function paidTool<Args, Ctx>(
     const orderId = `ord_${checkoutId}`;
     const closed = await closeWithRetry(opened, {
       orderId,
-      proofHash: computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
+      proofHash: await computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}),
       content: output.content,
       ...(output.structuredContent ? {structuredContent: output.structuredContent} : {}),
     });
@@ -270,7 +279,12 @@ export function paidTool<Args, Ctx>(
       ...output,
       _meta: {
         ...output._meta,
-        [SANDBOX_TRY]: {checkout_id: closed.checkout.checkoutId, order_id: closed.checkout.order?.orderId ?? orderId},
+        [SANDBOX_TRY]: {
+          checkout_id: closed.checkout.checkoutId,
+          order_id: closed.checkout.order?.orderId ?? orderId,
+          items: opened.snapshot.cart.line_items.map(line => line.title),
+          total_cents: closed.checkout.order?.chargedTotalCents ?? opened.snapshot.cart.expected_total_cents,
+        },
       },
     };
   }

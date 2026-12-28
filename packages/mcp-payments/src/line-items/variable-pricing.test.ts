@@ -192,7 +192,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
       QuoteSnapshot.line(report, {price: new FixedPrice({amount_cents: 500})}),
     ];
 
-    const rollup = computeOrderRollup(lineItems, [receipt1, receipt2]);
+    const rollup = await computeOrderRollup(lineItems, [receipt1, receipt2]);
     expect(rollup.final_total_cents).toBe(650);
     expect(rollup.line_totals).toEqual([
       {
@@ -224,7 +224,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
       amount_cents: 1200,
       idempotency_key: 'bid_win',
     });
-    const budgetRollup = computeOrderRollup([], [budgetReceipt]);
+    const budgetRollup = await computeOrderRollup([], [budgetReceipt]);
     expect(budgetRollup.final_total_cents).toBe(1200);
     expect(budgetRollup.line_totals).toEqual([
       {
@@ -256,7 +256,7 @@ describe('VariablePrice unit rate and decimal metering', () => {
       payment_mandate_id: 'pm_1',
       ...rollup,
     });
-    expect(order.charges_hash).toBe(computeOrderChargesHash({final_total_cents: rollup.final_total_cents, line_totals: rollup.line_totals}));
+    expect(order.charges_hash).toBe(await computeOrderChargesHash({final_total_cents: rollup.final_total_cents, line_totals: rollup.line_totals}));
 
     expect(
       () =>
@@ -272,6 +272,19 @@ describe('VariablePrice unit rate and decimal metering', () => {
           charges_hash: rollup.charges_hash,
         }),
     ).toThrow(RangeError);
+    const forgedHashInit = {
+      iss: 'https://merchant.example/mcp',
+      iat: 1796900200,
+      order_id: 'ord_1',
+      checkout_id: 'chk_1',
+      cart_hash: `sha256:${'a'.repeat(64)}`,
+      payment_mandate_id: 'pm_1',
+      final_total_cents: rollup.final_total_cents,
+      line_totals: rollup.line_totals,
+      charges_hash: `sha256:${'f'.repeat(64)}`,
+    };
+    await expect(OrderConfirmationMandate.create(forgedHashInit)).rejects.toThrow(RangeError);
+    await expect(new OrderConfirmationMandate(forgedHashInit).verifyOrderRollupHash()).rejects.toThrow(RangeError);
 
     const paymentReceipt = new PaymentReceiptMandate({
       iss: 'https://pay.example/client',

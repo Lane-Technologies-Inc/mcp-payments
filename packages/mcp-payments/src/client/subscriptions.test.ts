@@ -36,7 +36,7 @@ async function makeAuthorizedCheckout(lineItems: CartMandate['line_items'], chec
   ]);
   const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0);
   const toolCall = {tool_name: 'start_plan', args_hash: '0'.repeat(64)};
-  const cartHash = computeCartHash({
+  const cartHash = await computeCartHash({
     resource: RESOURCE.href,
     checkoutId,
     sessionOwner: CALLER.sub,
@@ -445,9 +445,9 @@ describe('unified emitCharge subscription derivation and cancelSubscription', ()
                 value: {
                   checkoutId: req.checkoutId,
                   idempotencyKey: req.idempotencyKey ?? 'sub_k',
-                  approvalUrl: 'https://checkout.getonlane.com/reauth/1',
+                  checkoutUrl: 'https://pay.getonlane.com/checkouts/chk_sub.cap',
                   requestedBudgetCents: 5000n,
-                  supportedPaymentMethods: [],
+                  wallets: [],
                 },
               },
             };

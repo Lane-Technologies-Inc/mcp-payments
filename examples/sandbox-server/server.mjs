@@ -9,7 +9,7 @@ const BASE_URL = `http://${HOST}:${PORT}`;
 const RESOURCE = process.env.LANE_MERCHANT_RESOURCE ?? `${BASE_URL}/mcp`;
 const LANE_CLIENT_ID = process.env.LANE_CLIENT_ID;
 const LANE_CLIENT_SECRET = process.env.LANE_CLIENT_SECRET;
-if (!LANE_CLIENT_ID || !LANE_CLIENT_SECRET) {
+if (!/^mcpc_[\w.-]+$/.test(LANE_CLIENT_ID ?? '') || !/^mcps_test_[\w.-]+$/.test(LANE_CLIENT_SECRET ?? '')) {
   throw new Error('Set LANE_CLIENT_ID (mcpc_...) and LANE_CLIENT_SECRET (mcps_test_...) to start the demo server');
 }
 

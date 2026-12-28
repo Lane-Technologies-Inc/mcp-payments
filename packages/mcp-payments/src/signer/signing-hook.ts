@@ -17,7 +17,9 @@ const badAnswer = (message: string) => new LanePaymentsError(502, message, undef
  * The check of each mandate kind that one rpc signs. A check answers the first field of a prepared mandate that does
  * not match the call, or `undefined`.
  */
-export type PreparedChecks = Partial<Record<SignableMandateKind, (mandate: UnsignedMandate) => string | undefined>>;
+export type PreparedChecks = Partial<
+  Record<SignableMandateKind, (mandate: UnsignedMandate) => string | undefined | Promise<string | undefined>>
+>;
 
 /**
  * Throws `LanePaymentsError` with status 502 and code `internal` for an empty list, a blank `jwt_type`, or claims that
@@ -54,11 +56,11 @@ export function signedMandatesToProto(mandates: readonly SignedMandate[]): Messa
  * equal the `checkout_id` of the answer when the answer has one. A failure throws `LanePaymentsError` with status 502
  * and code `internal` that names the field and no claim value.
  */
-export function checkPreparedMandates(
+export async function checkPreparedMandates(
   rpc: string,
   answer: {readonly mandates: readonly WireUnsignedMandate[]; readonly checkoutId?: string},
   checks: PreparedChecks,
-): UnsignedMandate[] {
+): Promise<UnsignedMandate[]> {
   const field = `${rpc}.signing_required`;
   const mandates = parseUnsignedMandates(answer.mandates, field);
   const seen = new Set<SignableMandateKind>();
@@ -69,7 +71,7 @@ export function checkPreparedMandates(
     seen.add(m.kind);
     let mismatch: string | undefined;
     try {
-      mismatch = check(m) ?? (answer.checkoutId && m.claims.checkout_id !== answer.checkoutId ? 'checkout_id' : undefined);
+      mismatch = (await check(m)) ?? (answer.checkoutId && m.claims.checkout_id !== answer.checkoutId ? 'checkout_id' : undefined);
     } catch {
       throw badAnswer(`${field}.mandates[${i}] prepares claims that do not form a ${m.kind} mandate`);
     }

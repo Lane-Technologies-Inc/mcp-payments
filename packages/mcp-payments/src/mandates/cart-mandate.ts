@@ -3,7 +3,6 @@
  * it when a quote freezes.
  */
 
-import {createHash} from 'node:crypto';
 import {jwtVerify, type JWTVerifyGetKey} from 'jose';
 import {QuoteSnapshot, quoteDiscountRefusal} from '../line-items/quote.js';
 import {lineItemFromWire, type LineItem} from '../line-items/prices.js';
@@ -11,6 +10,7 @@ import {ALLOWED_SIG_ALGS, CURRENCY, type PaymentEnvironment} from '../definition
 import {Ap2CryptoError, decodeJwtPayload, type LaneCryptoKey} from '../lib/crypto.js';
 import {stableJson, type JsonExtensions} from '../lib/json.js';
 import type {BuyerField} from '../lib/proto.js';
+import {sha256Hex} from '../lib/web-crypto.js';
 import {AP2Mandate, type AP2MandateBaseInit, type MandateLink} from './mandate.js';
 
 /** The tool call that a `CartMandate` commits to. */
@@ -30,7 +30,7 @@ export type CartMandateLineTool = {
 };
 
 /** Answers the `sha256:<hex>` hash of the terms that a `CartMandate` commits to. */
-export function computeCartHash(input: {
+export async function computeCartHash(input: {
   resource: string;
   checkoutId: string;
   sessionOwner: string;
@@ -46,7 +46,7 @@ export function computeCartHash(input: {
   mandateLinks?: readonly MandateLink[];
   acceptedProcessors: readonly string[];
   acceptedWallets?: readonly string[];
-}): string {
+}): Promise<string> {
   if (!input.checkoutId) {
     throw new TypeError('computeCartHash requires checkoutId');
   }
@@ -89,7 +89,7 @@ export function computeCartHash(input: {
       ...(l.targetHash ? {targetHash: l.targetHash} : {}),
     }));
   }
-  return `sha256:${createHash('sha256').update(stableJson(canonical)).digest('hex')}`;
+  return `sha256:${await sha256Hex(stableJson(canonical))}`;
 }
 
 /**
@@ -200,7 +200,7 @@ export class CartMandate extends AP2Mandate<'cart'> {
   }
 
   /** Recomputes `cart_hash` from the claims. */
-  computedCartHash(): string {
+  async computedCartHash(): Promise<string> {
     return computeCartHash({
       resource: this.iss,
       checkoutId: this.checkout_id,
@@ -228,7 +228,7 @@ export class CartMandate extends AP2Mandate<'cart'> {
     return this.explicitCheckoutId ?? this.checkout_id;
   }
 
-  override mandateHash(): string {
+  override async mandateHash(): Promise<string> {
     return this.cart_hash || super.mandateHash();
   }
 
@@ -258,7 +258,7 @@ export class CartMandate extends AP2Mandate<'cart'> {
       ...(currentDate ? {currentDate} : {}),
     });
     const cart = new CartMandate({...(payload as unknown as ConstructorParameters<typeof CartMandate>[0]), jws});
-    const integrity = verifyCartMandateIntegrity(cart);
+    const integrity = await verifyCartMandateIntegrity(cart);
     if (!integrity.ok) {
       throw Object.assign(new Ap2CryptoError(integrity.message), {code: integrity.code});
     }
@@ -275,7 +275,7 @@ type CartMandateIntegrityResult =
  * Checks the claims, the budget, the discounts and the recomputed `cart_hash` of a `CartMandate`, so that a processor
  * or a wallet never trusts the merchant's own `cart_hash`.
  */
-export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegrityResult {
+export async function verifyCartMandateIntegrity(cart: CartMandate): Promise<CartMandateIntegrityResult> {
   if (typeof cart.iss !== 'string' || cart.iss.trim() === '') {
     return {ok: false, code: 'invalid_request', message: 'CartMandate iss is required'};
   }
@@ -359,7 +359,7 @@ export function verifyCartMandateIntegrity(cart: CartMandate): CartMandateIntegr
       };
     }
   }
-  const computed = cart.computedCartHash();
+  const computed = await cart.computedCartHash();
   if (cart.cart_hash !== computed) {
     return {
       ok: false,

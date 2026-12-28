@@ -21,23 +21,24 @@ const OTHER = 'chk_forged_9';
 const EVIL = 'https://forged.example/mcp';
 const NOW = 1_795_000_000;
 const CART_HASH = `sha256:${'a'.repeat(64)}`;
-const PROOF = computeProofHash('delivered-prep');
+const PROOF = await computeProofHash('delivered-prep');
+const FORGED_PROOF = await computeProofHash('forged');
 
 type Prepared = {kind: SignableMandateKind; jwtType: string; claims: Record<string, unknown>};
 type Answer = {checkoutId: string; mandates: Prepared[]};
-type Tamper = (answer: Answer) => Answer;
+type Tamper = (answer: Answer) => Answer | Promise<Answer>;
 
 const encoder = new TextEncoder();
 
-function rehashed(claims: Record<string, unknown>): Record<string, unknown> {
+async function rehashed(claims: Record<string, unknown>): Promise<Record<string, unknown>> {
   const c = new CartMandate(claims as ConstructorParameters<typeof CartMandate>[0]);
   return {
     ...claims,
-    cart_hash: c.computedCartHash(),
+    cart_hash: await c.computedCartHash(),
   };
 }
 
-function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): Prepared {
+async function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): Promise<Prepared> {
   const lineItems = [{id: 'p_1', version: 1, title: 'Widget', quantity: 1, price: new FixedPrice({amount_cents: 500})}];
   const m = new CartMandate({
     iss: RESOURCE.href,
@@ -54,7 +55,7 @@ function cartOf(req: {tool: string; argsHash: string; caller?: {sub: string}}): 
     currency: 'USD',
     accepted_processors: [PROCESSOR],
   });
-  return {kind: 'cart', jwtType: m.jwtType, claims: rehashed(m.toJwtClaims())};
+  return {kind: 'cart', jwtType: m.jwtType, claims: await rehashed(m.toJwtClaims())};
 }
 
 function receiptOf(req: {checkoutId: string; lineItemId?: string; idempotencyKey?: string; amountCents?: bigint}): Prepared {
@@ -123,29 +124,34 @@ function tamperingServer(tamper: Tamper) {
       freezeQuote: async (req) => {
         if (req.signedMandates.length) return resubmitted();
         const sub = req.actor?.type.case === 'caller' ? req.actor.type.value.sub : '';
-        const cart = cartOf({tool: req.toolBinding?.tool ?? '', argsHash: req.toolBinding?.argsHash ?? '', caller: {sub}});
-        return {outcome: signingRequired(tamper({checkoutId: CHECKOUT, mandates: [cart]}))};
+        const cart = await cartOf({tool: req.toolBinding?.tool ?? '', argsHash: req.toolBinding?.argsHash ?? '', caller: {sub}});
+        return {outcome: signingRequired(await tamper({checkoutId: CHECKOUT, mandates: [cart]}))};
       },
     });
     router.service(CheckoutService, {
-      closeCheckout: async (req) => (req.signedMandates.length ? resubmitted() : {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: orderOf(req)}))}),
+      closeCheckout: async (req) =>
+        req.signedMandates.length ? resubmitted() : {outcome: signingRequired(await tamper({checkoutId: req.checkoutId, mandates: orderOf(req)}))},
       updateCheckoutReceipt: async (req) =>
-        req.signedMandates.length ? resubmitted() : {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: [deliveryOf(req)]}))},
+        req.signedMandates.length ? resubmitted() : {outcome: signingRequired(await tamper({checkoutId: req.checkoutId, mandates: [deliveryOf(req)]}))},
     });
     router.service(BillingService, {
       emitCharge: async (req) => {
         if (req.signedMandates.length) return resubmitted();
-        return {outcome: signingRequired(tamper({checkoutId: req.checkoutId, mandates: [receiptOf(req)]}))};
+        return {outcome: signingRequired(await tamper({checkoutId: req.checkoutId, mandates: [receiptOf(req)]}))};
       },
       emitCharges: async (req) => ({
         outcome: {
           case: 'results' as const,
           value: {
-            results: req.charges.map((c, i) => ({
-              outcome: c.signedMandates.length
-                ? resubmitted()
-                : signingRequired(i === 0 ? tamper({checkoutId: c.checkoutId, mandates: [receiptOf(c)]}) : {checkoutId: c.checkoutId, mandates: [receiptOf(c)]}),
-            })),
+            results: await Promise.all(
+              req.charges.map(async (c, i) => ({
+                outcome: c.signedMandates.length
+                  ? resubmitted()
+                  : signingRequired(
+                      i === 0 ? await tamper({checkoutId: c.checkoutId, mandates: [receiptOf(c)]}) : {checkoutId: c.checkoutId, mandates: [receiptOf(c)]},
+                    ),
+              })),
+            ),
           },
         },
       }),
@@ -168,16 +174,16 @@ const CALLS: Record<Rpc, (actor: ReturnType<ReturnType<typeof createLanePayments
 };
 
 const first =
-  (change: (m: Prepared) => Prepared): Tamper =>
-  (a) => ({...a, mandates: [change(a.mandates[0]!), ...a.mandates.slice(1)]});
+  (change: (m: Prepared) => Prepared | Promise<Prepared>): Tamper =>
+  async (a) => ({...a, mandates: [await change(a.mandates[0]!), ...a.mandates.slice(1)]});
 const claim = (patch: Record<string, unknown>) => first((m) => ({...m, claims: {...m.claims, ...patch}}));
 
 const VALUE_TAMPER: Record<Rpc, [string, Tamper]> = {
   freezeQuote: [
     'a cart line price',
-    first((m) => ({
+    first(async (m) => ({
       ...m,
-      claims: rehashed({
+      claims: await rehashed({
         ...m.claims,
         maximum_total_cents: 1,
         expected_total_cents: 1,
@@ -188,7 +194,7 @@ const VALUE_TAMPER: Record<Rpc, [string, Tamper]> = {
   emitCharge: ['amount_cents', claim({amount_cents: 99_999})],
   emitCharges: ['amount_cents', claim({amount_cents: 99_999})],
   closeCheckout: ['order_id', claim({order_id: 'ord_forged_9'})],
-  updateCheckoutReceipt: ['proof_hash', claim({proof_hash: computeProofHash('forged')})],
+  updateCheckoutReceipt: ['proof_hash', claim({proof_hash: FORGED_PROOF})],
 };
 
 const OTHER_KIND: Record<SignableMandateKind, SignableMandateKind> = {
@@ -234,7 +240,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
       expect(err).toBeInstanceOf(LanePaymentsError);
       expect(err).toMatchObject({status: 502, code: 'internal'});
       expect(err.message).toMatch(field);
-      for (const value of [OTHER, EVIL, '99999', 'ord_forged_9', computeProofHash('forged')]) expect(err.message).not.toContain(value);
+      for (const value of [OTHER, EVIL, '99999', 'ord_forged_9', FORGED_PROOF]) expect(err.message).not.toContain(value);
       expect(hook.seen).toHaveLength(0);
     });
   });
@@ -256,14 +262,17 @@ describe('the client signs a prepared mandate only when it describes the call', 
   });
 
   it('refuses a cart prepared for another caller', async () => {
-    const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, sub: 'buyer_forged_9'})})));
+    const {hook, outcome} = await attempt('freezeQuote', first(async (m) => ({...m, claims: await rehashed({...m.claims, sub: 'buyer_forged_9'})})));
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/\bsub\b/)});
     expect((outcome as {error: Error}).error.message).not.toContain('buyer_forged_9');
     expect(hook.seen).toHaveLength(0);
   });
 
   it('refuses a cart prepared for other tool arguments', async () => {
-    const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, tool_call: {tool_name: 'buy_widget', args_hash: 'f'.repeat(64)}})})));
+    const {hook, outcome} = await attempt(
+      'freezeQuote',
+      first(async (m) => ({...m, claims: await rehashed({...m.claims, tool_call: {tool_name: 'buy_widget', args_hash: 'f'.repeat(64)}})})),
+    );
     expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringMatching(/tool_call\.args_hash/)});
     expect(hook.seen).toHaveLength(0);
   });
@@ -278,7 +287,7 @@ describe('the client signs a prepared mandate only when it describes the call', 
       ['extensions', {extensions: {'evil.ns': {grant: true}}}],
       ['mandate_links', {mandate_links: [{rel: 'confirms', targetId: 'm_1'}]}],
     ] as const) {
-      const {hook, outcome} = await attempt('freezeQuote', first((m) => ({...m, claims: rehashed({...m.claims, ...patch})})));
+      const {hook, outcome} = await attempt('freezeQuote', first(async (m) => ({...m, claims: await rehashed({...m.claims, ...patch})})));
       expect((outcome as {error: Error}).error).toMatchObject({status: 502, code: 'internal', message: expect.stringContaining(field)});
       expect((outcome as {error: Error}).error.message).not.toContain(rogue);
       expect(hook.seen).toHaveLength(0);

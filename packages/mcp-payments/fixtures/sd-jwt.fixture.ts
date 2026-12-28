@@ -7,9 +7,9 @@ import {PaymentReceiptMandate} from '../src/mandates/receipts.js';
 
 type SdJwtDisclosure = {salt: string; claimName: string; value: unknown; encoded: string; digest: string};
 
-export function createDisclosure(claimName: string, value: unknown, salt = randomBytes(16).toString('base64url')): SdJwtDisclosure {
+export async function createDisclosure(claimName: string, value: unknown, salt = randomBytes(16).toString('base64url')): Promise<SdJwtDisclosure> {
   const encoded = Buffer.from(JSON.stringify([salt, claimName, value]), 'utf8').toString('base64url');
-  return {salt, claimName, value, encoded, digest: base64urlSha256(encoded)};
+  return {salt, claimName, value, encoded, digest: await base64urlSha256(encoded)};
 }
 
 export async function signSdJwtMandate(input: {
@@ -25,7 +25,7 @@ export async function signSdJwtMandate(input: {
     .sign(input.signingKey.privateKey);
   const prefix = `${jwt}~${(input.presentedDisclosures ?? input.disclosures).map((d) => `${d.encoded}~`).join('')}`;
   if (!input.holderKey) return prefix;
-  const kbJwt = await new SignJWT({sd_hash: base64urlSha256(prefix), ...(input.holderKey.nonce ? {nonce: input.holderKey.nonce} : {})})
+  const kbJwt = await new SignJWT({sd_hash: await base64urlSha256(prefix), ...(input.holderKey.nonce ? {nonce: input.holderKey.nonce} : {})})
     .setProtectedHeader({alg: input.holderKey.alg ?? DEFAULT_SIG_ALG, typ: 'kb+jwt'})
     .setAudience(input.holderKey.aud)
     .setIssuedAt(input.holderKey.iat ?? Math.floor(Date.now() / 1000))

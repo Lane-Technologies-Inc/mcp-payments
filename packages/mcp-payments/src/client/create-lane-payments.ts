@@ -7,6 +7,7 @@ import {disputeContestToProto, disputeReceiptFromProto, type SubmitDisputeEviden
 import {HttpIdentities, type CallerIdentity, type LaneIdentities, type ResolveCaller} from '../checkout/identities.js';
 import {MERCHANT_SIGNING_JWKS_PATH} from '../definitions.js';
 import {GuestCaller, SANDBOX_TRY, requestMeta} from './guest.js';
+import {sha256Hex} from '../lib/web-crypto.js';
 import type {McpToolResult} from '../lib/common.js';
 import type {LaneKeyPair} from '../lib/crypto.js';
 import type {AP2Mandate, PersistedMandateRecord} from '../mandates/mandate.js';
@@ -17,7 +18,7 @@ import {checkProvider, HOSTED_CARD_CHECKOUT, LANE_PROCESSOR, LANE_WALLET, type P
 import type {WebhooksConfig} from '../webhooks/verify-webhook.js';
 import {answered, bindActor, refusalResult, type LaneClient} from './base.js';
 import {CallerClient, MerchantClient} from './clients.js';
-import {capabilityOf, listedToolContractHash, type Ap2Capability} from './discovery.js';
+import {capabilityOf, listedToolContractText, type Ap2Capability} from './discovery.js';
 import {hasExplicitResource, merchantConfigFrom, type MerchantConfig} from './merchant.js';
 import {checkedPaymentMethods, narrowedPaymentMethods} from './payment-methods.js';
 import {paidTool, type PaidToolDefinition, type PaidToolHandler} from './paid-tool.js';
@@ -92,9 +93,10 @@ export type LanePaymentsConfig<Ctx = unknown> = {
   /** Answers the authenticated caller of a tool call from the merchant's request context. */
   resolveCaller?: ResolveCaller<Ctx>;
   /**
-   * Answers the id of one tool call, which keys the charges of a variable paid tool, so a retry bills once. Default:
-   * the `sessionId` and `requestId` of the MCP request handler context. Without a session id, as on a stateless
-   * transport, a retry bills again unless this answers an id that the client repeats.
+   * Answers the id of one tool call, which keys the charges of a metered or variable paid tool, so a retry bills once.
+   * Default: the `sessionId` and JSON-RPC request id (`requestId` or `mcpReq.id`) of the MCP request handler context.
+   * Without a session id, as on a stateless transport, the call throws `TypeError` (`invalid_request`) before freezing
+   * or billing unless this answers a non-empty id that the client repeats on a retry.
    */
   resolveCallId?: (ctx: Ctx) => string | undefined;
   /**
@@ -139,14 +141,27 @@ let open: <Ctx>(members: LaneMembers, client: LaneClient, options: LaneOptions<C
 const contractHashOf = (
   client: LaneClient,
   definition: {name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: Record<string, unknown>},
-): string => {
+): (() => Promise<string>) => {
   const {name, description, inputSchema, annotations} = definition;
-  return listedToolContractHash(client.merchant.resource, {
+  const canonical = listedToolContractText(client.merchant.resource, {
     name,
     ...(description !== undefined ? {description} : {}),
     ...(inputSchema ? {inputSchema} : {}),
     ...(annotations ? {annotations} : {}),
   });
+  let cached: Promise<string> | undefined;
+  return () => {
+    if (!cached) {
+      const pending = sha256Hex(canonical)
+        .then((hex) => `sha256:${hex}`)
+        .catch((err: unknown) => {
+          if (cached === pending) cached = undefined;
+          throw err;
+        });
+      cached = pending;
+    }
+    return cached;
+  };
 };
 
 const WithMembers = class {} as new () => LaneMembers;

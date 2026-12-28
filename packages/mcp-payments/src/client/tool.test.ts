@@ -316,7 +316,7 @@ describe('lane.tool', () => {
     const makeAuth = async (checkoutId: string, quoteId: string, lineItems: CartMandate['line_items']) => {
       const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0) || 1000;
       const toolCall = {tool_name: 'run_metered', args_hash: '0'.repeat(64)};
-      const cartHash = computeCartHash({
+      const cartHash = await computeCartHash({
         resource: RESOURCE.href,
         checkoutId,
         sessionOwner: ALICE.sub,
@@ -443,10 +443,10 @@ describe('lane.tool', () => {
                 case: 'reauthorizationRequired',
                 value: {
                   checkoutId: req.checkoutId,
-                  approvalUrl: 'https://pay.getonlane.com/reauth/1',
+                  checkoutUrl: 'https://pay.getonlane.com/checkouts/chk_var_1.cap',
                   idempotencyKey: req.idempotencyKey,
-                  shortfallCents: 500n,
-                  supportedPaymentMethods: [],
+                  requestedBudgetCents: 1500n,
+                  wallets: [],
                 },
               },
             };

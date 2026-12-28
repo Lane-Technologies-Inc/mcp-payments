@@ -1,11 +1,11 @@
 import {createSecretKey, randomBytes} from 'node:crypto';
-import {exportJWK, generateKeyPair, SignJWT} from 'jose';
+import {exportJWK, generateKeyPair, jwtVerify, SignJWT} from 'jose';
 import {describe, expect, it} from 'vitest';
 import {Ap2CryptoError} from './crypto.js';
 import {exportPublicJwks, generateLaneKeyPair} from './crypto.js';
 import {verifySdJwtMandate} from './sd-jwt.js';
 import {AP2Mandate} from '../mandates/mandate.js';
-import {PaymentReceiptMandate} from '../mandates/receipts.js';
+import {OrderConfirmationMandate, PaymentReceiptMandate} from '../mandates/receipts.js';
 import {createDisclosure, signSdJwtMandate} from '../../fixtures/sd-jwt.fixture.js';
 
 describe('signing JWKS export', () => {
@@ -26,6 +26,109 @@ describe('signing JWKS export', () => {
     const [a, b] = await Promise.all([generateLaneKeyPair({kid: 'dup'}), generateLaneKeyPair({kid: 'dup'})]);
     await expect(exportPublicJwks([a, b])).rejects.toThrow(Ap2CryptoError);
   });
+
+  it('generates working ES256, EdDSA (Ed25519), and RS256 key pairs and rejects algorithms outside ALLOWED_SIG_ALGS', async () => {
+    const ed = await generateLaneKeyPair({alg: 'EdDSA', kid: 'sig-ed'});
+    expect(ed.alg).toBe('EdDSA');
+    const edJwks = await exportPublicJwks(ed);
+    expect(edJwks.keys[0]).toMatchObject({kid: 'sig-ed', alg: 'EdDSA', kty: 'OKP', crv: 'Ed25519'});
+    const edJws = await new SignJWT({sub: 'ok'}).setProtectedHeader({alg: 'EdDSA', kid: ed.kid}).sign(ed.privateKey);
+    expect((await jwtVerify(edJws, ed.publicKey, {algorithms: ['EdDSA']})).payload.sub).toBe('ok');
+
+    const rsa = await generateLaneKeyPair({alg: 'RS256', kid: 'sig-rs'});
+    expect(rsa.alg).toBe('RS256');
+    const rsaJwks = await exportPublicJwks(rsa);
+    expect(rsaJwks.keys[0]).toMatchObject({kid: 'sig-rs', alg: 'RS256', kty: 'RSA'});
+
+    for (const bad of ['HS256', 'ES384', 'none', '']) {
+      await expect(generateLaneKeyPair({alg: bad})).rejects.toThrow(RangeError);
+    }
+  });
+});
+
+describe('AP2Mandate.verify and OrderConfirmationMandate.verifyJws exp and iss checks', () => {
+  it('requires exp and non-empty iss on AP2Mandate.verify by default, supports requireExp: false, and checks expectedIssuer', async () => {
+    const key = await generateLaneKeyPair({kid: 'm-exp'});
+    const now = 1_796_587_200;
+    const sign = (payload: Record<string, unknown>) =>
+      new SignJWT(payload).setProtectedHeader({alg: 'ES256', kid: key.kid, typ: 'ap2+test+jwt'}).sign(key.privateKey);
+
+    const valid = await sign({iss: 'https://shop.example/mcp', iat: now, exp: now + 300});
+    const verified = await AP2Mandate.verify(valid, key.publicKey, {
+      expectedTyp: 'ap2+test+jwt',
+      expectedIssuer: 'https://shop.example/mcp',
+      now: () => now,
+    });
+    expect(verified.claims.iss).toBe('https://shop.example/mcp');
+
+    const noExp = await sign({iss: 'https://shop.example/mcp', iat: now});
+    await expect(AP2Mandate.verify(noExp, key.publicKey, {expectedTyp: 'ap2+test+jwt', now: () => now})).rejects.toThrow(/exp/);
+    await expect(
+      AP2Mandate.verify(noExp, key.publicKey, {expectedTyp: 'ap2+test+jwt', requireExp: false, now: () => now}),
+    ).resolves.toMatchObject({claims: {iss: 'https://shop.example/mcp'}});
+
+    const expired = await sign({iss: 'https://shop.example/mcp', iat: now - 600, exp: now - 10});
+    await expect(AP2Mandate.verify(expired, key.publicKey, {expectedTyp: 'ap2+test+jwt', now: () => now})).rejects.toThrow();
+
+    const noIss = await sign({iat: now, exp: now + 300});
+    await expect(AP2Mandate.verify(noIss, key.publicKey, {expectedTyp: 'ap2+test+jwt', now: () => now})).rejects.toThrow(/iss/);
+
+    const blankIss = await sign({iss: '   ', iat: now, exp: now + 300});
+    await expect(AP2Mandate.verify(blankIss, key.publicKey, {expectedTyp: 'ap2+test+jwt', now: () => now})).rejects.toThrow(/iss/);
+
+    await expect(
+      AP2Mandate.verify(valid, key.publicKey, {
+        expectedTyp: 'ap2+test+jwt',
+        expectedIssuer: 'https://other.example/mcp',
+        now: () => now,
+      }),
+    ).rejects.toThrow(/iss/);
+  });
+
+  it('verifies iss and exp on OrderConfirmationMandate.verifyJws and enforces requireExp when requested', async () => {
+    const key = await generateLaneKeyPair({kid: 'oc-1'});
+    const now = 1_796_587_200;
+    const base = {
+      vct: 'ap2.order_confirmation.1',
+      iss: 'https://shop.example/mcp',
+      iat: now,
+      checkout_id: 'chk_oc_1',
+      order_id: 'ord_oc_1',
+      cart_hash: `sha256:${'a'.repeat(64)}`,
+      payment_mandate_id: 'pm_oc_1',
+    };
+    const sign = (payload: Record<string, unknown>) =>
+      new SignJWT(payload)
+        .setProtectedHeader({alg: 'ES256', kid: key.kid, typ: 'ap2+order+jwt'})
+        .sign(key.privateKey);
+
+    const permanent = await sign(base);
+    const verified = await OrderConfirmationMandate.verifyJws(permanent, key.publicKey, {
+      expectedIssuer: 'https://shop.example/mcp',
+      now: () => now,
+    });
+    expect(verified.order_id).toBe('ord_oc_1');
+
+    await expect(
+      OrderConfirmationMandate.verifyJws(permanent, key.publicKey, {
+        expectedIssuer: 'https://other.example/mcp',
+        now: () => now,
+      }),
+    ).rejects.toThrow(/iss/);
+
+    await expect(
+      OrderConfirmationMandate.verifyJws(permanent, key.publicKey, {requireExp: true, now: () => now}),
+    ).rejects.toThrow(/exp/);
+
+    const expired = await sign({...base, exp: now - 10});
+    await expect(OrderConfirmationMandate.verifyJws(expired, key.publicKey, {now: () => now})).rejects.toThrow();
+
+    const withExp = await sign({...base, exp: now + 300});
+    expect((await OrderConfirmationMandate.verifyJws(withExp, key.publicKey, {requireExp: true, now: () => now})).order_id).toBe('ord_oc_1');
+
+    const {iss: _iss, ...missingIss} = base;
+    await expect(OrderConfirmationMandate.verifyJws(await sign(missingIss), key.publicKey, {now: () => now})).rejects.toThrow(/iss/);
+  });
 });
 
 describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
@@ -36,8 +139,8 @@ describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
     ]);
     const holderJwks = await exportPublicJwks(holder);
     const now = Math.floor(Date.now() / 1000);
-    const dEmail = createDisclosure('email', 'real@example.com');
-    const dPayment = createDisclosure('payment_details', {type: 'network_token'});
+    const dEmail = await createDisclosure('email', 'real@example.com');
+    const dPayment = await createDisclosure('payment_details', {type: 'network_token'});
     const token = await signSdJwtMandate({
       signingKey: wallet,
       typ: 'ap2+payment+jwt',
@@ -114,10 +217,10 @@ describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
 
     const holder = await generateLaneKeyPair({kid: 'holder-attack'});
     const holderJwks = await exportPublicJwks(holder);
-    const overwriteSub = createDisclosure('sub', 'attacker');
-    const protoDisclosure = createDisclosure('__proto__', {polluted: true});
-    const dupA = createDisclosure('email', 'a@example.com');
-    const dupB = createDisclosure('email', 'b@example.com');
+    const overwriteSub = await createDisclosure('sub', 'attacker');
+    const protoDisclosure = await createDisclosure('__proto__', {polluted: true});
+    const dupA = await createDisclosure('email', 'a@example.com');
+    const dupB = await createDisclosure('email', 'b@example.com');
 
     for (const [label, disclosures] of [
       ['collides with signed claim', [overwriteSub]],
@@ -187,7 +290,7 @@ describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
     const parts = token.split('~');
     const kb = parts[parts.length - 1]!;
 
-    const forged = createDisclosure('email', 'evil@example.com');
+    const forged = await createDisclosure('email', 'evil@example.com');
     await expect(verifySdJwtMandate(`${parts[0]}~${forged.encoded}~${kb}`, wallet.publicKey, options)).rejects.toThrow(
       /not committed/,
     );
@@ -204,7 +307,7 @@ describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
     const wallet = await generateLaneKeyPair({kid: 'wallet-no-cnf'});
     const holder = await generateLaneKeyPair({kid: 'holder-no-cnf'});
     const now = Math.floor(Date.now() / 1000);
-    const dEmail = createDisclosure('email', 'real@example.com');
+    const dEmail = await createDisclosure('email', 'real@example.com');
     const token = await signSdJwtMandate({
       signingKey: wallet,
       typ: 'ap2+payment+jwt',
@@ -227,7 +330,7 @@ describe('native AP2 RFC 9901 SD-JWT mandate selective disclosure', () => {
     const wallet = await generateLaneKeyPair({kid: 'wallet-alg'});
     const holder = await holderKeys();
     const now = Math.floor(Date.now() / 1000);
-    const dEmail = createDisclosure('email', 'real@example.com');
+    const dEmail = await createDisclosure('email', 'real@example.com');
     const token = await signSdJwtMandate({
       signingKey: wallet,
       typ: 'ap2+payment+jwt',

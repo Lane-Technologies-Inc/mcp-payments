@@ -32,6 +32,7 @@ import {
   DisputeSource as ProtoDisputeSource,
 } from '@getonlane/mcp-payments-proto/webhook/v1';
 import {REQUEST_ERROR_CODES, type RequestErrorCode} from '../definitions.js';
+import {safeScheme} from './common.js';
 import type {Instant} from './instant.js';
 import {stableJson} from './json.js';
 
@@ -42,6 +43,18 @@ import {stableJson} from './json.js';
 export class WireError extends RangeError {
   override readonly name = 'WireError';
   readonly code = 'invalid_request';
+}
+
+/**
+ * Checks that `raw` is a parsable https URL (or http on localhost) with no embedded credentials, else throws
+ * `WireError` naming `field` without echoing the value.
+ */
+export function assertSafeHandoffUrl(raw: string, field: string): URL {
+  const url = typeof raw === 'string' ? URL.parse(raw) : null;
+  if (!url || !safeScheme(url) || url.username !== '' || url.password !== '') {
+    throw new WireError(`${field} must be an https URL (or http on localhost) without credentials`);
+  }
+  return url;
 }
 
 const MAX_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
@@ -164,6 +177,7 @@ export const refusalCodeCodec = protoEnum('RefusalCode', [
   [ProtoRefusalCode.DISPUTE_OPEN, 'dispute_open'],
   [ProtoRefusalCode.TOP_UP_DECLINED, 'top_up_declined'],
   [ProtoRefusalCode.BUDGET_BELOW_TOTAL, 'budget_below_total'],
+  [ProtoRefusalCode.IDEMPOTENCY_KEY_REUSED, 'idempotency_key_reused'],
 ] as const);
 
 /** Codec for proto `BuyerField` and the buyer field strings of an AP2 JWS. */

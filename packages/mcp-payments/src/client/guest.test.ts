@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {templateProcessor} from '../../fixtures/template-processor.fixture.js';
+import {mcpAuthInfo} from '../../recipes/auth/mcp-auth-info.js';
 import {createLanePayments, type LanePayments, type LanePaymentsConfig, type ResolveCaller} from '../index.js';
 
 const resource = new URL('https://merchant.example/mcp');
@@ -112,6 +113,26 @@ describe('guest checkout', () => {
     expect(p.only().charges).toHaveLength(1);
     expect((await start()(args, {_meta})).isError).toBe(true);
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it.each([[undefined, 25], [27, 27], [0, 0]])('reports a processor charge of %s as a sandbox total of %s cents', async (charged, total) => {
+    const p = await templateProcessor(resource);
+    const call = createLanePayments({...credentials, resource, fetchImpl: p.fetchImpl, resolveCaller: guest}).paidTool(tool, () => 'delivered');
+    const {_meta} = await call(args, {_meta: {'lane/try': true}});
+    const held = p.only();
+    if (charged !== undefined) held.chargedTotalCents = charged;
+    await p.approve(held.checkoutId);
+    const paid = await call(args, {_meta: {..._meta, 'lane/try': true, 'lane/checkoutId': held.checkoutId}});
+    expect(paid._meta?.['lane/try']).toEqual({checkout_id: held.checkoutId, order_id: 'ord_' + held.checkoutId, items: ['report'], total_cents: total});
+  });
+
+  it('uses the verified buyer from authInfo and never the client ID', async () => {
+    const caller = mcpAuthInfo();
+    expect(await caller({authInfo: {clientId: 'app', extra: {sub: 'buyer'}}})).toEqual({sub: 'buyer'});
+    expect(await caller({http: {authInfo: {clientId: 'app', extra: {sub: 'buyer'}}}})).toEqual({sub: 'buyer'});
+    for (const ctx of [undefined, {}, {authInfo: {clientId: 'app'}}, {authInfo: {clientId: 'app', extra: {sub: ''}}}, {authInfo: {extra: {sub: 7}}}]) {
+      expect(await caller(ctx)).toBeNull();
+    }
   });
 
   it('blocks sandbox trials on a live server before creating a checkout or running a handler', async () => {

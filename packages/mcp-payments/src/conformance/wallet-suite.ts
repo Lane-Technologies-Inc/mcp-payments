@@ -104,7 +104,7 @@ class InProcessProcessor {
       accepted_processors: [PROCESSOR],
       accepted_wallets: [this.wallet.issuer],
     } as const;
-    const cart = new CartMandate({...claims, cart_hash: new CartMandate(claims).computedCartHash()});
+    const cart = new CartMandate({...claims, cart_hash: await new CartMandate(claims).computedCartHash()});
     const held: Held = {
       id: checkoutId,
       url: `${ORIGIN}/checkouts/${checkoutId}.${randomBytes(32).toString('base64url')}`,

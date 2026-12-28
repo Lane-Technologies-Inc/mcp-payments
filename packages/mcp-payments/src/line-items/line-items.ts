@@ -3,7 +3,7 @@
  * its client over Lane's `LineItemService`.
  */
 
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../lib/web-crypto.js';
 import type {JsonObject, MessageInitShape} from '@bufbuild/protobuf';
 import type {Transport} from '@connectrpc/connect';
 import type {LineItemPriceSchema} from '@getonlane/mcp-payments-proto/common/v1';
@@ -255,7 +255,7 @@ function normalizeMetadata(raw: LineItemMetadata | undefined): LineItemMetadata 
 }
 
 /** Answers the `sha256:<hex>` hash of the public fields of a definition, without its `metadata`. */
-export function lineItemHash(lineItem: LineItemDefinition): string {
+export async function lineItemHash(lineItem: LineItemDefinition): Promise<string> {
   const canonical = stableJson({
     ...(isDiscountLineItem(lineItem) ? {applies_to_line_item_id: lineItem.appliesToLineItemId} : {}),
     ...(lineItem.description ? {description: lineItem.description} : {}),
@@ -265,7 +265,7 @@ export function lineItemHash(lineItem: LineItemDefinition): string {
     title: lineItem.title,
     version: lineItem.version,
   });
-  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+  return `sha256:${await sha256Hex(canonical)}`;
 }
 
 /**
@@ -294,7 +294,7 @@ const fulfillmentToProto = (f: LineItemFulfillment | undefined) =>
   f?.requiredBuyerFields?.length ? {requiredBuyerFields: f.requiredBuyerFields.map((bf) => buyerFieldCodec.toProto(bf))} : {};
 
 /** Converts a `LineItemDefinition` to a proto `LineItemUpload` or `CreateLineItemRequest` init shape, with its hash. */
-export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof LineItemUploadSchema> & MessageInitShape<typeof CreateLineItemRequestSchema> {
+export async function lineItemFields(p: LineItemDefinition): Promise<MessageInitShape<typeof LineItemUploadSchema> & MessageInitShape<typeof CreateLineItemRequestSchema>> {
   return {
     id: p.id,
     version: p.version,
@@ -303,7 +303,7 @@ export function lineItemFields(p: LineItemDefinition): MessageInitShape<typeof L
     ...(p.extensions ? {extensions: jsonObject(p.extensions, 'extensions')} : {}),
     fulfillment: fulfillmentToProto(p.fulfillment),
     ...(p.metadata ? {metadata: {entries: {...p.metadata}}} : {}),
-    lineItemHash: lineItemHash(p),
+    lineItemHash: await lineItemHash(p),
     ...(isDiscountLineItem(p) ? {appliesToLineItemId: p.appliesToLineItemId} : {}),
   };
 }
@@ -544,7 +544,7 @@ export class HttpLineItems implements LaneLineItems {
   }
 
   async create(input: LineItemDefinitionInput | LineItemDefinition): Promise<LineItemDefinition> {
-    return lineItemOf(answerOf((await this.#lane.createLineItem(lineItemFields(defineLineItem(input)))).outcome).value);
+    return lineItemOf(answerOf((await this.#lane.createLineItem(await lineItemFields(defineLineItem(input)))).outcome).value);
   }
 
   async get(id: string): Promise<LineItemDefinition | null> {
@@ -579,12 +579,14 @@ export class HttpLineItems implements LaneLineItems {
     options?: {mode?: LineItemSyncMode},
   ): Promise<LineItemSyncResult> {
     const seen = new Set<string>();
-    const records = items.map((raw) => {
+    const validated: LineItemDefinition[] = [];
+    for (const raw of items) {
       const p = defineLineItem(raw);
       if (seen.has(p.id)) throw new RangeError(`duplicate line item id in line item sync: "${p.id}"`);
       seen.add(p.id);
-      return lineItemFields(p);
-    });
+      validated.push(p);
+    }
+    const records = await Promise.all(validated.map((p) => lineItemFields(p)));
     const res = answerOf(
       (await this.#lane.syncLineItems({mode: lineItemSyncModeCodec.toProto(options?.mode ?? 'upsert'), lineItems: records}))
         .outcome,

@@ -24,7 +24,7 @@ const RESOURCE = new URL('https://shop.handle.example/mcp');
 const PROCESSOR = 'https://pay.getonlane.com/.well-known/lane-processor.json';
 const CALLER: CallerIdentity = {sub: 'buyer_handle_1', clientResource: 'https://agent.example/client'};
 const NOW = Math.floor(Date.now() / 1000);
-const PROOF = computeProofHash('delivered-handle');
+const PROOF = await computeProofHash('delivered-handle');
 
 async function makeAuthorizedFixture(checkoutId: string, lineItems: CartMandate['line_items']) {
   const [merchantKey, walletKey, procKey] = await Promise.all([
@@ -34,7 +34,7 @@ async function makeAuthorizedFixture(checkoutId: string, lineItems: CartMandate[
   ]);
   const maximumTotalCents = lineItems.reduce((sum, l) => sum + l.price.expectedCents, 0) || 1000;
   const toolCall = {tool_name: 'run_task', args_hash: '0'.repeat(64)};
-  const cartHash = computeCartHash({
+  const cartHash = await computeCartHash({
     resource: RESOURCE.href,
     checkoutId,
     sessionOwner: CALLER.sub,

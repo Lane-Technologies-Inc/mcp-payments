@@ -11,6 +11,7 @@ import {initialize} from '../recipes/framework/mcp-handler.js';
 import {auth0} from '../recipes/auth/auth0.js';
 import {clerk} from '../recipes/auth/clerk.js';
 import {customJwt} from '../recipes/auth/custom-jwt.js';
+import {mcpAuthInfo} from '../recipes/auth/mcp-auth-info.js';
 import {guest} from '../recipes/auth/guest.js';
 import {nextauth} from '../recipes/auth/nextauth.js';
 import {supabaseAuth} from '../recipes/auth/supabase.js';
@@ -29,7 +30,7 @@ export function compileRecipes(server: McpServer, mcp: MCPServer, resource: URL,
   const resolvers: ResolveCaller[] = [
     auth0(async () => ({user})), clerk(async () => ({userId: user.id})),
     customJwt(() => undefined, resource, resource.origin, resource.href),
-    nextauth(async () => ({user})), supabaseAuth(async () => ({data: {user}, error: null})), workos(async () => ({user})),
+    mcpAuthInfo(), nextauth(async () => ({user})), supabaseAuth(async () => ({data: {user}, error: null})), workos(async () => ({user})),
   ];
   const build = async (topic: string) => topic;
   official(server, fixed(guest(resource), 100, build));

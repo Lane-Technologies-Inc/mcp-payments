@@ -13,5 +13,5 @@ export function hold(lane: LanePayments, cents: number, enqueue: (checkoutId: st
 export async function capture(lane: LanePayments, checkoutId: string, report: string) {
   const merchant = lane.asMerchant();
   await merchant.emitCharge({checkoutId, lineItemId: 'report', idempotencyKey: `${checkoutId}:report`});
-  return merchant.close({checkoutId, orderId: checkoutId, proofHash: computeProofHash(report)});
+  return merchant.close({checkoutId, orderId: checkoutId, proofHash: await computeProofHash(report)});
 }

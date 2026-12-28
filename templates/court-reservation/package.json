@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@getonlane/mcp-payments": "^0.3.0",
+    "@getonlane/mcp-payments": "^0.4.0",
     "mcp-use": "~2.8.0",
     "zod": "^4.4.3"
   },

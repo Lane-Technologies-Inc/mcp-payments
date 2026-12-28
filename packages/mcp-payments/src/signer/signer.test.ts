@@ -21,6 +21,16 @@ import {HOOK_JWKS_URI, webCryptoHook} from '../../fixtures/signer-hook.fixture.j
 const nowSec = 1_790_000_000;
 const text = (segment: string): string => Buffer.from(segment, 'base64url').toString('utf8');
 
+const SIGNER_CART_HASH = await computeCartHash({
+  resource: 'https://shop.example/mcp',
+  checkoutId: 'chk_signer_1',
+  sessionOwner: 'session:abc',
+  toolCall: {tool_name: 'run_report', args_hash: 'sha256:' + 'b'.repeat(64)},
+  lineItems: [],
+  maximumTotalCents: 1500,
+  acceptedProcessors: ['https://pay.example/client.json'],
+});
+
 const KINDS: ReadonlyArray<{
   typ: string;
   mandate: () => Signable;
@@ -38,15 +48,7 @@ const KINDS: ReadonlyArray<{
         iat: nowSec,
         exp: nowSec + 600,
         checkout_id: 'chk_signer_1',
-        cart_hash: computeCartHash({
-          resource: 'https://shop.example/mcp',
-          checkoutId: 'chk_signer_1',
-          sessionOwner: 'session:abc',
-          toolCall,
-          lineItems: [],
-          maximumTotalCents: 1500,
-          acceptedProcessors,
-        }),
+        cart_hash: SIGNER_CART_HASH,
         tool_call: toolCall,
         line_items: [],
         maximum_total_cents: 1500,
@@ -216,7 +218,7 @@ describe('managedSigner', () => {
 
   it('names the merchant key set that the provider publishes for a merchant id, and learns the one that the processor answers', async () => {
     const key = await generateLaneKeyPair();
-    const jwksUri = 'https://keys.processor.example/merchants/m_2/jwks.json';
+    const jwksUri = 'https://id.getonlane.com/merchants/m_2/.well-known/jwks.json';
     const lane = keySigner(key, new URL(jwksUri));
     const {rpc} = kms(async () => ({outcome: {case: 'signed', value: {jws: await lane.sign(KINDS[0]!.mandate()), signingJwksUrl: jwksUri}}}));
     expect(managedSigner({rpc, provider: LANE_PROCESSOR, merchantId: 'mch 1'}).signingJwksUri()?.href).toBe(
@@ -237,7 +239,14 @@ describe('managedSigner', () => {
     expect(err).toMatchObject({code: 'store_conflict'});
     const empty = managedSigner({rpc: kms(() => ({outcome: {case: 'signed', value: {jws: ''}}})).rpc, provider: LANE_PROCESSOR});
     await expect(empty.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LanePaymentsError', code: 'internal'});
-    for (const badUrl of ['http://keys.evil.example/jwks.json', 'javascript:alert(1)', 'https://user:pass@keys.example/jwks.json']) {
+    for (const badUrl of [
+      'http://keys.evil.example/jwks.json',
+      'javascript:alert(1)',
+      'https://user:pass@id.getonlane.com/jwks.json',
+      'https://keys.evil.example/merchants/m_2/jwks.json',
+      'https://id.getonlane.com/jwks.json?redirect=1',
+      'https://id.getonlane.com/jwks.json#frag',
+    ]) {
       const bad = managedSigner({rpc: kms(() => ({outcome: {case: 'signed', value: {jws: 'h.p.s', signingJwksUrl: badUrl}}})).rpc, provider: LANE_PROCESSOR});
       await expect(bad.sign(KINDS[0]!.mandate())).rejects.toMatchObject({name: 'LanePaymentsError', status: 502, code: 'internal'});
     }

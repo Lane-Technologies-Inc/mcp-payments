@@ -17,12 +17,12 @@ const base = {
 };
 
 describe('CartMandate.requested_buyer_fields', () => {
-  it('commits the requested buyer fields into cart_hash, ignoring order and repeats', () => {
-    const none = computeCartHash(base);
-    const fields = computeCartHash({...base, requestedBuyerFields: ['shipping_address', 'email']});
+  it('commits the requested buyer fields into cart_hash, ignoring order and repeats', async () => {
+    const none = await computeCartHash(base);
+    const fields = await computeCartHash({...base, requestedBuyerFields: ['shipping_address', 'email']});
     expect(fields).not.toBe(none);
-    expect(computeCartHash({...base, requestedBuyerFields: ['email', 'shipping_address', 'email']})).toBe(fields);
-    expect(computeCartHash({...base, requestedBuyerFields: []})).toBe(none);
+    expect(await computeCartHash({...base, requestedBuyerFields: ['email', 'shipping_address', 'email']})).toBe(fields);
+    expect(await computeCartHash({...base, requestedBuyerFields: []})).toBe(none);
   });
 
   it('keeps each requested field once and omits an empty list', () => {
@@ -60,14 +60,14 @@ describe('a cart mandate holds price class instances on every path and supports 
   ];
   const item = defineLineItem({id: 'p', title: 'P'});
   const lines = prices.map((price) => QuoteSnapshot.line(item, {price}));
-  const init = (lineItems: readonly LineItem[]) => ({
+  const init = async (lineItems: readonly LineItem[]) => ({
     iss: 'https://shop.example/mcp',
     sub: 'usr_1',
     jti: 'cm_1',
     iat: 1_790_000_000,
     exp: 1_790_000_600,
     checkout_id: 'chk_1',
-    cart_hash: computeCartHash({...base, lineItems, maximumTotalCents: 1000 + 200 + 1200 + 300}),
+    cart_hash: await computeCartHash({...base, lineItems, maximumTotalCents: 1000 + 200 + 1200 + 300}),
     tool_call: base.toolCall,
     line_items: lineItems,
     maximum_total_cents: 1000 + 200 + 1200 + 300,
@@ -76,45 +76,45 @@ describe('a cart mandate holds price class instances on every path and supports 
   });
   const kinds = [FixedPrice, VariablePrice, VariablePrice, RecurringPrice, RecurringPrice];
 
-  it('rebuilds a plain price that the constructor gets', () => {
+  it('rebuilds a plain price that the constructor gets', async () => {
     const plain = JSON.parse(JSON.stringify(lines)) as LineItem[];
-    const cart = new CartMandate(init(plain));
+    const cart = new CartMandate(await init(plain));
     cart.line_items.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
     expect(cart.dueNowCents).toBe(1000 + 0 + 0 + 300 + 300);
   });
 
   it('signs, decodes and verifies to byte-identical claims and the same cart_hash for each price type', async () => {
     const keys = await generateLaneKeyPair();
-    const signed = new CartMandate(init(lines));
+    const signed = new CartMandate(await init(lines));
     const jws = await signJws(keys, CartMandate.from(signed));
     const payload = Buffer.from(jws.split('.')[1]!, 'base64url').toString('utf8');
     for (const decoded of [decodeCartMandateJws(jws), await verifyCartMandateJws(jws, keys.publicKey, {now: () => 1_790_000_001})]) {
       decoded.line_items.forEach((line, i) => expect(line.price).toBeInstanceOf(kinds[i]));
       expect(JSON.stringify(decoded.toJwtClaims())).toBe(payload);
       expect(JSON.stringify(decoded.toJwtClaims())).toBe(JSON.stringify(signed.toJwtClaims()));
-      expect(computeCartHash({...base, lineItems: decoded.line_items, maximumTotalCents: decoded.maximum_total_cents})).toBe(signed.cart_hash);
+      expect(await computeCartHash({...base, lineItems: decoded.line_items, maximumTotalCents: decoded.maximum_total_cents})).toBe(signed.cart_hash);
       expect(decoded.dueNowCents).toBe(1600);
     }
     expect(payload).not.toMatch(/expectedCents|dueNowCents/);
   });
 
-  it('answers dueNowCents from the lines and keeps it out of the claims', () => {
-    const cart = new CartMandate(init([lines[0]!, lines[3]!]));
+  it('answers dueNowCents from the lines and keeps it out of the claims', async () => {
+    const cart = new CartMandate(await init([lines[0]!, lines[3]!]));
     expect(cart.dueNowCents).toBe(1300);
     expect(Object.keys(cart.toJwtClaims())).not.toContain('dueNowCents');
-    expect(new CartMandate(init([])).dueNowCents).toBe(0);
+    expect(new CartMandate(await init([])).dueNowCents).toBe(0);
   });
 
-  it('refuses a malformed price in a JWS with RangeError at decode', () => {
+  it('refuses a malformed price in a JWS with RangeError at decode', async () => {
     const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
     const bad = {...JSON.parse(JSON.stringify(lines[0])), price: {type: 'fixed', amount_cents: -1}};
-    const jws = `${b64({alg: 'ES256'})}.${b64({...init([]), line_items: [bad]})}.c2ln`;
+    const jws = `${b64({alg: 'ES256'})}.${b64({...(await init([])), line_items: [bad]})}.c2ln`;
     expect(() => decodeCartMandateJws(jws)).toThrow(RangeError);
   });
 
   it('validates budget-only CartMandates without line items and enforces expected and maximum budget bounds', async () => {
     const keys = await generateLaneKeyPair();
-    const budgetHash = computeCartHash({
+    const budgetHash = await computeCartHash({
       ...base,
       lineItems: [],
       maximumTotalCents: 10_000,
@@ -122,13 +122,13 @@ describe('a cart mandate holds price class instances on every path and supports 
       description: 'Auction bid envelope',
     });
     const budgetCart = new CartMandate({
-      ...init([]),
+      ...(await init([])),
       cart_hash: budgetHash,
       maximum_total_cents: 10_000,
       expected_total_cents: 2_500,
       description: 'Auction bid envelope',
     });
-    expect(verifyCartMandateIntegrity(budgetCart)).toEqual({ok: true, cartHash: budgetHash});
+    expect(await verifyCartMandateIntegrity(budgetCart)).toEqual({ok: true, cartHash: budgetHash});
     const jws = await signJws(keys, budgetCart);
     const verified = await verifyCartMandateJws(jws, keys.publicKey, {now: () => 1_790_000_001});
     expect(verified.line_items).toEqual([]);
@@ -137,26 +137,26 @@ describe('a cart mandate holds price class instances on every path and supports 
     expect(verified.description).toBe('Auction bid envelope');
 
     const zeroBudget = new CartMandate({
-      ...init([]),
+      ...(await init([])),
       maximum_total_cents: 0,
       expected_total_cents: 0,
-      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 0, expectedTotalCents: 0}),
+      cart_hash: await computeCartHash({...base, lineItems: [], maximumTotalCents: 0, expectedTotalCents: 0}),
     });
-    expect(verifyCartMandateIntegrity(zeroBudget)).toMatchObject({ok: false, code: 'invalid_request'});
+    expect(await verifyCartMandateIntegrity(zeroBudget)).toMatchObject({ok: false, code: 'invalid_request'});
 
     const overExpected = new CartMandate({
-      ...init([]),
+      ...(await init([])),
       maximum_total_cents: 1000,
       expected_total_cents: 1500,
-      cart_hash: computeCartHash({...base, lineItems: [], maximumTotalCents: 1000, expectedTotalCents: 1500}),
+      cart_hash: await computeCartHash({...base, lineItems: [], maximumTotalCents: 1000, expectedTotalCents: 1500}),
     });
-    expect(verifyCartMandateIntegrity(overExpected)).toMatchObject({ok: false, code: 'invalid_request'});
+    expect(await verifyCartMandateIntegrity(overExpected)).toMatchObject({ok: false, code: 'invalid_request'});
   });
 
   it('rejects a signed CartMandate whose cart_hash does not match canonical claims and rejects expected_total_cents below line items', async () => {
     const keys = await generateLaneKeyPair();
     const forged = new CartMandate({
-      ...init([lines[0]!]),
+      ...(await init([lines[0]!])),
       maximum_total_cents: 1000,
       cart_hash: `sha256:${'f'.repeat(64)}`,
     });
@@ -165,13 +165,13 @@ describe('a cart mandate holds price class instances on every path and supports 
       name: 'Ap2CryptoError',
       code: 'quote_changed',
     });
-    expect(verifyCartMandateIntegrity(forged)).toMatchObject({ok: false, code: 'quote_changed'});
+    expect(await verifyCartMandateIntegrity(forged)).toMatchObject({ok: false, code: 'quote_changed'});
 
     const mismatchedTotal = new CartMandate({
-      ...init([lines[0]!]),
+      ...(await init([lines[0]!])),
       maximum_total_cents: 500,
-      cart_hash: computeCartHash({...base, lineItems: [lines[0]!], maximumTotalCents: 500}),
+      cart_hash: await computeCartHash({...base, lineItems: [lines[0]!], maximumTotalCents: 500}),
     });
-    expect(verifyCartMandateIntegrity(mismatchedTotal)).toMatchObject({ok: false, code: 'invalid_request'});
+    expect(await verifyCartMandateIntegrity(mismatchedTotal)).toMatchObject({ok: false, code: 'invalid_request'});
   });
 });

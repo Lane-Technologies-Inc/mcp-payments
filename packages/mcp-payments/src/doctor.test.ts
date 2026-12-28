@@ -61,6 +61,28 @@ describe('doctor', () => {
     expect(result.recipes[`recipes/auth/${auth}.ts`]).toContain('export function');
   });
 
+  it.each([
+    ["app.post('/mcp', requireBearerAuth({verifier}), handle);", 'mcp-auth-info'],
+    ['const lane = createLanePayments({resolveCaller: ctx => ({sub: ctx.authInfo.extra.sub})});', 'mcp-auth-info'],
+    ['const lane = createLanePayments({resolveCaller: ctx => ({sub: ctx.http?.authInfo?.extra?.sub})});', 'mcp-auth-info'],
+    ["app.post('/mcp', auth.requireBearerAuth({verifier}), handle);", 'mcp-auth-info'],
+    ['export const POST = withMcpAuth(handler, verifyToken, {required: true});', 'mcp-auth-info'],
+    ['const lane = createLanePayments({resolveCaller: ({authInfo}) => ({sub: authInfo.extra.sub})});', 'mcp-auth-info'],
+    ['const lane = createLanePayments({resolveCaller: ({http: {authInfo: who}}) => ({sub: who.extra.sub})});', 'mcp-auth-info'],
+    ["const authInfo = 'unused'; // requireBearerAuth()", 'guest'],
+  ])('reports the sign-in that the server wires itself: %s', (source, auth) => {
+    writeFileSync('server.ts', registration + '\n' + source);
+    const result = run();
+    expect(result.auth).toBe(auth);
+    expect(Object.keys(result.recipes)).toContain(`recipes/auth/${auth}.ts`);
+  });
+
+  it('keeps a named auth library ahead of the generic sign-in recipe', () => {
+    writeFileSync('package.json', JSON.stringify({dependencies: {'@clerk/nextjs': '*'}}));
+    writeFileSync('server.ts', registration + "\napp.post('/mcp', requireBearerAuth({verifier}), handle);");
+    expect(run().auth).toBe('clerk');
+  });
+
   it('keeps checkout candidates when shipping is free and preserves tools marked free', () => {
     writeFileSync('server.ts', `
       server.registerTool('buy_product', {description:'Buy the chosen variant at its catalog price. Sandbox with free shipping.'}, buy);

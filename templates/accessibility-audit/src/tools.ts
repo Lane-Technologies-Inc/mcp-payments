@@ -56,7 +56,7 @@ export async function settleAudit(client: CallerClient | MerchantClient, jobs: A
       if (err instanceof PaymentNotAdmitted) return err.result;
       throw err;
     }
-    const closed = await client.close({checkoutId, orderId: `ord_${checkoutId}`, proofHash: computeProofHash(job.report)});
+    const closed = await client.close({checkoutId, orderId: `ord_${checkoutId}`, proofHash: await computeProofHash(job.report)});
     if (!closed.ok) return closed.response;
     return text(view(jobs, jobs.update(job.jobId, {status: 'delivered', report: job.report})));
   }

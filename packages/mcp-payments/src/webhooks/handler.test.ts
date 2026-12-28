@@ -198,7 +198,7 @@ describe('event-driven WebhookHandler', () => {
     const res = await lane.webhooks.handle(deliverEvent('dispute.evidence_requested'));
     expect(res).toEqual({
       status: 500,
-      error: 'multiple webhook handlers returned an answer for dispute.evidence_requested',
+      error: 'Internal webhook handler error',
     });
   });
 
@@ -238,5 +238,15 @@ describe('event-driven WebhookHandler', () => {
     await expect(
       handler.handle(deliverEvent('mandate.approved'), {'bogus.event': () => undefined} as never),
     ).rejects.toThrow(TypeError);
+  });
+
+  it('returns a generic 500 error without leaking internal callback exception details', async () => {
+    const handler = createWebhookHandler({secret: SECRET}).on('mandate.approved', () => {
+      throw new Error('postgres://admin:s3cret@db.internal:5432/prod relation missing');
+    });
+    const res = await handler.handle(deliverEvent('mandate.approved'));
+    expect(res).toEqual({status: 500, error: 'Internal webhook handler error'});
+    expect(JSON.stringify(res)).not.toContain('postgres');
+    expect(JSON.stringify(res)).not.toContain('s3cret');
   });
 });

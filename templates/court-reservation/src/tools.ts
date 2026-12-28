@@ -147,7 +147,7 @@ export function bookingTools<Ctx>(lane: LanePayments<Ctx>, club: Club) {
           reservations: slots.map((s) => ({court: COURTS[s.courtId].name, date: s.date, from: hhmm(s.startHour), to: hhmm(s.startHour + s.hours)})),
           total_cents: lines.reduce((sum, l) => sum + l.price.expectedCents, 0),
         };
-        return paid.withReceipt({proofHash: computeProofHash(confirmation), content: [{type: 'text', text: JSON.stringify(confirmation)}]});
+        return paid.withReceipt({proofHash: await computeProofHash(confirmation), content: [{type: 'text', text: JSON.stringify(confirmation)}]});
       },
     ),
   };

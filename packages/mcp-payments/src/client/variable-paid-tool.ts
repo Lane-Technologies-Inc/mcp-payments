@@ -3,7 +3,6 @@
  * per caller, which the buyer approves once with a budget.
  */
 
-import {randomUUID} from 'node:crypto';
 import type {LineTool} from '../checkout/handoff.js';
 import type {CallerIdentity} from '../checkout/identities.js';
 import {computeProofHash} from '../checkout/delivery.js';
@@ -11,7 +10,7 @@ import {normalizeToolResult, type McpToolResult, type ToolReturn} from '../lib/c
 import type {JsonValue} from '../lib/json.js';
 import type {LineItemDefinition, LineItemDefinitionInput, LineItemInput} from '../line-items/line-items.js';
 import {computeRatedChargeBounds, type MeteredPrice, type OpenPrice, type VariableUnitRate} from '../line-items/prices.js';
-import {argsHash, callerOf, deriveActor, mandateGraph, okRefused, type ActingCaller} from './base.js';
+import {argsHash, callerOf, deriveActor, mandateGraph, okRefused, refusalResult, type ActingCaller} from './base.js';
 import type {CallerClient} from './clients.js';
 import {freezeQuote, openCheckout, type QuoteNotAdmitted} from './freeze-checkout.js';
 import {PaidCheckout, PaymentNotAdmitted, closeWithRetry} from './quote.js';
@@ -100,7 +99,7 @@ type SharedLine = {
 /** One paid tool of the shared cart. `lines` is keyed by line item id, with the usage line first. */
 type SharedTool = {
   readonly name: string;
-  readonly contractHash: string;
+  readonly contractHash: string | (() => Promise<string>);
   readonly lines: ReadonlyMap<string, SharedLine>;
 };
 
@@ -115,7 +114,7 @@ const maxCents = (tool: SharedTool): number => [...tool.lines.values()].reduce((
  * Answers the `SharedTool` of `definition`. Throws `TypeError` for units per call on a variable price, a metered price
  * without exactly one of `unitsPerCall` and `maxUnitsPerCall`, and a call fee that is not metered in the unit `call`.
  */
-export function sharedToolOf(definition: VariablePaidToolDefinition, contractHash: string): SharedTool {
+export function sharedToolOf(definition: VariablePaidToolDefinition, contractHash: string | (() => Promise<string>)): SharedTool {
   const {name, price, item, callFee} = definition;
   const id = item === undefined ? `tool:${name}` : typeof item === 'string' ? item : item.id;
   const input: LineItemInput = item === undefined ? {id, title: name, price} : {item, price};
@@ -184,13 +183,20 @@ export class SharedCart {
   }
 
   /** The lines and line tools of the cart, sorted by line item id. */
-  terms(): {lineItems: LineItemInput[]; lineTools: LineTool[]} {
+  async terms(): Promise<{lineItems: LineItemInput[]; lineTools: LineTool[]}> {
     const bound = [...this.#tools.values()]
       .flatMap((t) => [...t.lines.values()].map((l) => ({line: l, tool: t})))
       .sort((a, b) => (a.line.id < b.line.id ? -1 : 1));
+    const lineTools = await Promise.all(
+      bound.map(async (b) => ({
+        lineItemId: b.line.id,
+        tool: b.tool.name,
+        contractHash: typeof b.tool.contractHash === 'function' ? await b.tool.contractHash() : b.tool.contractHash,
+      })),
+    );
     return {
       lineItems: bound.map((b) => b.line.input),
-      lineTools: bound.map((b) => ({lineItemId: b.line.id, tool: b.tool.name, contractHash: b.tool.contractHash})),
+      lineTools,
     };
   }
 
@@ -215,8 +221,8 @@ export class SharedCart {
   }
 
   /** Freezes the shared cart of the caller, with a new checkout when the old one is closed or stale. */
-  freeze(on: ActingCaller) {
-    const {lineItems, lineTools} = this.terms();
+  async freeze(on: ActingCaller) {
+    const {lineItems, lineTools} = await this.terms();
     return freezeQuote(
       on,
       this.quoteId,
@@ -260,10 +266,11 @@ async function openShared<Args>(
       }
       return frozen;
     }
+    const resolvedHash = typeof tool.contractHash === 'function' ? await tool.contractHash() : tool.contractHash;
     const opened = await openCheckout(
       on,
       frozen.checkoutId,
-      {tool: tool.name, argsHash: argsHash(args), contractHash: tool.contractHash},
+      {tool: tool.name, argsHash: await argsHash(args), contractHash: resolvedHash},
       {},
       args,
       (fields) => deriveActor(client, new PaidCheckout(fields)),
@@ -296,12 +303,27 @@ const reported = (tool: SharedTool, amount: VariableCharge): {line: SharedLine; 
   return {line, cents: amount.cents};
 };
 
+function requireCallId<Ctx>(callIdOf: (extra: Ctx) => string | undefined, extra: Ctx, toolName: string): string {
+  const raw = callIdOf(extra);
+  const callId = typeof raw === 'string' ? raw.trim() : '';
+  if (callId === '') {
+    throw Object.assign(
+      new TypeError(
+        `paid tool "${toolName}" requires a non-empty call id so a retry bills once: use a sessionful MCP transport or pass resolveCallId to createLanePayments returning an id that the client repeats on a retry`,
+      ),
+      {code: 'invalid_request' as const},
+    );
+  }
+  return callId;
+}
+
 /**
- * Answers the MCP handler of a variable paid tool on `cart`. It freezes and opens the shared cart of the caller, with a
- * new checkout when the old one is closed, stale or expired or the cart changed, and answers the handoff until the
- * buyer approves. When the budget left does not cover the most this call costs, it asks for a top-up on the same
- * checkout, and runs no handler until Lane admits it. After a declined top-up it closes the checkout and opens a new
- * cart.
+ * Answers the MCP handler of a variable paid tool on `cart`. It requires a non-empty call id from the transport or
+ * `resolveCallId` before freezing or billing, and throws `TypeError` (`invalid_request`) when none is present. It
+ * freezes and opens the shared cart of the caller, with a new checkout when the old one is closed, stale or expired or
+ * the cart changed, and answers the handoff until the buyer approves. When the budget left does not cover the most this
+ * call costs, it asks for a top-up on the same checkout, and runs no handler until Lane admits it. After a declined
+ * top-up it closes the checkout and opens a new cart.
  *
  * After the handler succeeds, it bills each line under a key of the checkout, the line and the call id, and closes the
  * checkout once the budget cannot pay for the least call. A thrown error or an `isError` result bills nothing and keeps
@@ -318,7 +340,7 @@ export function variablePaidTool<Args, Ctx>(
   tool: SharedTool,
   handler: VariablePaidToolHandler<Args>,
 ): (args: Args, extra: Ctx) => Promise<McpToolResult> {
-  const run = async (args: Args, extra: Ctx, client: CallerClient, on: ActingCaller): Promise<McpToolResult> => {
+  const run = async (args: Args, callId: string, client: CallerClient, on: ActingCaller): Promise<McpToolResult> => {
     let opened: PaidCheckout | QuoteNotAdmitted;
     let remainingCents: number;
     for (let attempt = 0; ; attempt++) {
@@ -364,9 +386,8 @@ export function variablePaidTool<Args, Ctx>(
     };
     const output = normalizeToolResult(await handler(args, call));
     if (output.isError) return output;
-    const proofHash = evidence ?? computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue});
+    const proofHash = evidence ?? (await computeProofHash({content: output.content, structuredContent: (output.structuredContent ?? null) as JsonValue}));
 
-    const callId = callIdOf(extra) ?? randomUUID();
     let left: number | undefined;
     for (const {line, units, cents} of amounts.values()) {
       if (cents === 0) continue;
@@ -390,19 +411,32 @@ export function variablePaidTool<Args, Ctx>(
   return async (args, extra) => {
     const client = clientOf(extra);
     const on = await callerOf(client);
-    return on.ok ? cart.serially(on.caller.sub, () => run(args, extra, client, on)) : run(args, extra, client, on);
+    if (!on.ok) return refusalResult(on.errorCode, on.message);
+    const callId = requireCallId(callIdOf, extra, tool.name);
+    return cart.serially(on.caller.sub, () => run(args, callId, client, on));
   };
 }
 
 /**
- * Answers the call id of an MCP request handler context, from its session id and request id, or `undefined` without
- * either one. JSON-RPC ids restart for each client, so on a stateless transport the request id alone would give two
- * conversations one charge key.
+ * Answers the call id of an MCP request handler context, from its session id and JSON-RPC request id
+ * (`extra.requestId` in MCP SDK v1 or `extra.mcpReq.id` in v2), or `undefined` without either one. JSON-RPC ids
+ * restart for each client, so on a stateless transport the request id alone would give two conversations one charge
+ * key.
  */
 export function mcpCallId(extra: unknown): string | undefined {
   if (!extra || typeof extra !== 'object') return undefined;
-  const {requestId, sessionId} = extra as {requestId?: unknown; sessionId?: unknown};
-  if (typeof sessionId !== 'string' || sessionId === '') return undefined;
-  if (typeof requestId !== 'string' && typeof requestId !== 'number') return undefined;
-  return `${sessionId}:${String(requestId)}`;
+  const {requestId, sessionId, mcpReq} = extra as {
+    requestId?: unknown;
+    sessionId?: unknown;
+    mcpReq?: {id?: unknown} | null;
+  };
+  const session = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (session === '') return undefined;
+  const rawId = requestId ?? (mcpReq && typeof mcpReq === 'object' ? mcpReq.id : undefined);
+  if (typeof rawId === 'number') return Number.isFinite(rawId) ? `${session}:${String(rawId)}` : undefined;
+  if (typeof rawId === 'string') {
+    const id = rawId.trim();
+    return id === '' ? undefined : `${session}:${id}`;
+  }
+  return undefined;
 }

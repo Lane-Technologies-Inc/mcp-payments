@@ -15,10 +15,10 @@ const READS = [
   'GetIdentity',
   'GetIdentityHistory',
 ];
-const IDEMPOTENT = ['FreezeQuote', 'OpenCheckout', 'ArchiveLineItem', 'EmitCharges'];
+const IDEMPOTENT = ['FreezeQuote', 'OpenCheckout', 'CloseCheckout', 'CancelCheckout', 'UpdateCheckoutReceipt', 'ArchiveLineItem', 'EmitCharges'];
 
 describe('the idempotency level of each rpc', () => {
-  it('marks every read NO_SIDE_EFFECTS, the freeze, the open, the keyed batch and the deletes IDEMPOTENT, and no other rpc', () => {
+  it('marks every read NO_SIDE_EFFECTS, the freeze, the checkout lifecycle rpcs, the keyed batch and archive IDEMPOTENT, and no other rpc', () => {
     const levels = Object.fromEntries(ALL.flatMap((s) => s.methods.map((m) => [`${s.typeName}/${m.name}`, m.idempotency])));
     expect(Object.keys(levels)).toHaveLength(44);
     const expected = Object.fromEntries(

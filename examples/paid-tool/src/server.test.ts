@@ -168,7 +168,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           ...(req.toolBinding?.contractHash ? {contract_hash: req.toolBinding.contractHash} : {}),
         };
         const maxTotal = price.expectedCents * (lineInput.quantity ?? 1);
-        const cartHash = computeCartHash({
+        const cartHash = await computeCartHash({
           resource: RESOURCE,
           checkoutId,
           sessionOwner: sub,
@@ -641,7 +641,7 @@ describe('Reference Paid-Tool MCP Server (Thin Connect Client with local Signing
     ]);
     const committedAttestation = await verifyDeliveryAttestationJws(outbound.closes[0]!.deliveryAttestationJws!, merchantSig.publicKey);
     const submittedEvidence = (outbound.evidence[0] as {contest: {evidence: ProofEvidence}}).contest.evidence;
-    expect(computeProofHash(submittedEvidence)).toBe(committedAttestation.proof_hash);
+    expect(await computeProofHash(submittedEvidence)).toBe(committedAttestation.proof_hash);
 
     await agent.close();
   });

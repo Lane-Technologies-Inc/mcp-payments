@@ -64,13 +64,13 @@ describe('proof evidence', () => {
     ['text', 'UPS 1Z999AA10123456784'],
     ['a JSON object', {b: 1, a: [true, null, 'x', {d: 2, c: 'é'}]}],
     ['a JSON array', [{z: 1, y: 2}, 3]],
-  ])('round trips %s byte-exact: the proto bytes hash to the proof hash of the local evidence', (_name, evidence) => {
+  ])('round trips %s byte-exact: the proto bytes hash to the proof hash of the local evidence', async (_name, evidence) => {
     const p = wire(ProofEvidenceSchema, PROOF_EVIDENCE.toProto(evidence));
     const bytes = p.content.case === 'data' ? p.content.value : new TextEncoder().encode(p.content.value);
-    expect(hashOf(bytes)).toBe(computeProofHash(evidence));
+    expect(hashOf(bytes)).toBe(await computeProofHash(evidence));
     const back = PROOF_EVIDENCE.fromProto(p, 'evidence');
     expect(back).toEqual(evidence);
-    expect(computeProofHash(back)).toBe(computeProofHash(evidence));
+    expect(await computeProofHash(back)).toBe(await computeProofHash(evidence));
   });
 
   it('refuses canonical_json that is not sorted-key JSON text, a JSON primitive, text that is not JSON, and no content', () => {
@@ -140,16 +140,16 @@ describe('line items', () => {
     version: 3,
   });
 
-  it('round trips a line item record, with the hash and the metadata entries', () => {
-    const record = wire(LineItemRecordSchema, lineItemFields(lineItem));
+  it('round trips a line item record, with the hash and the metadata entries', async () => {
+    const record = wire(LineItemRecordSchema, await lineItemFields(lineItem));
     expect(record.lineItemHash).toMatch(/^sha256:/);
     expect(record.metadata?.entries).toEqual({sku: 'R-1'});
     expect(lineItemOf(record)).toEqual(lineItem);
   });
 
-  it('reads an empty buyer field list as no list, so the line item hashes the same on both sides', () => {
+  it('reads an empty buyer field list as no list, so the line item hashes the same on both sides', async () => {
     const bare = defineLineItem({id: 'p', title: 'P'});
-    expect(lineItemOf(wire(LineItemRecordSchema, lineItemFields(bare)))).toEqual(bare);
+    expect(lineItemOf(wire(LineItemRecordSchema, await lineItemFields(bare)))).toEqual(bare);
   });
 
   it('round trips an inline line item definition without metadata', () => {

@@ -3,7 +3,6 @@
  * of a failed key check.
  */
 
-import {randomBytes} from 'node:crypto';
 import {
   createLocalJWKSet,
   createRemoteJWKSet,
@@ -18,8 +17,9 @@ import {
   type JWTVerifyGetKey,
   type KeyObject,
 } from 'jose';
-import {DEFAULT_SIG_ALG, LANE_USER_AGENT} from '../definitions.js';
+import {ALLOWED_SIG_ALGS, DEFAULT_SIG_ALG, LANE_USER_AGENT} from '../definitions.js';
 import {assertLaneUrl} from './common.js';
+import {bytesToHex, randomBytesWeb} from './web-crypto.js';
 
 /** An error of a key, JWKS, SD-JWT or processor key check. */
 export class Ap2CryptoError extends Error {
@@ -71,13 +71,22 @@ export function normalizeKeyPairs(keys: LaneKeyPair | readonly LaneKeyPair[], la
 }
 
 /**
- * Generates an extractable EC P-256 signing key pair, `ES256` by default, for self-managed mandate signing and the
- * merchant's published signing JWKS.
+ * Generates an extractable signing key pair for an algorithm in `ALLOWED_SIG_ALGS` (`ES256` on P-256 by default,
+ * `EdDSA` on Ed25519, or `RS256` 2048-bit RSA) for self-managed mandate signing and the merchant's published JWKS.
  */
 export async function generateLaneKeyPair(options?: {kid?: string; alg?: string}): Promise<LaneKeyPair> {
   const alg = options?.alg ?? DEFAULT_SIG_ALG;
-  const {publicKey, privateKey} = await generateKeyPair(alg, {extractable: true, crv: 'P-256'});
-  const kid = options?.kid ?? `sig_${randomBytes(8).toString('hex')}`;
+  if (!(ALLOWED_SIG_ALGS as readonly string[]).includes(alg)) {
+    throw new RangeError(`generateLaneKeyPair alg must be one of ${ALLOWED_SIG_ALGS.join(', ')}`);
+  }
+  const genOptions =
+    alg === 'ES256'
+      ? {extractable: true, crv: 'P-256'}
+      : alg === 'EdDSA'
+        ? {extractable: true, crv: 'Ed25519'}
+        : {extractable: true, modulusLength: 2048};
+  const {publicKey, privateKey} = await generateKeyPair(alg, genOptions);
+  const kid = options?.kid ?? `sig_${bytesToHex(randomBytesWeb(8))}`;
   return {kid, publicKey, privateKey, alg};
 }
 

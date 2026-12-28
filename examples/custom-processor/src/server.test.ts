@@ -77,7 +77,7 @@ describe('standalone reference custom processor (3 processor services + the wall
     const toolCall = {tool_name: 'run_usage', args_hash: '0'.repeat(64)};
     const acceptedProcessors = [provider.keys!.issuer];
     const acceptedWallets = ['https://wallet.custom.example'];
-    const cartHash = computeCartHash({
+    const cartHash = await computeCartHash({
       resource: RESOURCE.href,
       checkoutId,
       sessionOwner: 'buyer_1',
@@ -161,7 +161,7 @@ describe('standalone reference custom processor (3 processor services + the wall
     expect((await wallet.getCheckout({})).outcome).toMatchObject({case: 'checkout', value: {status: CheckoutStatus.AUTHORIZED}});
 
     const deliverable = 'Delivered analysis PDF';
-    const proofHash = computeProofHash(deliverable);
+    const proofHash = await computeProofHash(deliverable);
     const orderJws = await new SignJWT({
       iss: RESOURCE.href,
       iat: now,

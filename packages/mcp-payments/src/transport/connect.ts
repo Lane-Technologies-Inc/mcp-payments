@@ -117,6 +117,7 @@ const REFUSAL_STATUS: Record<Exclude<RefusalCode | RequestErrorCode, 'unauthoriz
   dispute_open: 409,
   top_up_declined: 409,
   budget_below_total: 409,
+  idempotency_key_reused: 422,
 };
 
 const refusedError = (r: ProtoRefusal | {code: keyof typeof REFUSAL_STATUS; message: string}): LanePaymentsError => {
@@ -173,7 +174,7 @@ const retrying =
         attemptTimeoutMs,
       );
       try {
-        return await next({...req, signal: attemptSignal.signal});
+        return await next({...req, header: new Headers(req.header), signal: attemptSignal.signal});
       } catch (err) {
         const reason: unknown = attemptSignal.signal.aborted && !req.signal.aborted ? attemptSignal.signal.reason : err;
         if (!(reason instanceof ConnectError) && !(reason instanceof TypeError)) throw ConnectError.from(reason, Code.Internal);
@@ -192,8 +193,9 @@ const retrying =
  * Answers the Connect transport to the processor `provider`, in the binary protobuf format over `fetch`, so it runs
  * where only `fetch` exists. Each attempt waits at most `attemptTimeoutMs`, `RPC_ATTEMPT_TIMEOUT_MS` by default. It
  * retries a call that `retrySafe` allows after a network failure, a timeout, `unavailable`, `resource_exhausted` or
- * `unknown`, at most `backoff.maxRetries` times. It never retries `internal`, which also stands for an answer that is
- * not the Connect protocol.
+ * `unknown`, at most `backoff.maxRetries` times. Each attempt attaches auth and dynamic headers again so retries carry
+ * fresh timestamps, signatures and tokens. It never retries `internal`, which also stands for an answer that is not
+ * the Connect protocol.
  *
  * Throws a `TypeError` that names the field when `checkProvider` refuses `provider` as a processor, or when an option
  * is malformed.
@@ -212,8 +214,8 @@ export function channelFor(provider: Provider, options: ChannelOptions = {}): Tr
     ...(options.fetchImpl ? {fetch: options.fetchImpl} : {}),
     interceptors: [
       providerHeaders(provider),
-      attachHeaders,
       retrying(options.attemptTimeoutMs ?? RPC_ATTEMPT_TIMEOUT_MS, options.backoff ?? BACKOFF),
+      attachHeaders,
     ],
   });
 }

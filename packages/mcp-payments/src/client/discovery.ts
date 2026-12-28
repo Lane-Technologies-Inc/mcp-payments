@@ -2,7 +2,6 @@
  * @file The AP2 capability that a merchant may declare, and the contract hash of a listed tool.
  */
 
-import {createHash} from 'node:crypto';
 import {
   CURRENCY,
   LANE_AP2_EXTENSION,
@@ -12,6 +11,7 @@ import {
   LANE_TAGS_ANNOTATION,
 } from '../definitions.js';
 import {stableJson} from '../lib/json.js';
+import {sha256Hex} from '../lib/web-crypto.js';
 import type {Provider} from '../transport/providers.js';
 import type {LaneClient} from './base.js';
 
@@ -165,7 +165,7 @@ function stringListOf(raw: unknown): string[] {
   return [];
 }
 
-function listedToolContract(resource: URL, listed: unknown): string | null {
+function listedToolContractJson(resource: URL, listed: unknown): string | null {
   const tool: unknown = JSON.parse(
     JSON.stringify(listed ?? null, (_key, v: unknown) => {
       if (typeof v === 'number' && !Number.isFinite(v)) throw new RangeError('JSON has no NaN or Infinity');
@@ -190,24 +190,31 @@ function listedToolContract(resource: URL, listed: unknown): string | null {
     ...(ap2 !== undefined ? {laneAp2: ap2} : {}),
     ...(identityClaims.length > 0 ? {laneIdentityClaims: identityClaims} : {}),
   });
-  return `sha256:${createHash('sha256').update(stableJson(contract)).digest('hex')}`;
+  return stableJson(contract);
 }
 
 /**
- * Answers the contract hash of a listed tool, `sha256:` and 64 lowercase hex characters. It covers the priced contract
- * when the tool declares `lane/price`, otherwise the resource, name, description and schemas.
+ * Answers the canonical JSON text covered by the contract hash of a listed tool, validating its `lane/price` and
+ * schemas synchronously so registration wrappers fail fast.
  */
-export function listedToolContractHash(resource: URL, listed: {name: string} & Record<string, unknown>): string {
-  const declared = listedToolContract(resource, listed);
-  if (declared) return declared;
-  const canonical = stableJson({
+export function listedToolContractText(resource: URL, listed: {name: string} & Record<string, unknown>): string {
+  const declared = listedToolContractJson(resource, listed);
+  if (declared !== null) return declared;
+  return stableJson({
     description: typeof listed.description === 'string' ? listed.description : '',
     inputSchema: listed.inputSchema ?? null,
     name: listed.name,
     outputSchema: listed.outputSchema ?? null,
     resource: resource.href,
   });
-  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Answers the contract hash of a listed tool, `sha256:` and 64 lowercase hex characters. It covers the priced contract
+ * when the tool declares `lane/price`, otherwise the resource, name, description and schemas.
+ */
+export async function listedToolContractHash(resource: URL, listed: {name: string} & Record<string, unknown>): Promise<string> {
+  return `sha256:${await sha256Hex(listedToolContractText(resource, listed))}`;
 }
 
 /** Answers the AP2 capability of the client's merchant. */

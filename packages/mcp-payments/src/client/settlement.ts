@@ -21,7 +21,7 @@ import {chargeProofList, computeProofHash} from '../checkout/delivery.js';
 import {deliveryAttestationMismatch, orderConfirmationMismatch} from '../mandates/prepared.js';
 import {
   DeliveryAttestationMandate,
-  PaymentReceiptMandate,
+  type PaymentReceiptMandate,
   flatMetadata,
   orderLineTotalFromProto,
   type OrderLineTotal,
@@ -35,6 +35,7 @@ import {
   okRefused,
   plainOutboundResult,
   settled,
+  verifyProcessorPaymentReceipt,
   withClientSigning,
   type Acting,
   type OkRefused,
@@ -181,21 +182,30 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
     orderId,
     metadata: options.metadata,
   };
-  const list = !options.proofHash && on.client.clientSigning ? chargeProofList((await mandateGraph(on.client, options.checkoutId)).chargeReceipts) : [];
-  const proofHash = options.proofHash || (list.length > 0 ? computeProofHash(list) : undefined);
+  const proofHashForClose = async (): Promise<string | undefined> => {
+    if (options.proofHash) return options.proofHash;
+    if (!on.client.clientSigning) return undefined;
+    const list = chargeProofList((await mandateGraph(on.client, options.checkoutId)).chargeReceipts);
+    return list.length > 0 ? await computeProofHash(list) : undefined;
+  };
+  const initialProofHash = await proofHashForClose();
+  let round = 0;
   const o = settled(
     await withClientSigning(
       on.client,
-      {name: 'CloseCheckout', field: 'close_checkout'},
+      {name: 'CloseCheckout', field: 'close_checkout', maxRounds: 5},
       (signedMandates) =>
         on.client.rpc.checkout.closeCheckout({
           ...baseRequest,
           ...(signedMandates ? {signedMandates: signedMandatesToProto(signedMandates)} : {}),
         }),
-      () => ({
-        order_confirmation: (m) => orderConfirmationMismatch(m, {...call, proofHash}),
-        ...(proofHash ? {delivery_attestation: (m) => deliveryAttestationMismatch(m, {...call, proofHash})} : {}),
-      }),
+      async () => {
+        const proofHash = round++ === 0 ? initialProofHash : await proofHashForClose();
+        return {
+          order_confirmation: (m) => orderConfirmationMismatch(m, {...call, proofHash}),
+          ...(proofHash ? {delivery_attestation: (m) => deliveryAttestationMismatch(m, {...call, proofHash})} : {}),
+        };
+      },
     ),
   );
   if (o.case === 'refused') return okRefused(o.errorCode, o.message);
@@ -204,6 +214,16 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
     throw new LanePaymentsError(502, 'CloseCheckout closed response is missing checkout', undefined, {code: 'internal'});
   }
   const checkout = Checkout.fromProto(c.checkout, 'checkout');
+  if (c.checkoutId !== options.checkoutId || checkout.checkoutId !== options.checkoutId) {
+    throw new LanePaymentsError(502, 'CloseCheckout closed response checkout_id does not match requested checkout', undefined, {code: 'internal'});
+  }
+  if (c.orderId !== orderId) {
+    throw new LanePaymentsError(502, 'CloseCheckout closed response order_id does not match requested order', undefined, {code: 'internal'});
+  }
+  const cart = checkout.cartMandateJws ? checkout.cart : undefined;
+  if (cart && c.cartHash && c.cartHash !== cart.cart_hash) {
+    throw new LanePaymentsError(502, 'CloseCheckout closed response cart_hash does not match checkout cart_hash', undefined, {code: 'internal'});
+  }
   const finalTotalCents = c.finalTotalCents !== undefined ? centsFromProto(c.finalTotalCents, 'final_total_cents') : undefined;
   const lineTotals =
     c.lineTotals.length > 0 || finalTotalCents !== undefined
@@ -211,7 +231,31 @@ export async function closeCheckout(on: Acting, options: CloseCheckoutOptions): 
       : undefined;
   const chargesHash = c.chargesHash;
   const settlementReceiptJws = c.paymentReceiptJws ?? checkout.order?.settlementReceiptJws;
-  const settlementReceipt = settlementReceiptJws ? PaymentReceiptMandate.fromJws(settlementReceiptJws) : undefined;
+  let settlementReceipt: PaymentReceiptMandate | undefined;
+  if (settlementReceiptJws) {
+    if (!cart) {
+      throw new LanePaymentsError(502, 'CloseCheckout closed response is missing cart_mandate_jws for settlement receipt verification', undefined, {code: 'internal'});
+    }
+    settlementReceipt = await verifyProcessorPaymentReceipt(on.client, settlementReceiptJws, {audience: cart.iss});
+    if (settlementReceipt.payment_method_details.cart_hash !== cart.cart_hash) {
+      throw new LanePaymentsError(502, 'CloseCheckout settlement receipt cart_hash does not match checkout cart_hash', undefined, {code: 'internal'});
+    }
+    if (
+      settlementReceipt.payment_method_details.checkout_id !== undefined &&
+      settlementReceipt.payment_method_details.checkout_id !== options.checkoutId
+    ) {
+      throw new LanePaymentsError(502, 'CloseCheckout settlement receipt checkout_id does not match requested checkout', undefined, {code: 'internal'});
+    }
+    if (
+      settlementReceipt.payment_method_details.order_id !== undefined &&
+      settlementReceipt.payment_method_details.order_id !== orderId
+    ) {
+      throw new LanePaymentsError(502, 'CloseCheckout settlement receipt order_id does not match requested order', undefined, {code: 'internal'});
+    }
+    if (c.paymentMandateId && settlementReceipt.payment_mandate_id !== c.paymentMandateId) {
+      throw new LanePaymentsError(502, 'CloseCheckout settlement receipt payment_mandate_id does not match checkout mandate', undefined, {code: 'internal'});
+    }
+  }
   const {taxCents, chargedTotalCents} = checkout.order ?? {};
   return {
     ok: true,

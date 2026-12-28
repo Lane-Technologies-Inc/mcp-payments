@@ -211,23 +211,25 @@ describe('the cart hash', () => {
     acceptedProcessors: ['proc'],
   };
 
-  it('covers the billing_terms of a variable line', () => {
+  it('covers the billing_terms of a variable line', async () => {
     const hash = (billing_terms: string) =>
       computeCartHash({...base, lineItems: [line(new VariablePrice({billing_terms, expected_cents: 500, open: {max_cents_per_charge: 1_000_000}}))], maximumTotalCents: 500});
-    expect(hash(terms)).not.toBe(hash('$0.40 per GPU minute, billed as used'));
+    expect(await hash(terms)).not.toBe(await hash('$0.40 per GPU minute, billed as used'));
   });
 
-  it('covers the expected amount, estimated_units, expectedTotalCents, and description', () => {
+  it('covers the expected amount, estimated_units, expectedTotalCents, and description', async () => {
     const hash = (price: LineItemPrice) => computeCartHash({...base, lineItems: [line(price)]});
-    expect(hash(new VariablePrice({billing_terms: terms, expected_cents: 200, open: {max_cents_per_charge: 1_000_000}}))).not.toBe(hash(new VariablePrice({billing_terms: terms, open: {max_cents_per_charge: 1_000_000}})));
-    expect(hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', expected_cents: 1200}))).not.toBe(
-      hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'})),
+    expect(await hash(new VariablePrice({billing_terms: terms, expected_cents: 200, open: {max_cents_per_charge: 1_000_000}}))).not.toBe(
+      await hash(new VariablePrice({billing_terms: terms, open: {max_cents_per_charge: 1_000_000}})),
     );
-    expect(computeCartHash({...base, lineItems: [], expectedTotalCents: 500})).not.toBe(
-      computeCartHash({...base, lineItems: [], expectedTotalCents: 1000}),
+    expect(await hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', expected_cents: 1200}))).not.toBe(
+      await hash(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY'})),
     );
-    expect(computeCartHash({...base, lineItems: [], description: 'Bid #1'})).not.toBe(
-      computeCartHash({...base, lineItems: [], description: 'Bid #2'}),
+    expect(await computeCartHash({...base, lineItems: [], expectedTotalCents: 500})).not.toBe(
+      await computeCartHash({...base, lineItems: [], expectedTotalCents: 1000}),
+    );
+    expect(await computeCartHash({...base, lineItems: [], description: 'Bid #1'})).not.toBe(
+      await computeCartHash({...base, lineItems: [], description: 'Bid #2'}),
     );
   });
 
@@ -235,19 +237,19 @@ describe('the cart hash', () => {
     expect(Object.keys(line(new FixedPrice({amount_cents: 1000})))).toEqual(['id', 'version', 'title', 'quantity', 'price']);
   });
 
-  it('produces deterministic distinct hashes for fixed, variable, recurring, and combined line items', () => {
+  it('produces deterministic distinct hashes for fixed, variable, recurring, and combined line items', async () => {
     const fixed = line(new FixedPrice({amount_cents: 1000}), 2);
     const variable = line(new VariablePrice({billing_terms: terms, expected_cents: 200, open: {max_cents_per_charge: 1_000_000}}));
     const recurring = line(new RecurringPrice({amount_cents: 300, frequency: 'MONTHLY', expected_cents: 1200}));
-    const hashes = [
+    const hashes = await Promise.all([
       computeCartHash({...base, lineItems: [fixed]}),
       computeCartHash({...base, lineItems: [variable]}),
       computeCartHash({...base, lineItems: [recurring]}),
       computeCartHash({...base, lineItems: [fixed, variable, recurring]}),
-    ];
+    ]);
     expect(new Set(hashes).size).toBe(4);
     for (const h of hashes) expect(h).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(computeCartHash({...base, lineItems: [fixed]})).toBe(hashes[0]);
+    expect(await computeCartHash({...base, lineItems: [fixed]})).toBe(hashes[0]);
   });
 });
 

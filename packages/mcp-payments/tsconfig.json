@@ -19,6 +19,9 @@
       "@getonlane/mcp-payments/ap2": [
         "./src/ap2.ts"
       ],
+      "@getonlane/mcp-payments/quote": [
+        "./src/quote.ts"
+      ],
       "@getonlane/mcp-payments/signing": [
         "./src/signing.ts"
       ],

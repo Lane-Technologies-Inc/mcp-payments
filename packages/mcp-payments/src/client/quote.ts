@@ -165,7 +165,7 @@ type QuoteChargeOptions = Omit<CheckoutChargeOptions, 'checkoutId' | 'quoteId'>;
 /** The `lane.tool` that a handle serves. `autoClose` turns on the automatic close of that tool. */
 type ToolOfQuote = {
   readonly name: string;
-  readonly contractHash: string;
+  readonly contractHash: string | (() => Promise<string>);
   readonly autoClose: () => void;
 };
 
@@ -590,12 +590,17 @@ export class Quote extends ActorClient {
    */
   async freeze<Args = unknown>(options: FreezeOptions<Args> = {}): Promise<FrozenQuote> {
     const quoteId = this.#requireQuoteId('freeze');
-    const contractHash = this.#tool && options.tool === this.#tool.name ? this.#tool.contractHash : undefined;
+    const contractHash =
+      this.#tool && options.tool === this.#tool.name
+        ? typeof this.#tool.contractHash === 'function'
+          ? await this.#tool.contractHash()
+          : this.#tool.contractHash
+        : undefined;
     const frozen = await freezeQuote(await callerOf(this), quoteId, options, contractHash);
     if ('stage' in frozen) throw new PaymentNotAdmitted(frozen);
     if (this.#checkoutId !== frozen.checkoutId) this.#snapshot = undefined;
     this.#checkoutId = frozen.checkoutId;
-    const binding = bindingOf(options, contractHash);
+    const binding = await bindingOf(options, contractHash);
     this.#bound = binding ? {binding, args: options.args ?? {}} : undefined;
     return frozen;
   }
@@ -610,7 +615,14 @@ export class Quote extends ActorClient {
     const {autoClose, customerId, ...bound} = options;
     const checkoutId = await this.#resolveCheckoutId('checkout');
     if (!checkoutId) throw new PaymentNotAdmitted(quoteRefused('quote_not_frozen', `${this.#unfrozenMessage()}: freeze it first`));
-    const own = bound.tool !== undefined ? {binding: bindingOf(bound)!, args: bound.args ?? {}} : this.#bound;
+    const contractHash =
+      this.#tool && bound.tool === this.#tool.name
+        ? typeof this.#tool.contractHash === 'function'
+          ? await this.#tool.contractHash()
+          : this.#tool.contractHash
+        : undefined;
+    const explicit = await bindingOf(bound, contractHash);
+    const own = explicit ? {binding: explicit, args: bound.args ?? {}} : this.#bound;
     const res = await openCheckout(
       await callerOf(this),
       checkoutId,
@@ -653,9 +665,10 @@ export class Quote extends ActorClient {
   }
 
   /**
-   * Runs `work` and bills it under the idempotency key `<checkoutId>:<stepId>`, or `<quoteId>:<stepId>` while the
-   * handle knows no checkout. It bills before `work`, so a charge that is not admitted throws `PaymentNotAdmitted`
-   * before any work. With `when: 'after'`, or a `charge` that is a function of the result, it bills after `work`.
+   * Runs `work` and bills it under the idempotency key `<checkoutId>:<stepId>`. Resolves the frozen checkout id first
+   * and throws `PaymentNotAdmitted` (`quote_not_frozen`) before any work when the quote is not frozen. It bills before
+   * `work`, so a charge that is not admitted throws `PaymentNotAdmitted` before any work. With `when: 'after'`, or a
+   * `charge` that is a function of the result, it bills after `work`.
    */
   async chargeStep<T>(
     stepId: string,
@@ -666,11 +679,9 @@ export class Quote extends ActorClient {
     if (!trimmedStep) {
       throw new TypeError('Quote.chargeStep requires a non-empty stepId');
     }
-    const prefix = this.#checkoutId ?? this.#quoteId;
-    if (!prefix) {
-      throw new TypeError('Quote.chargeStep requires an active checkoutId or quoteId');
-    }
-    const idempotencyKey = `${prefix}:${trimmedStep}`;
+    const targetId = await this.#resolveCheckoutId('chargeStep');
+    if (!targetId) throw new PaymentNotAdmitted(statusRefused('quote_not_frozen', this.#unfrozenMessage()));
+    const idempotencyKey = `${targetId}:${trimmedStep}`;
     const bill = async (raw: number | Omit<ChargeStepOptions, 'when'>): Promise<BillingRecordedResult> => {
       const opts = normalizeStepOptions(raw);
       const currentLines = this.#snapshot?.cart.line_items ?? [];

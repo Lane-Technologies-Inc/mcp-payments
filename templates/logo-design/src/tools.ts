@@ -121,7 +121,7 @@ export function designTools<Ctx>(lane: LanePayments<Ctx>, book: DesignBook, call
         if (err instanceof PaymentNotAdmitted) return err.result;
         throw err;
       }
-      const closed = await quote.close({proofHash: computeProofHash(design.delivery.artifact)});
+      const closed = await quote.close({proofHash: await computeProofHash(design.delivery.artifact)});
       if (!closed.ok) return closed.response;
       return text(view(book.accept(caller.sub, design.designId)));
     },

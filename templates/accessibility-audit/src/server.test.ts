@@ -65,7 +65,7 @@ describe('the accessibility-audit template', () => {
     expect(await poll(job_id)).toEqual(done);
     const held = processor.only();
     expect(held.charges.map((c) => [c.lineItemId, c.amountCents, c.actor])).toEqual([[AUDIT.id, AUDIT_PRICE_CENTS, 'user_alice']]);
-    expect(held.closed).toEqual({orderId: `ord_${held.checkoutId}`, proofHash: computeProofHash(audited.report), actor: 'user_alice'});
+    expect(held.closed).toEqual({orderId: `ord_${held.checkoutId}`, proofHash: await computeProofHash(audited.report), actor: 'user_alice'});
   });
 
   it('finds real accessibility issues in the built-in pages, each with its WCAG criterion', () => {
