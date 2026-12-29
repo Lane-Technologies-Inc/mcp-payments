@@ -68,8 +68,17 @@ Instructions for a coding agent that wires `@getonlane/mcp-payments` into an MCP
 Choose a shape:
 
 1. Each call has a known price: use a fixed `lane.paidTool`. The handler holds
-   no payment code. The wrapper bills the line, closes with the proof hash of
-   the output and cancels on a handler error.
+   no payment code. The wrapper bills the fixed line before the handler, as a
+   claim of the approval, and runs the handler only when that charge is new.
+   It closes with the proof hash of the output. It cancels on a handler error
+   or an `isError` result, which releases the hold with nothing captured. A
+   repeat call on a claimed approval returns `approval_replayed` with
+   `retry_after_seconds` and runs no handler. After 15 minutes the wrapper
+   cancels a claimed checkout that is still open and returns a new handoff, or
+   `checkout_closed` for a guest reference or a `try` retry. The handler has
+   14 minutes. After them the wrapper aborts `paid.signal`, cancels the
+   checkout and returns `checkout_closed`, so pass `paid.signal` to long work
+   and stop when it aborts. Do not bill the fixed line in the handler.
 2. Calls draw on a budget (per query, per token, per outcome, an open amount
    up to a cap): use a metered or variable `lane.paidTool`. Each call charges
    after the handler succeeds with `call.charge({units})` (metered) or

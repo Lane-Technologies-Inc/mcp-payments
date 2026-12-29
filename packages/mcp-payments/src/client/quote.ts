@@ -90,7 +90,9 @@ function failureStatus(outcome: PaymentFailure): PaymentNotAdmittedStatus {
 /**
  * The error of an operation that needs the buyer's approval or that Lane refuses. `status` is `payment_required`,
  * `reauthorization_required` or `refused`, `outcome` is the full answer, and `result` is the MCP result for the agent.
- * When the handler of a `lane.tool` or of a fixed-price `lane.paidTool` throws it, the wrapper answers `result`.
+ * When the handler of a `lane.tool` throws it, the wrapper answers `result`. When the handler of a fixed-price
+ * `lane.paidTool` throws it, the wrapper cancels the checkout and answers the refusal `result`, or `checkout_closed`
+ * in place of a handoff.
  */
 export class PaymentNotAdmitted extends Error {
   readonly status: PaymentNotAdmittedStatus;

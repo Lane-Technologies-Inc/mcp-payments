@@ -153,9 +153,32 @@ const lane = createLanePayments({
 ### 1. A fixed paid tool
 
 One frozen cart per call. The first call returns `payment_required` and does
-not run the handler. After the buyer approves, the retry runs the handler,
-bills the line and closes the checkout with the proof hash of the output. A
-handler error cancels the checkout.
+not run the handler. After the buyer approves, the retry bills the fixed line
+first, as a claim of the approval. It runs the handler only when that charge is
+new, then closes the checkout with the proof hash of the output. One approval
+runs the handler at most once.
+
+- A second call on the same approval runs no handler and returns
+  `approval_replayed`, with the seconds to wait in `retry_after_seconds`.
+- The handler has 14 minutes. After them the wrapper aborts `paid.signal`,
+  cancels the checkout and returns `checkout_closed`, with nothing captured.
+  Pass `paid.signal` to long work, and stop when it aborts.
+- When a claim is 15 minutes old and the checkout is still open, the next call
+  cancels the checkout and returns a new `payment_required`. A call that names
+  one checkout, with a guest reference or from the `try` command, returns
+  `checkout_closed` instead.
+- A handler error or an `isError` result cancels the checkout. Lane releases
+  the hold and captures nothing.
+- A handler that throws `PaymentNotAdmitted` cancels the checkout too. The tool
+  returns the refusal, or `checkout_closed` in place of an approval request.
+
+Two limits apply. When the handler delivers and the close fails, the call after
+the 15 minutes cancels that checkout, so the delivery stays unpaid. When the
+checkout is cancelled while the handler delivers, the tool returns
+`checkout_closed` and says that it delivered and billed nothing.
+
+The wrapper retries a claim whose answer is lost, and the claim knows its own
+call, so that call still runs the handler.
 
 ```ts
 const report = lane.paidTool<{ticker: string}>(

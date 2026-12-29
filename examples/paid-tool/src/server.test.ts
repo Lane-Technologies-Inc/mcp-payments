@@ -280,6 +280,7 @@ function fakeLaneConnectApi(keys: {merchant: LaneKeyPair; wallet: LaneKeyPair; p
           ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
           amount_cents: amount,
           ...(usage ? {usage} : {}),
+          ...(req.reason ? {reason: req.reason} : {}),
         });
         const signed = readSigned(req.signedMandates).find((m) => m.kind === 'charge_receipt');
         if (!signed) {

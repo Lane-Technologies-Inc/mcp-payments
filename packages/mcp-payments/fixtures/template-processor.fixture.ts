@@ -509,6 +509,7 @@ export async function templateProcessor(resource: URL) {
           ...(req.lineItemId !== undefined ? {line_item_id: req.lineItemId} : {}),
           amount_cents: amount.cents,
           ...(req.usage ? {usage: CHARGE_USAGE.fromProto(req.usage)} : {}),
+          ...(req.reason ? {reason: req.reason} : {}),
           ...(req.proofHash ? {proof_hash: req.proofHash} : {}),
         });
         const jws = await signJws(merchantKey, receipt);

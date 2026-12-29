@@ -137,7 +137,7 @@ Do these before you use a live credential (`mcps_live_...`):
 
 1. `draft_nda` is a fixed-price `lane.paidTool` with `price: 1500`. The first call answers
    `payment_required` and runs no handler.
-2. After approval, the retry runs the handler. The wrapper bills the line and closes the checkout with a
+2. After approval, the retry bills the line, runs the handler once, and closes the checkout with a
    proof hash of the draft that the agent receives.
 3. The quote id of a fixed paid tool is `draft_nda:<sha256 of the arguments>`. After a purchase closes, a
    call with the same arguments is a new purchase, which the buyer approves again.

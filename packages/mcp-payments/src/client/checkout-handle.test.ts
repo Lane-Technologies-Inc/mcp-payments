@@ -520,6 +520,7 @@ describe('CheckoutHandle unification and swappable checkoutId', () => {
       'close:chk_initial:ord_chk_initial',
       'charge:chk_fixed_initial',
       'close:chk_fixed_initial:ord_chk_fixed_initial',
+      'charge:chk_fixed_initial',
       'cancel:chk_fixed_initial',
     ]);
     expect(mock.calls.filter((c) => c.rpc === 'FreezeQuote').map((c) => c.request.quoteId)).toEqual([
