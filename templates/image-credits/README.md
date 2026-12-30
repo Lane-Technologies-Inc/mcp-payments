@@ -137,8 +137,8 @@ Do these before you use a live credential (`mcps_live_...`):
 ## How it bills
 
 1. `buy_credits` is a fixed `lane.paidTool`. The first call answers `payment_required` and runs no
-   handler. After approval, the retry runs the handler, and the wrapper bills the line and closes the
-   checkout with the proof hash of the output.
+   handler. After approval, the retry bills the line, runs the handler once, and closes the checkout
+   with the proof hash of the output.
 2. The handler adds the credits to `paid.caller.sub`, keyed by `paid.checkoutId`, so one checkout grants
    its credits once.
 3. The quote id of a fixed paid tool is `buy_credits:<sha256 of the arguments>`. The `purchase_id`
