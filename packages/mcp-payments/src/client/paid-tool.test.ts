@@ -857,9 +857,15 @@ describe('the claim lease of a fixed paidTool with a guest reference or a sandbo
   type Meta = {_meta?: Record<string, unknown>};
   const CHECKOUT_ID = 'lane/checkoutId';
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   async function shop(guest: boolean) {
     const p = await templateProcessor(resource);
-    const state = {failClose: true, clock: Math.floor(Date.now() / 1000)};
+    const frozenMs = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(frozenMs);
+    const state = {failClose: true, clock: Math.floor(frozenMs / 1000)};
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (state.failClose && url.endsWith('/CloseCheckout')) {
